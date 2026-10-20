@@ -14,6 +14,7 @@ import type {
   DirectSolid,
   DrawingSheet,
   EditorTool,
+  GeometryRecipe,
   GridAxis,
   HostedOpening,
   Level,
@@ -30,7 +31,11 @@ import type {
   Vec3,
   Wall,
 } from "./model";
-import { normalizeProject } from "./model";
+import {
+  hashGeometryRecipe,
+  normalizeProject,
+  synchronizeExtrusionGeometry,
+} from "./model";
 
 const now = () => new Date().toISOString();
 const translated = (point: Vec3, delta: Vec3): Vec3 => [
@@ -38,6 +43,32 @@ const translated = (point: Vec3, delta: Vec3): Vec3 => [
   point[1] + delta[1],
   point[2] + delta[2],
 ];
+const translatedSolid = (solid: DirectSolid, delta: Vec3): DirectSolid => {
+  const moved = {
+    ...solid,
+    profile: solid.profile.map((point) => translated(point, delta)),
+    holes: solid.holes.map((hole) =>
+      hole.map((point) => translated(point, delta)),
+    ),
+  };
+  if (solid.geometry.recipe.kind === "extrusion") return moved;
+  const recipe: GeometryRecipe = {
+    kind: "transform",
+    source: structuredClone(solid.geometry.recipe),
+    translation: delta,
+    rotationY: 0,
+    scale: [1, 1, 1],
+  };
+  return {
+    ...moved,
+    geometry: {
+      ...solid.geometry,
+      revision: solid.geometry.revision + 1,
+      recipeHash: hashGeometryRecipe(recipe),
+      recipe,
+    },
+  };
+};
 const starterWalls: Wall[] = [
   {
     id: "wall-north",
@@ -71,7 +102,7 @@ const starterWalls: Wall[] = [
   },
 ];
 const initialProject: Project = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: crypto.randomUUID(),
   name: "Courtyard House 01",
   units: "metric",
@@ -230,10 +261,15 @@ type EditorState = {
     solidId: string,
     profile: Vec3[],
   ) => void;
+  commitBooleanResult: (
+    operandHashes: [string, string],
+    result: DirectSolid,
+  ) => boolean;
   undo: () => void;
   redo: () => void;
 };
 function normalized(project: Project, previousRooms = project.rooms): Project {
+  project = normalizeProject(project);
   const openings = constrainOpenings(project.walls, project.openings);
   const rooms = project.levels.flatMap((level) =>
     detectRooms(
@@ -405,15 +441,7 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
         : item,
     ),
     directSolids: project.directSolids.map((item) =>
-      ids.has(item.id)
-        ? {
-            ...item,
-            profile: item.profile.map((point) => translated(point, delta)),
-            holes: item.holes.map((hole) =>
-              hole.map((point) => translated(point, delta)),
-            ),
-          }
-        : item,
+      ids.has(item.id) ? translatedSolid(item, delta) : item,
     ),
     componentInstances: project.componentInstances.map((item) =>
       ids.has(item.id)
@@ -551,14 +579,17 @@ function duplicateIds(project: Project, ids: Set<string>) {
     }
   for (const solid of project.directSolids)
     if (ids.has(solid.id)) {
+      const id = crypto.randomUUID();
+      const moved = translatedSolid(solid, delta);
       const copy = {
-        ...solid,
-        id: crypto.randomUUID(),
+        ...moved,
+        id,
         name: `${solid.name} copy`,
-        profile: solid.profile.map((point) => translated(point, delta)),
-        holes: solid.holes.map((hole) =>
-          hole.map((point) => translated(point, delta)),
-        ),
+        geometry: {
+          ...moved.geometry,
+          bodyId: id,
+          revision: 1,
+        },
       };
       directSolids.push(copy);
       created.push(copy.id);
@@ -1065,15 +1096,15 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((state) => {
       const profile = normalizeProfile(points);
       if (!profile) return state;
-      const solid: DirectSolid = {
+      const solid = synchronizeExtrusionGeometry({
         id: crypto.randomUUID(),
         name: `Direct solid ${state.project.directSolids.length + 1}`,
         profile,
         holes: [],
         height: 0.2,
-        material: "concrete",
+        material: "concrete" as const,
         levelId: state.project.activeLevelId,
-      };
+      });
       return {
         ...commit(state, {
           ...state.project,
@@ -1495,8 +1526,8 @@ export const useEditorStore = create<EditorState>((set) => ({
       const definition: ComponentDefinition = {
         id: crypto.randomUUID(),
         name: `Component ${state.project.componentDefinitions.length + 1}`,
-        solids: solids.map(
-          ({ id, name, profile, holes, height, material }) => ({
+        solids: solids.map(({ id, name, profile, holes, height, material }) =>
+          synchronizeExtrusionGeometry({
             id,
             name,
             profile: profile.map((point) => [
@@ -1685,6 +1716,39 @@ export const useEditorStore = create<EditorState>((set) => ({
         selectedIds: state.selectedIds,
       };
     }),
+  commitBooleanResult: (operandHashes, result) => {
+    let committed = false;
+    set((state) => {
+      if (state.selectedIds.length !== 2) return state;
+      const operands = state.selectedIds.map((id) =>
+        state.project.directSolids.find((solid) => solid.id === id),
+      );
+      if (
+        !operands[0] ||
+        !operands[1] ||
+        operands[0].levelId !== operands[1].levelId ||
+        operands[0].geometry.recipeHash !== operandHashes[0] ||
+        operands[1].geometry.recipeHash !== operandHashes[1]
+      )
+        return state;
+      const removed = new Set([operands[0].id, operands[1].id]);
+      committed = true;
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: [
+            ...state.project.directSolids.filter(
+              (solid) => !removed.has(solid.id),
+            ),
+            result,
+          ],
+        }),
+        selectedId: result.id,
+        selectedIds: [result.id],
+      };
+    });
+    return committed;
+  },
   undo: () =>
     set((state) => {
       const previous = state.history[state.history.length - 1];

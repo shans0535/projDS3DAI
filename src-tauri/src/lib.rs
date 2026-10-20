@@ -439,12 +439,17 @@ fn export_pdf(app: AppHandle, project_json: String) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let worker = geometry::resolve_worker(app.handle()).map_err(std::io::Error::other)?;
+            app.manage(geometry::GeometryService::new(worker));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             save_project,
             load_project,
             export_ifc,
             export_pdf,
-            geometry::occt_box_cut
+            geometry::geometry_request
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

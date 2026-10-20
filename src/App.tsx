@@ -57,8 +57,9 @@ import type {
   TextAnnotation,
   Wall,
 } from "./model";
-import { normalizeProject } from "./model";
-import type { OcctMeshData, ViewMode } from "./Viewport";
+import { createBooleanSolid, normalizeProject } from "./model";
+import { evaluateGeometry } from "./geometry-client";
+import type { ViewMode } from "./Viewport";
 
 const tools: {
   id: EditorTool;
@@ -136,6 +137,7 @@ function App() {
     createComponentFromSelection,
     explodeComponentInstance,
     transformComponentInstances,
+    commitBooleanResult,
     selectAll,
     undo,
     redo,
@@ -148,7 +150,6 @@ function App() {
   const [showSheet, setShowSheet] = useState(false);
   const [sectionX, setSectionX] = useState(0);
   const [fitToken, setFitToken] = useState(0);
-  const [occtMesh, setOcctMesh] = useState<OcctMeshData | null>(null);
   const selectedEntity: Entity | null =
     project.walls.find((item) => item.id === selectedId) ??
     project.slabs.find((item) => item.id === selectedId) ??
@@ -206,7 +207,7 @@ function App() {
       .then((saved) => {
         if (!saved) return;
         const restored = normalizeProject(JSON.parse(saved) as Project);
-        if (restored.schemaVersion === 1) replaceProject(restored);
+        replaceProject(restored);
       })
       .catch(() => undefined);
   }, [replaceProject]);
@@ -228,30 +229,49 @@ function App() {
       });
     }
   };
-  const runOcctSpike = async () => {
-    setOperation({ tone: "busy", message: "Running OCCT box subtraction…" });
-    try {
-      const response = await invoke<OcctMeshData>("occt_box_cut", {
-        request: {
-          protocolVersion: 1,
-          operation: "boxCut",
-          base: { origin: [0, 0, 0], size: [4, 2, 3] },
-          cutter: { origin: [1, -0.5, 1], size: [2, 3, 1] },
-          linearDeflection: 0.004,
-          angularDeflection: 0.35,
-        },
+  const runBoolean = async (kind: "union" | "subtract" | "intersect") => {
+    const operands = selectedIds.map((id) =>
+      project.directSolids.find((solid) => solid.id === id),
+    );
+    if (
+      operands.length !== 2 ||
+      !operands[0] ||
+      !operands[1] ||
+      operands[0].levelId !== operands[1].levelId
+    ) {
+      setOperation({
+        tone: "error",
+        message: "Boolean operations require two same-level standalone solids",
       });
-      setOcctMesh(response);
-      setShowSheet(false);
-      setViewMode("perspective");
+      return;
+    }
+    const hashes: [string, string] = [
+      operands[0].geometry.recipeHash,
+      operands[1].geometry.recipeHash,
+    ];
+    const result = createBooleanSolid(kind, operands[0], operands[1]);
+    setOperation({ tone: "busy", message: `Evaluating ${kind}…` });
+    try {
+      const mesh = await evaluateGeometry(
+        result.geometry.bodyId,
+        result.geometry.recipeHash,
+        result.geometry.recipe,
+      );
+      if (!commitBooleanResult(hashes, result)) {
+        setOperation({
+          tone: "error",
+          message: `${kind} discarded because its operands changed`,
+        });
+        return;
+      }
       setOperation({
         tone: "success",
-        message: `OCCT spike · ${response.stats.triangles} triangles · ${response.stats.volume.toFixed(2)}m³ · ${(response.timingsMs.boolean + response.timingsMs.tessellation).toFixed(1)}ms`,
+        message: `${kind} complete · ${mesh.stats.triangles} triangles`,
       });
     } catch (error) {
       setOperation({
         tone: "error",
-        message: `OCCT spike failed · ${String(error)}`,
+        message: `${kind} failed · ${String(error)}`,
       });
     }
   };
@@ -760,21 +780,6 @@ function App() {
             >
               <FileText size={15} /> Sheet
             </button>
-            <button
-              className={occtMesh ? "active" : ""}
-              onClick={() => void runOcctSpike()}
-              title="Run isolated OCCT geometry-kernel spike"
-            >
-              <Box size={15} /> OCCT
-            </button>
-            {occtMesh && (
-              <button
-                onClick={() => setOcctMesh(null)}
-                title="Clear ephemeral OCCT mesh"
-              >
-                Clear
-              </button>
-            )}
             <span />
             <button
               title="Fit view"
@@ -813,7 +818,6 @@ function App() {
                 viewMode={viewMode}
                 sectionX={sectionX}
                 fitToken={fitToken}
-                occtMesh={occtMesh}
               />
             </Suspense>
           )}
@@ -831,6 +835,22 @@ function App() {
                 >
                   <Layers3 size={13} /> Component
                 </button>
+              )}
+            {selectedIds.length === 2 &&
+              selectedIds.every((id) =>
+                project.directSolids.some((item) => item.id === id),
+              ) && (
+                <>
+                  <button onClick={() => void runBoolean("union")}>
+                    Union
+                  </button>
+                  <button onClick={() => void runBoolean("subtract")}>
+                    Subtract
+                  </button>
+                  <button onClick={() => void runBoolean("intersect")}>
+                    Intersect
+                  </button>
+                </>
               )}
             {selectedId && (
               <>

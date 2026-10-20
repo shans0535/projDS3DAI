@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { createBooleanSolid } from "./model";
 import { useEditorStore } from "./store";
 
 const baseline = useEditorStore.getState().project;
@@ -634,6 +635,125 @@ describe("editor command history", () => {
         .getState()
         .project.directSolids.some((item) => item.levelId === levelId),
     ).toBe(false);
+  });
+
+  it("migrates legacy direct solids to deterministic schema-v2 recipes", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    const current = useEditorStore.getState().project;
+    const legacySolid = current.directSolids[0];
+    const { geometry: _geometry, ...withoutGeometry } = legacySolid;
+    state.replaceProject({
+      ...current,
+      schemaVersion: 1,
+      directSolids: [withoutGeometry],
+    } as unknown as typeof current);
+
+    const migrated = useEditorStore.getState().project;
+    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.directSolids[0].geometry).toMatchObject({
+      bodyId: legacySolid.id,
+      revision: 1,
+      recipe: {
+        kind: "extrusion",
+        profile: legacySolid.profile,
+        holes: legacySolid.holes,
+        height: legacySolid.height,
+      },
+    });
+    const firstHash = migrated.directSolids[0].geometry.recipeHash;
+    state.replaceProject(JSON.parse(JSON.stringify(migrated)));
+    expect(
+      useEditorStore.getState().project.directSolids[0].geometry.recipeHash,
+    ).toBe(firstHash);
+  });
+
+  it("advances recipe revisions and assigns duplicated solids new body IDs", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    const original = useEditorStore.getState().project.directSolids[0];
+    state.updateEntity(original.id, { height: 1.5 });
+    const edited = useEditorStore.getState().project.directSolids[0];
+    expect(edited.geometry.revision).toBe(original.geometry.revision + 1);
+    expect(edited.geometry.recipeHash).not.toBe(original.geometry.recipeHash);
+    expect(edited.geometry.recipe).toMatchObject({
+      kind: "extrusion",
+      height: 1.5,
+    });
+
+    state.duplicateEntity(edited.id);
+    const duplicate = useEditorStore.getState().project.directSolids[1];
+    expect(duplicate.geometry.bodyId).toBe(duplicate.id);
+    expect(duplicate.geometry.bodyId).not.toBe(edited.geometry.bodyId);
+  });
+
+  it("commits a boolean result as one undoable and redoable transaction", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [3, 0, 3]);
+    const left = useEditorStore.getState().project.directSolids[0];
+    state.createRectangle([2, 0, 0], [5, 0, 3]);
+    const right = useEditorStore.getState().project.directSolids[1];
+    state.select(left.id);
+    state.select(right.id, true);
+    const historyLength = useEditorStore.getState().history.length;
+    const result = createBooleanSolid("union", left, right);
+
+    expect(
+      state.commitBooleanResult(
+        [left.geometry.recipeHash, right.geometry.recipeHash],
+        result,
+      ),
+    ).toBe(true);
+    expect(useEditorStore.getState().project.directSolids).toEqual([result]);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    expect(useEditorStore.getState().selectedIds).toEqual([result.id]);
+
+    state.undo();
+    expect(useEditorStore.getState().project.directSolids).toHaveLength(2);
+    state.redo();
+    expect(useEditorStore.getState().project.directSolids).toEqual([result]);
+  });
+
+  it("rejects stale boolean results without changing project history", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [3, 0, 3]);
+    const left = useEditorStore.getState().project.directSolids[0];
+    state.createRectangle([2, 0, 0], [5, 0, 3]);
+    const right = useEditorStore.getState().project.directSolids[1];
+    const result = createBooleanSolid("subtract", left, right);
+    state.updateEntity(left.id, { height: left.height + 1 });
+    state.select(left.id);
+    state.select(right.id, true);
+    const before = useEditorStore.getState();
+
+    expect(
+      state.commitBooleanResult(
+        [left.geometry.recipeHash, right.geometry.recipeHash],
+        result,
+      ),
+    ).toBe(false);
+    expect(useEditorStore.getState().project).toBe(before.project);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it("rejects boolean commits when the selected operands are invalid", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [3, 0, 3]);
+    const left = useEditorStore.getState().project.directSolids[0];
+    state.createRectangle([2, 0, 0], [5, 0, 3]);
+    const right = useEditorStore.getState().project.directSolids[1];
+    const result = createBooleanSolid("intersect", left, right);
+    state.select(left.id);
+    const before = useEditorStore.getState();
+
+    expect(
+      state.commitBooleanResult(
+        [left.geometry.recipeHash, right.geometry.recipeHash],
+        result,
+      ),
+    ).toBe(false);
+    expect(useEditorStore.getState().project).toBe(before.project);
+    expect(useEditorStore.getState().history).toBe(before.history);
   });
 
   it("creates and edits persistent dimensions and annotations", () => {

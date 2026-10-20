@@ -3,7 +3,34 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useEditorStore } from "./store";
 import { normalizeCompoundProfile, snapPoint, type SnapMode } from "./geometry";
+import {
+  evaluateGeometry,
+  geometryCacheKey,
+  type GeometryMesh,
+} from "./geometry-client";
 import type { HostedOpening, Roof, Stair, Vec3, Wall } from "./model";
+const disposeObjectResources = (root: THREE.Object3D) => {
+  const materials = new Set<THREE.Material>();
+  root.traverse((object) => {
+    const renderable = object as THREE.Mesh;
+    renderable.geometry?.dispose();
+    const assigned = renderable.material;
+    if (Array.isArray(assigned))
+      assigned.forEach((material) => materials.add(material));
+    else if (assigned) materials.add(assigned);
+  });
+  for (const material of materials) {
+    for (const value of Object.values(material))
+      if (value instanceof THREE.Texture) value.dispose();
+    material.dispose();
+  }
+};
+
+const clearAndDispose = (group: THREE.Group) => {
+  disposeObjectResources(group);
+  group.clear();
+};
+
 const materialFor = (kind: string, selected: boolean) =>
   new THREE.MeshStandardMaterial({
     color: selected
@@ -18,27 +45,28 @@ const materialFor = (kind: string, selected: boolean) =>
   });
 
 export type ViewMode = "perspective" | "plan" | "section";
-export type OcctMeshData = {
-  ok: boolean;
-  protocolVersion: number;
-  kernelVersion: string;
-  timingsMs: { boolean: number; tessellation: number };
-  positions: number[];
-  normals: number[];
-  indices: number[];
-  bounds: [number, number, number, number, number, number];
-  stats: { faces: number; triangles: number; volume: number };
+const geometryFromOcct = (mesh: GeometryMesh) => {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(mesh.positions, 3),
+  );
+  geometry.setAttribute(
+    "normal",
+    new THREE.Float32BufferAttribute(mesh.normals, 3),
+  );
+  geometry.setIndex(mesh.indices);
+  geometry.computeBoundingSphere();
+  return geometry;
 };
 export function Viewport({
   viewMode = "perspective",
   sectionX = 0,
   fitToken = 0,
-  occtMesh = null,
 }: {
   viewMode?: ViewMode;
   sectionX?: number;
   fitToken?: number;
-  occtMesh?: OcctMeshData | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -49,7 +77,6 @@ export function Viewport({
   const controlsRef = useRef<OrbitControls | null>(null);
   const modelGroupRef = useRef(new THREE.Group());
   const previewGroupRef = useRef(new THREE.Group());
-  const occtGroupRef = useRef(new THREE.Group());
   const animationRef = useRef(0);
   const sectionPlaneRef = useRef(
     new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
@@ -110,6 +137,13 @@ export function Viewport({
   } | null>(null);
   const [measurement, setMeasurement] = useState("");
   const [snapMode, setSnapMode] = useState<SnapMode | null>(null);
+  const [occtMeshes, setOcctMeshes] = useState<Map<string, GeometryMesh>>(
+    () => new Map(),
+  );
+  const occtMeshesRef = useRef(occtMeshes);
+  const pendingOcctKeysRef = useRef(new Set<string>());
+  const requiredOcctKeysRef = useRef(new Set<string>());
+  const mountedRef = useRef(true);
   const [hint, setHint] = useState(
     "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
   );
@@ -161,6 +195,16 @@ export function Viewport({
   );
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requiredOcctKeysRef.current.clear();
+      clearAndDispose(modelGroupRef.current);
+      clearAndDispose(previewGroupRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const scene = new THREE.Scene();
@@ -206,7 +250,6 @@ export function Viewport({
       ground,
       modelGroupRef.current,
       previewGroupRef.current,
-      occtGroupRef.current,
       new THREE.HemisphereLight(0xe8dfce, 0x17191b, 1.7),
     );
     const sun = new THREE.DirectionalLight(0xffead0, 3.1);
@@ -242,53 +285,59 @@ export function Viewport({
       cancelAnimationFrame(animationRef.current);
       observer.disconnect();
       controls.dispose();
+      disposeObjectResources(grid);
+      disposeObjectResources(ground);
       renderer.dispose();
       host.removeChild(renderer.domElement);
     };
   }, [viewMode]);
 
   useEffect(() => {
-    const group = occtGroupRef.current;
-    for (const child of [...group.children]) {
-      group.remove(child);
-      if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
-        child.geometry.dispose();
-        const materials = Array.isArray(child.material)
-          ? child.material
-          : [child.material];
-        materials.forEach((material) => material.dispose());
-      }
+    occtMeshesRef.current = occtMeshes;
+  }, [occtMeshes]);
+
+  useEffect(() => {
+    const geometries = [
+      ...project.directSolids.map((solid) => solid.geometry),
+      ...project.componentDefinitions.flatMap((definition) =>
+        definition.solids.map((solid) => solid.geometry),
+      ),
+    ];
+    const required = new Map(
+      geometries.map((geometry) => [geometryCacheKey(geometry), geometry]),
+    );
+    requiredOcctKeysRef.current = new Set(required.keys());
+    setOcctMeshes((current) => {
+      if ([...current.keys()].every((key) => required.has(key))) return current;
+      return new Map([...current].filter(([key]) => required.has(key)));
+    });
+    for (const [key, geometry] of required) {
+      if (occtMeshesRef.current.has(key) || pendingOcctKeysRef.current.has(key))
+        continue;
+      pendingOcctKeysRef.current.add(key);
+      void evaluateGeometry(
+        geometry.bodyId,
+        geometry.recipeHash,
+        geometry.recipe,
+      )
+        .then((mesh) => {
+          if (
+            !mountedRef.current ||
+            !requiredOcctKeysRef.current.has(key) ||
+            geometryCacheKey(geometry) !== key
+          )
+            return;
+          setOcctMeshes((current) => {
+            if (current.has(key)) return current;
+            const next = new Map(current);
+            next.set(key, mesh);
+            return next;
+          });
+        })
+        .catch(() => undefined)
+        .finally(() => pendingOcctKeysRef.current.delete(key));
     }
-    if (!occtMesh) return;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(occtMesh.positions, 3),
-    );
-    geometry.setAttribute(
-      "normal",
-      new THREE.Float32BufferAttribute(occtMesh.normals, 3),
-    );
-    geometry.setIndex(occtMesh.indices);
-    geometry.computeBoundingSphere();
-    const mesh = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        color: 0x4f9d8a,
-        metalness: 0.08,
-        roughness: 0.6,
-        side: THREE.DoubleSide,
-      }),
-    );
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.isOcctSpike = true;
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(geometry, 20),
-      new THREE.LineBasicMaterial({ color: 0x163e37 }),
-    );
-    group.add(mesh, edges);
-  }, [occtMesh]);
+  }, [project.directSolids, project.componentDefinitions]);
 
   useEffect(() => {
     sectionPlaneRef.current.constant = sectionX;
@@ -304,7 +353,7 @@ export function Viewport({
 
   useEffect(() => {
     const group = modelGroupRef.current;
-    group.clear();
+    clearAndDispose(group);
     const elevationFor = (levelId: string) =>
       project.levels.find((item) => item.id === levelId)?.elevation ?? 0;
     const materialForLevel = (kind: string, id: string, levelId: string) => {
@@ -488,15 +537,21 @@ export function Viewport({
         path.closePath();
         shape.holes.push(path);
       }
-      const geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: Math.max(0.01, solidHeight),
-        bevelEnabled: false,
-      });
+      const occtMesh =
+        !preview && pushPullPreview?.id !== solid.id
+          ? occtMeshes.get(geometryCacheKey(solid.geometry))
+          : undefined;
+      const geometry = occtMesh
+        ? geometryFromOcct(occtMesh)
+        : new THREE.ExtrudeGeometry(shape, {
+            depth: Math.max(0.01, solidHeight),
+            bevelEnabled: false,
+          });
       const mesh = new THREE.Mesh(
         geometry,
         materialForLevel(solid.material, solid.id, solid.levelId),
       );
-      mesh.rotation.x = -Math.PI / 2;
+      if (!occtMesh) mesh.rotation.x = -Math.PI / 2;
       mesh.position.y = elevationFor(solid.levelId);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -581,15 +636,20 @@ export function Viewport({
           path.closePath();
           shape.holes.push(path);
         }
-        const geometry = new THREE.ExtrudeGeometry(shape, {
-          depth: Math.max(0.01, solid.height),
-          bevelEnabled: false,
-        });
+        const occtMesh = !profileEdit
+          ? occtMeshes.get(geometryCacheKey(solid.geometry))
+          : undefined;
+        const geometry = occtMesh
+          ? geometryFromOcct(occtMesh)
+          : new THREE.ExtrudeGeometry(shape, {
+              depth: Math.max(0.01, solid.height),
+              bevelEnabled: false,
+            });
         const mesh = new THREE.Mesh(
           geometry,
           materialForLevel(solid.material, instance.id, instance.levelId),
         );
-        mesh.rotation.x = -Math.PI / 2;
+        if (!occtMesh) mesh.rotation.x = -Math.PI / 2;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.elementId = instance.id;
@@ -834,6 +894,7 @@ export function Viewport({
     }
   }, [
     activeTool,
+    occtMeshes,
     profilePreview,
     project,
     pushPullPreview,
@@ -872,7 +933,7 @@ export function Viewport({
       .flatMap((solid) => solid.profile);
     const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
       const preview = previewGroupRef.current;
-      preview.clear();
+      clearAndDispose(preview);
       const y = drawPlaneYRef.current + 0.035;
       const sourcePoints =
         (activeTool === "line" || activeTool === "polygonOpening") &&
@@ -1352,7 +1413,7 @@ export function Viewport({
           profileRef.current = [];
           drawStartRef.current = null;
           drawEndRef.current = null;
-          previewGroupRef.current.clear();
+          clearAndDispose(previewGroupRef.current);
           setMeasurement("");
           controlsRef.current!.enabled = true;
           setHint("Closed face created");
@@ -1450,7 +1511,7 @@ export function Viewport({
           drawEndRef.current = null;
           cutTargetRef.current = null;
           drawPlaneYRef.current = 0;
-          previewGroupRef.current.clear();
+          clearAndDispose(previewGroupRef.current);
           setMeasurement("");
           setSnapMode(null);
           controlsRef.current!.enabled = true;
@@ -1552,7 +1613,7 @@ export function Viewport({
         drawEndRef.current = null;
         cutTargetRef.current = null;
         drawPlaneYRef.current = 0;
-        previewGroupRef.current.clear();
+        clearAndDispose(previewGroupRef.current);
         setMeasurement("");
         setSnapMode(null);
         controlsRef.current!.enabled = true;
@@ -1617,7 +1678,7 @@ export function Viewport({
                             );
           drawStartRef.current = null;
           drawEndRef.current = null;
-          previewGroupRef.current.clear();
+          clearAndDispose(previewGroupRef.current);
           setMeasurement("");
           controlsRef.current!.enabled = true;
           setHint(`${activeTool} created`);
@@ -1849,7 +1910,7 @@ export function Viewport({
     setTransformPreview(null);
     setProfilePreview(null);
     setSelectedHole(null);
-    previewGroupRef.current.clear();
+    clearAndDispose(previewGroupRef.current);
     setMeasurement("");
     setSnapMode(null);
     if (controlsRef.current) controlsRef.current.enabled = true;
@@ -2003,7 +2064,7 @@ export function Viewport({
                       : createSectionCallout(start, end);
     drawStartRef.current = null;
     drawEndRef.current = null;
-    previewGroupRef.current.clear();
+    clearAndDispose(previewGroupRef.current);
     setMeasurement("");
     if (controlsRef.current) controlsRef.current.enabled = true;
   };

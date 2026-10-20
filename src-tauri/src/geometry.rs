@@ -1,147 +1,481 @@
-use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::{
-    io::{Read, Write},
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Manager};
-use wait_timeout::ChildExt;
+use tauri::{AppHandle, Manager, State};
 
-const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_STDERR_BYTES: usize = 64 * 1024;
+const MAX_RECIPE_DEPTH: usize = 32;
+const MAX_PROFILE_POINTS: usize = 10_000;
 const WORKER_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeometryBox {
-    pub origin: [f64; 3],
-    pub size: [f64; 3],
+#[derive(Clone)]
+pub struct GeometryService {
+    commands: Sender<ActorCommand>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeometryRequest {
-    pub protocol_version: u32,
-    pub operation: String,
-    pub base: GeometryBox,
-    pub cutter: GeometryBox,
-    pub linear_deflection: f64,
-    pub angular_deflection: f64,
+enum ActorCommand {
+    Request {
+        request: Value,
+        reply: Sender<Result<Value, String>>,
+    },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeometryTimings {
-    pub boolean: f64,
-    pub tessellation: f64,
+enum ReaderEvent {
+    Line(Vec<u8>),
+    Error(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeometryStats {
-    pub faces: usize,
-    pub triangles: usize,
-    pub volume: f64,
+struct WorkerProcess {
+    child: Child,
+    stdin: ChildStdin,
+    responses: Receiver<ReaderEvent>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeometryResponse {
-    pub ok: bool,
-    pub protocol_version: u32,
-    pub kernel_version: String,
-    pub timings_ms: GeometryTimings,
-    pub positions: Vec<f64>,
-    pub normals: Vec<f64>,
-    pub indices: Vec<u32>,
-    pub bounds: [f64; 6],
-    pub stats: GeometryStats,
-}
-
-#[derive(Debug, Deserialize)]
-struct WorkerErrorEnvelope {
-    error: WorkerError,
-}
-
-#[derive(Debug, Deserialize)]
-struct WorkerError {
-    code: String,
-    message: String,
-}
-
-fn finite(values: impl IntoIterator<Item = f64>) -> bool {
-    values.into_iter().all(f64::is_finite)
-}
-
-fn validate_request(request: &GeometryRequest) -> Result<(), String> {
-    if request.protocol_version != 1 {
-        return Err("Geometry protocolVersion must be 1".into());
+impl WorkerProcess {
+    fn spawn(path: &Path) -> Result<Self, String> {
+        let mut child = Command::new(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("Unable to start OCCT geometry worker: {error}"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or("Geometry worker stdin unavailable")?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or("Geometry worker stdout unavailable")?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or("Geometry worker stderr unavailable")?;
+        let (sender, responses) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let mut line = Vec::new();
+                match reader.read_until(b'\n', &mut line) {
+                    Ok(0) => {
+                        let _ = sender.send(ReaderEvent::Error(
+                            "OCCT geometry worker closed its output".into(),
+                        ));
+                        break;
+                    }
+                    Ok(_) if line.len() > MAX_RESPONSE_BYTES => {
+                        let _ = sender.send(ReaderEvent::Error(
+                            "Geometry worker response exceeded its size limit".into(),
+                        ));
+                        break;
+                    }
+                    Ok(_) => {
+                        while matches!(line.last(), Some(b'\n' | b'\r')) {
+                            line.pop();
+                        }
+                        if sender.send(ReaderEvent::Line(line)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        let _ = sender.send(ReaderEvent::Error(format!(
+                            "Unable to read geometry response: {error}"
+                        )));
+                        break;
+                    }
+                }
+            }
+        });
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stderr);
+            let mut line = Vec::new();
+            while reader.read_until(b'\n', &mut line).unwrap_or_default() > 0 {
+                line.clear();
+            }
+        });
+        Ok(Self {
+            child,
+            stdin,
+            responses,
+        })
     }
-    if request.operation != "boxCut" {
-        return Err("Geometry operation must be boxCut".into());
-    }
-    for (name, geometry_box) in [("base", &request.base), ("cutter", &request.cutter)] {
-        if !finite(geometry_box.origin) || !finite(geometry_box.size) {
-            return Err(format!("Geometry {name} values must be finite"));
+
+    fn request(&mut self, request: &Value) -> Result<Value, String> {
+        let payload = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+        if payload.len() > MAX_REQUEST_BYTES {
+            return Err("Geometry request exceeds the size limit".into());
         }
-        if geometry_box.size.iter().any(|dimension| *dimension <= 1e-7) {
-            return Err(format!("Geometry {name} dimensions must be positive"));
+        self.stdin
+            .write_all(&payload)
+            .and_then(|_| self.stdin.write_all(b"\n"))
+            .and_then(|_| self.stdin.flush())
+            .map_err(|error| format!("Unable to write geometry request: {error}"))?;
+        match self.responses.recv_timeout(WORKER_TIMEOUT) {
+            Ok(ReaderEvent::Line(line)) => serde_json::from_slice(&line)
+                .map_err(|error| format!("Invalid geometry worker response: {error}")),
+            Ok(ReaderEvent::Error(error)) => Err(error),
+            Err(RecvTimeoutError::Timeout) => {
+                Err("OCCT geometry worker timed out after 10 seconds".into())
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                Err("OCCT geometry worker response channel disconnected".into())
+            }
         }
     }
-    if !request.linear_deflection.is_finite()
-        || !request.angular_deflection.is_finite()
-        || request.linear_deflection <= 0.0
-        || request.angular_deflection <= 0.0
-    {
-        return Err("Geometry deflections must be finite and positive".into());
+
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl GeometryService {
+    pub fn new(worker_path: PathBuf) -> Self {
+        let (commands, receiver) = mpsc::channel();
+        thread::spawn(move || actor_loop(worker_path, receiver));
+        Self { commands }
+    }
+
+    fn request(&self, request: Value) -> Result<Value, String> {
+        validate_request(&request)?;
+        let (sender, receiver) = mpsc::channel();
+        self.commands
+            .send(ActorCommand::Request {
+                request,
+                reply: sender,
+            })
+            .map_err(|_| "Geometry service is unavailable".to_string())?;
+        receiver
+            .recv()
+            .map_err(|_| "Geometry service stopped before responding".to_string())?
+    }
+}
+
+fn actor_loop(worker_path: PathBuf, commands: Receiver<ActorCommand>) {
+    let mut worker: Option<WorkerProcess> = None;
+    while let Ok(command) = commands.recv() {
+        match command {
+            ActorCommand::Request { request, reply } => {
+                let retry = request.get("operation").and_then(Value::as_str) == Some("evaluate");
+                let mut result = Err("Geometry request was not attempted".into());
+                for attempt in 0..=usize::from(retry) {
+                    if worker.is_none() {
+                        match WorkerProcess::spawn(&worker_path) {
+                            Ok(process) => worker = Some(process),
+                            Err(error) => {
+                                result = Err(error);
+                                break;
+                            }
+                        }
+                    }
+                    result = worker
+                        .as_mut()
+                        .expect("worker initialized")
+                        .request(&request)
+                        .and_then(|response| validate_response(&request, response));
+                    if result.is_ok() || is_worker_error(&result) {
+                        break;
+                    }
+                    if let Some(process) = worker.take() {
+                        process.stop();
+                    }
+                    if attempt == usize::from(retry) {
+                        break;
+                    }
+                }
+                let _ = reply.send(result);
+            }
+        }
+    }
+    if let Some(process) = worker {
+        process.stop();
+    }
+}
+
+fn is_worker_error(result: &Result<Value, String>) -> bool {
+    result
+        .as_ref()
+        .err()
+        .is_some_and(|error| error.starts_with("OCCT geometry error "))
+}
+
+fn object(value: &Value) -> Result<&Map<String, Value>, String> {
+    value
+        .as_object()
+        .ok_or_else(|| "Geometry request must be an object".into())
+}
+
+fn required<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a Value, String> {
+    object
+        .get(key)
+        .ok_or_else(|| format!("Geometry request is missing {key}"))
+}
+
+fn string_field<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
+    required(object, key)?
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("Geometry {key} must be a non-empty string"))
+}
+
+fn finite_number(value: &Value, path: &str) -> Result<f64, String> {
+    value
+        .as_f64()
+        .filter(|number| number.is_finite() && number.abs() <= 1e9)
+        .ok_or_else(|| format!("Geometry {path} must be a finite supported number"))
+}
+
+fn vector3(value: &Value, path: &str) -> Result<(), String> {
+    let values = value
+        .as_array()
+        .filter(|items| items.len() == 3)
+        .ok_or_else(|| format!("Geometry {path} must be a 3-element array"))?;
+    for (index, value) in values.iter().enumerate() {
+        finite_number(value, &format!("{path}[{index}]"))?;
     }
     Ok(())
 }
 
-fn validate_response(response: GeometryResponse) -> Result<GeometryResponse, String> {
-    if !response.ok || response.protocol_version != 1 {
-        return Err("Geometry worker returned an unsupported response".into());
+fn validate_identifier(value: &str, path: &str, max: usize) -> Result<(), String> {
+    if value.len() > max
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte))
+    {
+        return Err(format!("Geometry {path} contains unsupported characters"));
     }
-    if response.positions.is_empty()
-        || !response.positions.len().is_multiple_of(3)
-        || response.normals.len() != response.positions.len()
-        || response.indices.is_empty()
-        || !response.indices.len().is_multiple_of(3)
+    Ok(())
+}
+
+fn validate_loop(value: &Value, path: &str, points: &mut usize) -> Result<(), String> {
+    let loop_points = value
+        .as_array()
+        .filter(|items| items.len() >= 3)
+        .ok_or_else(|| format!("Geometry {path} requires at least three points"))?;
+    *points += loop_points.len();
+    if *points > MAX_PROFILE_POINTS {
+        return Err("Geometry recipe exceeds the profile point limit".into());
+    }
+    for (index, point) in loop_points.iter().enumerate() {
+        vector3(point, &format!("{path}[{index}]"))?;
+    }
+    Ok(())
+}
+
+fn validate_recipe(value: &Value, depth: usize, points: &mut usize) -> Result<(), String> {
+    if depth > MAX_RECIPE_DEPTH {
+        return Err("Geometry recipe exceeds the nesting limit".into());
+    }
+    let recipe = object(value)?;
+    match string_field(recipe, "kind")? {
+        "extrusion" => {
+            validate_loop(required(recipe, "profile")?, "recipe.profile", points)?;
+            let holes = required(recipe, "holes")?
+                .as_array()
+                .ok_or("Geometry recipe.holes must be an array")?;
+            for (index, hole) in holes.iter().enumerate() {
+                validate_loop(hole, &format!("recipe.holes[{index}]"), points)?;
+            }
+            let height = finite_number(required(recipe, "height")?, "recipe.height")?;
+            if height.abs() <= 1e-7 {
+                return Err("Geometry extrusion height is too small".into());
+            }
+        }
+        "transform" => {
+            validate_recipe(required(recipe, "source")?, depth + 1, points)?;
+            vector3(required(recipe, "translation")?, "recipe.translation")?;
+            finite_number(required(recipe, "rotationY")?, "recipe.rotationY")?;
+            vector3(required(recipe, "scale")?, "recipe.scale")?;
+            if required(recipe, "scale")?
+                .as_array()
+                .expect("validated vector")
+                .iter()
+                .any(|value| value.as_f64().is_none_or(|number| number <= 1e-7))
+            {
+                return Err("Geometry transform scale must be positive".into());
+            }
+        }
+        "boolean" => {
+            match string_field(recipe, "operation")? {
+                "union" | "subtract" | "intersect" => {}
+                _ => return Err("Geometry boolean operation is unsupported".into()),
+            }
+            validate_recipe(required(recipe, "left")?, depth + 1, points)?;
+            validate_recipe(required(recipe, "right")?, depth + 1, points)?;
+        }
+        _ => return Err("Geometry recipe kind is unsupported".into()),
+    }
+    Ok(())
+}
+
+fn validate_tessellation(value: &Value) -> Result<(), String> {
+    let settings = object(value)?;
+    let linear = finite_number(required(settings, "linearDeflection")?, "linearDeflection")?;
+    let angular = finite_number(
+        required(settings, "angularDeflection")?,
+        "angularDeflection",
+    )?;
+    if linear <= 0.0 || angular <= 0.0 || angular > std::f64::consts::PI {
+        return Err("Geometry tessellation settings are out of range".into());
+    }
+    Ok(())
+}
+
+fn validate_request(request: &Value) -> Result<(), String> {
+    let request = object(request)?;
+    if required(request, "protocolVersion")?.as_u64() != Some(2) {
+        return Err("Geometry protocolVersion must be 2".into());
+    }
+    let request_id = string_field(request, "requestId")?;
+    validate_identifier(request_id, "requestId", 128)?;
+    match string_field(request, "operation")? {
+        "health" | "reset" => {}
+        "release" => {
+            validate_identifier(string_field(request, "bodyId")?, "bodyId", 128)?;
+            if let Some(hash) = request.get("recipeHash") {
+                validate_identifier(
+                    hash.as_str()
+                        .ok_or("Geometry recipeHash must be a string")?,
+                    "recipeHash",
+                    256,
+                )?;
+            }
+        }
+        "tessellate" => {
+            validate_identifier(string_field(request, "bodyId")?, "bodyId", 128)?;
+            validate_identifier(string_field(request, "recipeHash")?, "recipeHash", 256)?;
+            validate_tessellation(required(request, "tessellation")?)?;
+        }
+        "evaluate" => {
+            validate_identifier(string_field(request, "bodyId")?, "bodyId", 128)?;
+            validate_identifier(string_field(request, "recipeHash")?, "recipeHash", 256)?;
+            let mut points = 0;
+            validate_recipe(required(request, "recipe")?, 0, &mut points)?;
+            if let Some(settings) = request.get("tessellation") {
+                validate_tessellation(settings)?;
+            }
+        }
+        _ => return Err("Geometry operation is unsupported".into()),
+    }
+    let bytes = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err("Geometry request exceeds the size limit".into());
+    }
+    Ok(())
+}
+
+fn finite_array(value: &Value, length: Option<usize>, path: &str) -> Result<usize, String> {
+    let values = value
+        .as_array()
+        .filter(|items| length.is_none_or(|expected| items.len() == expected))
+        .ok_or_else(|| format!("Geometry response {path} has an invalid shape"))?;
+    if values
+        .iter()
+        .any(|value| value.as_f64().is_none_or(|number| !number.is_finite()))
+    {
+        return Err(format!(
+            "Geometry response {path} contains non-finite values"
+        ));
+    }
+    Ok(values.len())
+}
+
+fn validate_mesh(response: &Map<String, Value>) -> Result<(), String> {
+    let positions = required(response, "positions")?;
+    let position_count = finite_array(positions, None, "positions")?;
+    let normal_count = finite_array(required(response, "normals")?, None, "normals")?;
+    let indices = required(response, "indices")?
+        .as_array()
+        .ok_or("Geometry response indices must be an array")?;
+    if position_count == 0
+        || position_count % 3 != 0
+        || normal_count != position_count
+        || indices.is_empty()
+        || indices.len() % 3 != 0
     {
         return Err("Geometry worker returned malformed mesh arrays".into());
     }
-    if response.stats.triangles != response.indices.len() / 3
-        || response.stats.faces == 0
-        || !response.stats.volume.is_finite()
-        || response.stats.volume <= 0.0
-    {
-        return Err("Geometry worker returned inconsistent mesh statistics".into());
+    let vertex_count = position_count / 3;
+    if indices.iter().any(|index| {
+        index
+            .as_u64()
+            .is_none_or(|index| index as usize >= vertex_count)
+    }) {
+        return Err("Geometry worker returned an out-of-bounds mesh index".into());
     }
-    if !finite(response.positions.iter().copied())
-        || !finite(response.normals.iter().copied())
-        || !finite(response.bounds)
-        || !finite([
-            response.timings_ms.boolean,
-            response.timings_ms.tessellation,
-        ])
-    {
-        return Err("Geometry worker returned non-finite values".into());
+    let ranges = required(response, "faceRanges")?
+        .as_array()
+        .ok_or("Geometry response faceRanges must be an array")?;
+    for range in ranges {
+        let range = object(range)?;
+        let token = string_field(range, "topologyToken")?;
+        if !token.starts_with('r') || !token.contains(":f") {
+            return Err("Geometry response contains an invalid topology token".into());
+        }
+        let start = required(range, "indexStart")?
+            .as_u64()
+            .ok_or("Geometry face range start must be an integer")? as usize;
+        let count = required(range, "indexCount")?
+            .as_u64()
+            .ok_or("Geometry face range count must be an integer")? as usize;
+        if start > indices.len() || count > indices.len().saturating_sub(start) {
+            return Err("Geometry face range exceeds the index buffer".into());
+        }
     }
-    let vertex_count = response.positions.len() / 3;
-    if response
-        .indices
-        .iter()
-        .any(|index| *index as usize >= vertex_count)
-    {
-        return Err("Geometry worker returned an out-of-bounds index".into());
+    Ok(())
+}
+
+fn validate_response(request: &Value, response: Value) -> Result<Value, String> {
+    let envelope = object(&response)?;
+    if required(envelope, "protocolVersion")?.as_u64() != Some(2) {
+        return Err("Geometry worker returned an unsupported protocol".into());
+    }
+    let expected_id = request
+        .get("requestId")
+        .and_then(Value::as_str)
+        .expect("validated request ID");
+    if string_field(envelope, "requestId")? != expected_id {
+        return Err("Geometry worker returned a mismatched requestId".into());
+    }
+    if required(envelope, "ok")?.as_bool() != Some(true) {
+        let error = object(required(envelope, "error")?)?;
+        return Err(format!(
+            "OCCT geometry error {}: {}",
+            string_field(error, "code")?,
+            string_field(error, "message")?
+        ));
+    }
+    if let Some(bounds) = envelope.get("bounds") {
+        finite_array(bounds, Some(6), "bounds")?;
+        let properties = object(required(envelope, "massProperties")?)?;
+        finite_number(required(properties, "volume")?, "massProperties.volume")?;
+        finite_number(
+            required(properties, "surfaceArea")?,
+            "massProperties.surfaceArea",
+        )?;
+        finite_array(
+            required(properties, "centerOfMass")?,
+            Some(3),
+            "massProperties.centerOfMass",
+        )?;
+        if required(envelope, "bodyRevision")?.as_u64().is_none() {
+            return Err("Geometry response bodyRevision must be an integer".into());
+        }
+    }
+    if envelope.contains_key("positions") {
+        validate_mesh(envelope)?;
     }
     Ok(response)
 }
 
-fn worker_candidates(app: &AppHandle) -> Vec<PathBuf> {
+pub fn worker_candidates(app: &AppHandle) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(resource_dir) = app.path().resource_dir() {
         candidates.push(
@@ -163,7 +497,7 @@ fn worker_candidates(app: &AppHandle) -> Vec<PathBuf> {
     candidates
 }
 
-fn resolve_worker(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn resolve_worker(app: &AppHandle) -> Result<PathBuf, String> {
     let candidates = worker_candidates(app);
     candidates
         .iter()
@@ -181,94 +515,13 @@ fn resolve_worker(app: &AppHandle) -> Result<PathBuf, String> {
         })
 }
 
-fn read_bounded<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    reader.take((limit + 1) as u64).read_to_end(&mut output)?;
-    Ok(output)
-}
-
-fn execute_worker(worker: &Path, request: &GeometryRequest) -> Result<GeometryResponse, String> {
-    validate_request(request)?;
-    let payload = serde_json::to_vec(request).map_err(|error| error.to_string())?;
-    if payload.len() > MAX_REQUEST_BYTES {
-        return Err("Geometry request exceeds the size limit".into());
-    }
-
-    let mut child = Command::new(worker)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("Unable to start OCCT geometry worker: {error}"))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or("Geometry worker stdin unavailable")?;
-    stdin
-        .write_all(&payload)
-        .and_then(|_| stdin.write_all(b"\n"))
-        .map_err(|error| format!("Unable to write geometry request: {error}"))?;
-    drop(stdin);
-
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("Geometry worker stdout unavailable")?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or("Geometry worker stderr unavailable")?;
-    let stdout_reader = thread::spawn(move || read_bounded(stdout, MAX_RESPONSE_BYTES));
-    let stderr_reader = thread::spawn(move || read_bounded(stderr, MAX_STDERR_BYTES));
-
-    let status = child
-        .wait_timeout(WORKER_TIMEOUT)
-        .map_err(|error| format!("Unable to wait for geometry worker: {error}"))?;
-    let status = match status {
-        Some(status) => status,
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("OCCT geometry worker timed out after 10 seconds".into());
-        }
-    };
-    let stdout = stdout_reader
-        .join()
-        .map_err(|_| "Geometry worker stdout reader panicked")?
-        .map_err(|error| format!("Unable to read geometry response: {error}"))?;
-    let stderr = stderr_reader
-        .join()
-        .map_err(|_| "Geometry worker stderr reader panicked")?
-        .map_err(|error| format!("Unable to read geometry diagnostics: {error}"))?;
-    if stdout.len() > MAX_RESPONSE_BYTES || stderr.len() > MAX_STDERR_BYTES {
-        return Err("Geometry worker output exceeded its size limit".into());
-    }
-
-    if !status.success() {
-        if let Ok(envelope) = serde_json::from_slice::<WorkerErrorEnvelope>(&stdout) {
-            return Err(format!(
-                "OCCT geometry error {}: {}",
-                envelope.error.code, envelope.error.message
-            ));
-        }
-        let diagnostics = String::from_utf8_lossy(&stderr);
-        return Err(format!(
-            "OCCT geometry worker exited with {status}: {}",
-            diagnostics.trim()
-        ));
-    }
-    let response: GeometryResponse = serde_json::from_slice(&stdout)
-        .map_err(|error| format!("Invalid geometry worker response: {error}"))?;
-    validate_response(response)
-}
-
 #[tauri::command]
-pub async fn occt_box_cut(
-    app: AppHandle,
-    request: GeometryRequest,
-) -> Result<GeometryResponse, String> {
-    let worker = resolve_worker(&app)?;
-    tauri::async_runtime::spawn_blocking(move || execute_worker(&worker, &request))
+pub async fn geometry_request(
+    service: State<'_, GeometryService>,
+    request: Value,
+) -> Result<Value, String> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || service.request(request))
         .await
         .map_err(|error| format!("Geometry task failed: {error}"))?
 }
@@ -277,36 +530,47 @@ pub async fn occt_box_cut(
 mod tests {
     use super::*;
 
-    fn valid_request() -> GeometryRequest {
-        GeometryRequest {
-            protocol_version: 1,
-            operation: "boxCut".into(),
-            base: GeometryBox {
-                origin: [0.0, 0.0, 0.0],
-                size: [4.0, 3.0, 2.0],
+    fn extrusion_request() -> Value {
+        serde_json::json!({
+            "protocolVersion": 2,
+            "requestId": "test-1",
+            "operation": "evaluate",
+            "bodyId": "body-1",
+            "recipeHash": "fnv1a64-0123456789abcdef",
+            "recipe": {
+                "kind": "extrusion",
+                "profile": [[0,0,0], [2,0,0], [2,0,2], [0,0,2]],
+                "holes": [],
+                "height": 3
             },
-            cutter: GeometryBox {
-                origin: [1.0, 1.0, -0.5],
-                size: [2.0, 1.0, 3.0],
-            },
-            linear_deflection: 0.004,
-            angular_deflection: 0.35,
-        }
+            "tessellation": {"linearDeflection": 0.01, "angularDeflection": 0.35}
+        })
     }
 
     #[test]
-    fn validates_geometry_requests() {
-        assert!(validate_request(&valid_request()).is_ok());
-        let mut request = valid_request();
-        request.base.size[1] = 0.0;
-        assert!(validate_request(&request).is_err());
-        let mut request = valid_request();
-        request.cutter.origin[0] = f64::NAN;
-        assert!(validate_request(&request).is_err());
+    fn validates_protocol_v2_recipes() {
+        assert!(validate_request(&extrusion_request()).is_ok());
+        let mut invalid = extrusion_request();
+        invalid["recipe"]["height"] = Value::from(0);
+        assert!(validate_request(&invalid).is_err());
     }
 
     #[test]
-    fn executes_built_occt_worker_when_available() {
+    fn rejects_mismatched_or_invalid_mesh_responses() {
+        let request = extrusion_request();
+        let response = serde_json::json!({
+            "ok": true, "protocolVersion": 2, "requestId": "wrong",
+            "bodyId": "body-1", "recipeHash": "hash", "bodyRevision": 1,
+            "bounds": [0,0,0,1,1,1],
+            "massProperties": {"volume":1,"surfaceArea":6,"centerOfMass":[0.5,0.5,0.5],"bounds":[0,0,0,1,1,1],"faceCount":6},
+            "positions": [0,0,0,1,0,0,0,1,0], "normals": [0,0,1,0,0,1,0,0,1],
+            "indices": [0,1,2], "faceRanges": [{"topologyToken":"r1:f0","indexStart":0,"indexCount":3}]
+        });
+        assert!(validate_response(&request, response).is_err());
+    }
+
+    #[test]
+    fn persistent_real_worker_round_trip_when_available() {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("repository root");
@@ -320,35 +584,12 @@ mod tests {
             eprintln!("skipping OCCT integration test; build the worker first");
             return;
         }
-        let response = execute_worker(&worker, &valid_request()).expect("worker should respond");
-        assert_eq!(response.kernel_version, "OCCT 8.0.1");
-        assert_eq!(response.stats.volume, 20.0);
-        assert_eq!(response.stats.triangles, response.indices.len() / 3);
-    }
-
-    #[test]
-    fn validates_mesh_indices_and_statistics() {
-        let response = GeometryResponse {
-            ok: true,
-            protocol_version: 1,
-            kernel_version: "OCCT 8.0.1".into(),
-            timings_ms: GeometryTimings {
-                boolean: 1.0,
-                tessellation: 1.0,
-            },
-            positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-            normals: vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0],
-            indices: vec![0, 1, 2],
-            bounds: [0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
-            stats: GeometryStats {
-                faces: 1,
-                triangles: 1,
-                volume: 1.0,
-            },
-        };
-        assert!(validate_response(response.clone()).is_ok());
-        let mut invalid = response;
-        invalid.indices[2] = 3;
-        assert!(validate_response(invalid).is_err());
+        let service = GeometryService::new(worker);
+        let first = service.request(extrusion_request()).expect("evaluate body");
+        assert_eq!(first["ok"], true);
+        let second = service
+            .request(extrusion_request())
+            .expect("reuse cached body");
+        assert_eq!(second["cacheHit"], true);
     }
 }

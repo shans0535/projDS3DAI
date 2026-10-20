@@ -12,9 +12,16 @@ endif()
 
 set(OCCT_LIB_DIR "${OCCT_ROOT}/win64/vc14/lib")
 add_executable(formai-geometry-occt src/main.cpp)
-target_include_directories(formai-geometry-occt PRIVATE "${OCCT_ROOT}/inc")
+target_include_directories(formai-geometry-occt PRIVATE
+  "${OCCT_ROOT}/inc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
+)
 target_compile_definitions(formai-geometry-occt PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_compile_options(formai-geometry-occt PRIVATE /W4 /permissive- /EHsc)
+if(MSVC)
+  target_compile_options(formai-geometry-occt PRIVATE /W4 /WX /permissive- /EHsc)
+else()
+  target_compile_options(formai-geometry-occt PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
 target_link_directories(formai-geometry-occt PRIVATE "${OCCT_LIB_DIR}")
 target_link_libraries(formai-geometry-occt PRIVATE
   TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo
