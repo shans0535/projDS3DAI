@@ -79,6 +79,12 @@ const tools: {
   { id: "line", label: "Line / Face", icon: ScanLine, key: "L" },
   { id: "rectangle", label: "Rectangle", icon: Box, key: "Q" },
   { id: "cutOpening", label: "Cut opening", icon: SquareStack, key: "H" },
+  {
+    id: "polygonOpening",
+    label: "Polygon opening",
+    icon: ScanLine,
+    key: "J",
+  },
   { id: "pushPull", label: "Push / Pull", icon: Layers3, key: "P" },
   { id: "profileEdit", label: "Edit profile", icon: ScanLine, key: "E" },
   { id: "rotate", label: "Rotate component", icon: RotateCw, key: "O" },
@@ -321,29 +327,31 @@ function App() {
       ? `Click a wall to host a ${activeTool}`
       : activeTool === "cutOpening"
         ? "Click a standalone solid top face, then draw a rectangular cut-through opening"
-        : activeTool === "pushPull"
-          ? "Drag a generic solid face vertically to extrude"
-          : activeTool === "profileEdit"
-            ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
-            : activeTool === "rotate" || activeTool === "scale"
-              ? `Drag a component instance horizontally to ${activeTool}`
-              : activeTool === "line"
-                ? "Click connected points and close on the first point to create a face"
-                : activeTool === "wall" ||
-                    activeTool === "slab" ||
-                    activeTool === "roof" ||
-                    activeTool === "stair" ||
-                    activeTool === "grid" ||
-                    activeTool === "beam" ||
-                    activeTool === "rectangle" ||
-                    activeTool === "dimension" ||
-                    activeTool === "section"
-                  ? `Click two points to create a ${activeTool}`
-                  : activeTool === "column"
-                    ? "Click a grid intersection or point to place a column"
-                    : activeTool === "text"
-                      ? "Click in Plan view to place an annotation"
-                      : "Select an element or choose a modeling tool";
+        : activeTool === "polygonOpening"
+          ? "Click a standalone solid top face, add vertices, and close on the first point"
+          : activeTool === "pushPull"
+            ? "Drag a generic solid face vertically to extrude"
+            : activeTool === "profileEdit"
+              ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
+              : activeTool === "rotate" || activeTool === "scale"
+                ? `Drag a component instance horizontally to ${activeTool}`
+                : activeTool === "line"
+                  ? "Click connected points and close on the first point to create a face"
+                  : activeTool === "wall" ||
+                      activeTool === "slab" ||
+                      activeTool === "roof" ||
+                      activeTool === "stair" ||
+                      activeTool === "grid" ||
+                      activeTool === "beam" ||
+                      activeTool === "rectangle" ||
+                      activeTool === "dimension" ||
+                      activeTool === "section"
+                    ? `Click two points to create a ${activeTool}`
+                    : activeTool === "column"
+                      ? "Click a grid intersection or point to place a column"
+                      : activeTool === "text"
+                        ? "Click in Plan view to place an annotation"
+                        : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">
@@ -1165,7 +1173,8 @@ function EntityInspector({
               </span>
             </div>
             <small>
-              Profile Edit changes this definition and every linked instance.
+              Profile Edit changes outer and opening boundaries in this
+              definition and every linked instance.
             </small>
           </section>
         )}
@@ -1228,7 +1237,11 @@ function EntityInspector({
             Cut-through openings
             <span>{entity.holes.length}</span>
           </div>
-          <small>Use Cut Opening (H) on this solid's top face.</small>
+          <small>
+            Use Cut Opening (H) for rectangles or Polygon Opening (J) for custom
+            loops. Edit Profile (E) changes vertices and edges; Delete removes
+            the selected opening.
+          </small>
         </section>
       )}
       <section className="property-section">

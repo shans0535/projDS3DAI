@@ -235,6 +235,7 @@ export type EditorTool =
   | "pushPull"
   | "profileEdit"
   | "cutOpening"
+  | "polygonOpening"
   | "rotate"
   | "scale"
   | "dimension"

@@ -179,6 +179,24 @@ type EditorState = {
   createProfile: (profile: Vec3[]) => void;
   createRectangle: (start: Vec3, end: Vec3) => void;
   createRectangularHole: (id: string, start: Vec3, end: Vec3) => void;
+  createPolygonHole: (id: string, points: Vec3[]) => void;
+  updateDirectSolidHole: (
+    id: string,
+    holeIndex: number,
+    points: Vec3[],
+  ) => void;
+  deleteDirectSolidHole: (id: string, holeIndex: number) => void;
+  updateComponentSolidHole: (
+    definitionId: string,
+    solidId: string,
+    holeIndex: number,
+    points: Vec3[],
+  ) => void;
+  deleteComponentSolidHole: (
+    definitionId: string,
+    solidId: string,
+    holeIndex: number,
+  ) => void;
   createDimension: (start: Vec3, end: Vec3) => void;
   createAnnotation: (position: Vec3) => void;
   createSectionCallout: (start: Vec3, end: Vec3) => void;
@@ -1077,22 +1095,26 @@ export const useEditorStore = create<EditorState>((set) => ({
       [x0, 0, z1],
     ]);
   },
-  createRectangularHole: (id, start, end) =>
+  createRectangularHole: (id, start, end) => {
+    const x0 = Math.min(start[0], end[0]);
+    const x1 = Math.max(start[0], end[0]);
+    const z0 = Math.min(start[2], end[2]);
+    const z1 = Math.max(start[2], end[2]);
+    if (x1 - x0 < 0.1 || z1 - z0 < 0.1) return;
+    useEditorStore.getState().createPolygonHole(id, [
+      [x0, 0, z0],
+      [x1, 0, z0],
+      [x1, 0, z1],
+      [x0, 0, z1],
+    ]);
+  },
+  createPolygonHole: (id, points) =>
     set((state) => {
-      const solid = state.project.directSolids.find((item) => item.id === id);
-      const x0 = Math.min(start[0], end[0]);
-      const x1 = Math.max(start[0], end[0]);
-      const z0 = Math.min(start[2], end[2]);
-      const z1 = Math.max(start[2], end[2]);
-      if (!solid || x1 - x0 < 0.1 || z1 - z0 < 0.1) return state;
-      const compound = normalizeCompoundProfile(solid.profile, [
-        ...solid.holes,
-        [
-          [x0, 0, z0],
-          [x1, 0, z0],
-          [x1, 0, z1],
-          [x0, 0, z1],
-        ],
+      const source = state.project.directSolids.find((item) => item.id === id);
+      if (!source) return state;
+      const compound = normalizeCompoundProfile(source.profile, [
+        ...source.holes,
+        points,
       ]);
       if (!compound) return state;
       return {
@@ -1104,6 +1126,118 @@ export const useEditorStore = create<EditorState>((set) => ({
         }),
         selectedId: id,
         selectedIds: [id],
+      };
+    }),
+  updateDirectSolidHole: (id, holeIndex, points) =>
+    set((state) => {
+      const source = state.project.directSolids.find((item) => item.id === id);
+      if (!source || !source.holes[holeIndex]) return state;
+      const holes = source.holes.map((hole, index) =>
+        index === holeIndex ? points : hole,
+      );
+      const compound = normalizeCompoundProfile(source.profile, holes);
+      if (
+        !compound ||
+        JSON.stringify(compound.holes) === JSON.stringify(source.holes)
+      )
+        return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: state.project.directSolids.map((item) =>
+            item.id === id ? { ...item, ...compound } : item,
+          ),
+        }),
+        selectedId: id,
+        selectedIds: [id],
+      };
+    }),
+  deleteDirectSolidHole: (id, holeIndex) =>
+    set((state) => {
+      const source = state.project.directSolids.find((item) => item.id === id);
+      if (!source || !source.holes[holeIndex]) return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: state.project.directSolids.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  holes: item.holes.filter((_, index) => index !== holeIndex),
+                }
+              : item,
+          ),
+        }),
+        selectedId: id,
+        selectedIds: [id],
+      };
+    }),
+  updateComponentSolidHole: (definitionId, solidId, holeIndex, points) =>
+    set((state) => {
+      const definition = state.project.componentDefinitions.find(
+        (item) => item.id === definitionId,
+      );
+      const source = definition?.solids.find((item) => item.id === solidId);
+      if (!source || !source.holes[holeIndex]) return state;
+      const holes = source.holes.map((hole, index) =>
+        index === holeIndex ? points : hole,
+      );
+      const compound = normalizeCompoundProfile(source.profile, holes);
+      if (
+        !compound ||
+        JSON.stringify(compound.holes) === JSON.stringify(source.holes)
+      )
+        return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          componentDefinitions: state.project.componentDefinitions.map(
+            (item) =>
+              item.id === definitionId
+                ? {
+                    ...item,
+                    solids: item.solids.map((solid) =>
+                      solid.id === solidId ? { ...solid, ...compound } : solid,
+                    ),
+                  }
+                : item,
+          ),
+        }),
+        selectedId: state.selectedId,
+        selectedIds: state.selectedIds,
+      };
+    }),
+  deleteComponentSolidHole: (definitionId, solidId, holeIndex) =>
+    set((state) => {
+      const definition = state.project.componentDefinitions.find(
+        (item) => item.id === definitionId,
+      );
+      const source = definition?.solids.find((item) => item.id === solidId);
+      if (!source || !source.holes[holeIndex]) return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          componentDefinitions: state.project.componentDefinitions.map(
+            (item) =>
+              item.id === definitionId
+                ? {
+                    ...item,
+                    solids: item.solids.map((solid) =>
+                      solid.id === solidId
+                        ? {
+                            ...solid,
+                            holes: solid.holes.filter(
+                              (_, index) => index !== holeIndex,
+                            ),
+                          }
+                        : solid,
+                    ),
+                  }
+                : item,
+          ),
+        }),
+        selectedId: state.selectedId,
+        selectedIds: state.selectedIds,
       };
     }),
   createDimension: (start, end) =>

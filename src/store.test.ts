@@ -447,6 +447,98 @@ describe("editor command history", () => {
     expect(useEditorStore.getState().project.directSolids[0].holes).toEqual([]);
   });
 
+  it("creates, edits, deletes, and restores polygon openings", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [6, 0, 5]);
+    const solid = useEditorStore.getState().project.directSolids[0];
+    const historyLength = useEditorStore.getState().history.length;
+    state.createPolygonHole(solid.id, [
+      [1, 0, 1],
+      [3, 0, 1],
+      [2.5, 0, 3],
+      [1.5, 0, 2.5],
+    ]);
+    let current = useEditorStore.getState().project.directSolids[0];
+    expect(current.holes[0]).toHaveLength(4);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    const createdHistory = useEditorStore.getState().history.length;
+    state.createPolygonHole(solid.id, [
+      [-1, 0, 1],
+      [1, 0, 1],
+      [1, 0, 2],
+    ]);
+    state.createPolygonHole(solid.id, [
+      [2, 0, 1.5],
+      [4, 0, 1.5],
+      [3, 0, 3],
+    ]);
+    expect(useEditorStore.getState().history).toHaveLength(createdHistory);
+    expect(
+      useEditorStore.getState().project.directSolids[0].holes,
+    ).toHaveLength(1);
+
+    const edited = current.holes[0].map((point, index) =>
+      index === 0 ? ([0.5, 0, 1] as [number, number, number]) : point,
+    );
+    state.updateDirectSolidHole(solid.id, 0, edited);
+    current = useEditorStore.getState().project.directSolids[0];
+    expect(current.holes[0].some((point) => point[0] === 0.5)).toBe(true);
+
+    const rejectedHistory = useEditorStore.getState().history.length;
+    state.updateDirectSolidHole(solid.id, 0, [
+      [-1, 0, 1],
+      [3, 0, 1],
+      [2.5, 0, 3],
+    ]);
+    expect(useEditorStore.getState().history).toHaveLength(rejectedHistory);
+
+    state.deleteDirectSolidHole(solid.id, 0);
+    expect(useEditorStore.getState().project.directSolids[0].holes).toEqual([]);
+    state.undo();
+    expect(
+      useEditorStore.getState().project.directSolids[0].holes,
+    ).toHaveLength(1);
+    state.redo();
+    expect(useEditorStore.getState().project.directSolids[0].holes).toEqual([]);
+  });
+
+  it("edits and deletes polygon openings in linked definitions", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [6, 0, 5]);
+    let solid = useEditorStore.getState().project.directSolids[0];
+    state.createPolygonHole(solid.id, [
+      [1, 0, 1],
+      [3, 0, 1],
+      [2, 0, 3],
+    ]);
+    state.createComponentFromSelection();
+    const project = useEditorStore.getState().project;
+    const definition = project.componentDefinitions[0];
+    solid = definition.solids[0] as typeof solid;
+    state.duplicateComponentInstance(project.componentInstances[0].id);
+    const edited = solid.holes[0].map((point, index) =>
+      index === 0
+        ? ([point[0] - 0.25, 0, point[2]] as [number, number, number])
+        : point,
+    );
+    state.updateComponentSolidHole(definition.id, solid.id, 0, edited);
+    expect(
+      useEditorStore.getState().project.componentDefinitions[0].solids[0]
+        .holes[0],
+    ).toContainEqual(edited[0]);
+    expect(useEditorStore.getState().project.componentInstances).toHaveLength(
+      2,
+    );
+    state.deleteComponentSolidHole(definition.id, solid.id, 0);
+    expect(
+      useEditorStore.getState().project.componentDefinitions[0].solids[0].holes,
+    ).toEqual([]);
+    state.undo();
+    expect(
+      useEditorStore.getState().project.componentDefinitions[0].solids[0].holes,
+    ).toHaveLength(1);
+  });
+
   it("preserves cut openings through movement, components, and explosion", () => {
     const state = useEditorStore.getState();
     state.createRectangle([0, 0, 0], [6, 0, 5]);
