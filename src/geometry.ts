@@ -1,0 +1,183 @@
+import type { HostedOpening, Room, Vec3, Wall } from "./model";
+
+const EPSILON = 0.01;
+const keyOf = (point: Vec3) => `${point[0].toFixed(2)},${point[2].toFixed(2)}`;
+const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+
+export type SnapMode =
+  "endpoint" | "midpoint" | "perpendicular" | "axis" | "grid";
+export type SnapResult = { point: Vec3; mode: SnapMode };
+
+export function snapPoint(
+  raw: Vec3,
+  walls: Wall[],
+  origin?: Vec3,
+  tolerance = 0.28,
+): SnapResult {
+  const candidates: SnapResult[] = [];
+  for (const wall of walls) {
+    candidates.push(
+      { point: wall.start, mode: "endpoint" },
+      { point: wall.end, mode: "endpoint" },
+    );
+    candidates.push({
+      point: [
+        (wall.start[0] + wall.end[0]) / 2,
+        0,
+        (wall.start[2] + wall.end[2]) / 2,
+      ],
+      mode: "midpoint",
+    });
+    if (origin) {
+      const dx = wall.end[0] - wall.start[0],
+        dz = wall.end[2] - wall.start[2];
+      const denominator = dx * dx + dz * dz;
+      if (denominator > EPSILON) {
+        const t =
+          ((origin[0] - wall.start[0]) * dx +
+            (origin[2] - wall.start[2]) * dz) /
+          denominator;
+        if (t >= 0 && t <= 1)
+          candidates.push({
+            point: [wall.start[0] + t * dx, 0, wall.start[2] + t * dz],
+            mode: "perpendicular",
+          });
+      }
+    }
+  }
+  if (origin) {
+    candidates.push(
+      { point: [origin[0], 0, raw[2]], mode: "axis" },
+      { point: [raw[0], 0, origin[2]], mode: "axis" },
+    );
+  }
+  const nearby = candidates
+    .map((candidate) => ({
+      ...candidate,
+      distance: distance(raw, candidate.point),
+    }))
+    .filter((candidate) => candidate.distance <= tolerance)
+    .sort((a, b) => a.distance - b.distance)[0];
+  if (nearby) return { point: [...nearby.point] as Vec3, mode: nearby.mode };
+  return {
+    point: [Math.round(raw[0] * 2) / 2, 0, Math.round(raw[2] * 2) / 2],
+    mode: "grid",
+  };
+}
+
+export function constrainOpenings(
+  walls: Wall[],
+  openings: HostedOpening[],
+): HostedOpening[] {
+  const accepted: HostedOpening[] = [];
+  for (const candidate of openings) {
+    const wall = walls.find((item) => item.id === candidate.hostWallId);
+    if (!wall) continue;
+    const length = distance(wall.start, wall.end);
+    const width = Math.max(
+      0.2,
+      Math.min(candidate.width, Math.max(0.2, length - 0.3)),
+    );
+    const height = Math.max(0.2, Math.min(candidate.height, wall.height));
+    const sillHeight = Math.max(
+      0,
+      Math.min(candidate.sillHeight, wall.height - height),
+    );
+    const offset = Math.max(
+      width / 2 + 0.15,
+      Math.min(candidate.offset, length - width / 2 - 0.15),
+    );
+    const conflict = accepted.some(
+      (item) =>
+        item.hostWallId === wall.id &&
+        Math.abs(item.offset - offset) < (item.width + width) / 2 + 0.1,
+    );
+    if (!conflict)
+      accepted.push({ ...candidate, width, height, sillHeight, offset });
+  }
+  return accepted;
+}
+
+const signedArea = (points: Vec3[]) =>
+  points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length];
+    return sum + point[0] * next[2] - next[0] * point[2];
+  }, 0) / 2;
+
+function canonicalBoundary(points: Vec3[]) {
+  const forward = points.map(keyOf);
+  const reverse = [...forward].reverse();
+  const rotations = (items: string[]) =>
+    items.map((_, index) =>
+      [...items.slice(index), ...items.slice(0, index)].join("|"),
+    );
+  return [...rotations(forward), ...rotations(reverse)].sort()[0];
+}
+
+export function detectRooms(walls: Wall[], previous: Room[] = []): Room[] {
+  const points = new Map<string, Vec3>();
+  const neighbors = new Map<string, Set<string>>();
+  for (const wall of walls) {
+    const a = keyOf(wall.start),
+      b = keyOf(wall.end);
+    if (a === b) continue;
+    points.set(a, wall.start);
+    points.set(b, wall.end);
+    if (!neighbors.has(a)) neighbors.set(a, new Set());
+    if (!neighbors.has(b)) neighbors.set(b, new Set());
+    neighbors.get(a)!.add(b);
+    neighbors.get(b)!.add(a);
+  }
+  const visited = new Set<string>();
+  const faces: Vec3[][] = [];
+  for (const [from, adjacent] of neighbors)
+    for (const to of adjacent) {
+      if (visited.has(`${from}>${to}`)) continue;
+      const face: Vec3[] = [];
+      let a = from,
+        b = to;
+      for (let guard = 0; guard < walls.length * 4 + 4; guard++) {
+        const edge = `${a}>${b}`;
+        if (visited.has(edge)) break;
+        visited.add(edge);
+        face.push(points.get(a)!);
+        const options = [...(neighbors.get(b) ?? [])].sort((left, right) => {
+          const center = points.get(b)!,
+            lp = points.get(left)!,
+            rp = points.get(right)!;
+          return (
+            Math.atan2(lp[2] - center[2], lp[0] - center[0]) -
+            Math.atan2(rp[2] - center[2], rp[0] - center[0])
+          );
+        });
+        const incoming = options.indexOf(a);
+        const next = options[(incoming - 1 + options.length) % options.length];
+        a = b;
+        b = next;
+        if (a === from && b === to) break;
+      }
+      const area = signedArea(face);
+      if (face.length >= 3 && area > EPSILON) faces.push(face);
+    }
+  const unique = new Map<string, Vec3[]>();
+  for (const face of faces) unique.set(canonicalBoundary(face), face);
+  return [...unique.entries()].map(([signature, boundary], index) => {
+    const existing = previous.find((room) => room.signature === signature);
+    const area = Math.abs(signedArea(boundary));
+    const perimeter = boundary.reduce(
+      (sum, point, i) =>
+        sum + distance(point, boundary[(i + 1) % boundary.length]),
+      0,
+    );
+    return {
+      id: existing?.id ?? `room-${signature}`,
+      signature,
+      name: existing?.name ?? `Room ${index + 1}`,
+      boundary,
+      area,
+      perimeter,
+      finish: existing?.finish ?? "timber",
+      levelId: existing?.levelId ?? walls[0]?.levelId ?? "level-ground",
+    };
+  });
+}

@@ -1,0 +1,14 @@
+FORM/AI Studio — Third-Party Software Register
+
+This development build uses the following core projects. Final release packaging must include complete license texts and notices for exact shipped versions.
+
+Tauri — Apache-2.0 OR MIT
+React — MIT
+Three.js — MIT
+Zustand — MIT
+Lucide — ISC
+IfcOpenShell — LGPL-3.0-or-later (separate Python service)
+Blender — GPL-2.0-or-later (optional external worker; not currently bundled)
+Cycles — Apache-2.0 (accessed through Blender)
+
+Assets, fonts, HDRIs, material textures, AI models, and generated content require separate provenance and commercial-use review before distribution.

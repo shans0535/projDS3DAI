@@ -1,0 +1,970 @@
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { useEditorStore } from "./store";
+import { snapPoint, type SnapMode } from "./geometry";
+import type { HostedOpening, Roof, Stair, Vec3, Wall } from "./model";
+const materialFor = (kind: string, selected: boolean) =>
+  new THREE.MeshStandardMaterial({
+    color: selected
+      ? 0xe5a96a
+      : kind === "concrete"
+        ? 0x77736d
+        : kind === "timber"
+          ? 0x927052
+          : 0xd8d1c4,
+    roughness: selected ? 0.5 : 0.82,
+    emissive: selected ? 0x39200d : 0x000000,
+  });
+
+export type ViewMode = "perspective" | "plan" | "section";
+export function Viewport({
+  viewMode = "perspective",
+  sectionX = 0,
+  fitToken = 0,
+}: {
+  viewMode?: ViewMode;
+  sectionX?: number;
+  fitToken?: number;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<
+    THREE.PerspectiveCamera | THREE.OrthographicCamera | null
+  >(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const modelGroupRef = useRef(new THREE.Group());
+  const previewGroupRef = useRef(new THREE.Group());
+  const animationRef = useRef(0);
+  const sectionPlaneRef = useRef(
+    new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
+  );
+  const drawStartRef = useRef<Vec3 | null>(null);
+  const drawEndRef = useRef<Vec3 | null>(null);
+  const dragStartRef = useRef<Vec3 | null>(null);
+  const dragDeltaRef = useRef<Vec3 | null>(null);
+  const [measurement, setMeasurement] = useState("");
+  const [snapMode, setSnapMode] = useState<SnapMode | null>(null);
+  const [hint, setHint] = useState(
+    "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+  );
+  const project = useEditorStore((state) => state.project);
+  const selectedIds = useEditorStore((state) => state.selectedIds);
+  const activeTool = useEditorStore((state) => state.activeTool);
+  const createWall = useEditorStore((state) => state.createWall);
+  const createSlab = useEditorStore((state) => state.createSlab);
+  const createRoof = useEditorStore((state) => state.createRoof);
+  const createStair = useEditorStore((state) => state.createStair);
+  const createDimension = useEditorStore((state) => state.createDimension);
+  const createAnnotation = useEditorStore((state) => state.createAnnotation);
+  const createSectionCallout = useEditorStore(
+    (state) => state.createSectionCallout,
+  );
+  const createOpening = useEditorStore((state) => state.createOpening);
+  const select = useEditorStore((state) => state.select);
+  const moveSelection = useEditorStore((state) => state.moveSelection);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x191a1b);
+    scene.fog = new THREE.Fog(0x191a1b, 24, 52);
+    const camera =
+      viewMode === "perspective"
+        ? new THREE.PerspectiveCamera(42, 1, 0.1, 200)
+        : new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 200);
+    if (viewMode === "plan") camera.position.set(0, 24, 0.001);
+    else if (viewMode === "section") camera.position.set(sectionX + 20, 3, 0);
+    else camera.position.set(11, 9, 13);
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.localClippingEnabled = true;
+    sectionPlaneRef.current.constant = sectionX;
+    renderer.clippingPlanes =
+      viewMode === "section" ? [sectionPlaneRef.current] : [];
+    host.appendChild(renderer.domElement);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(
+      viewMode === "section" ? sectionX : 0,
+      viewMode === "plan" ? 0 : 1.5,
+      0,
+    );
+    controls.enableDamping = true;
+    controls.enableRotate = viewMode === "perspective";
+    const grid = new THREE.GridHelper(40, 80, 0x55504a, 0x303032);
+    grid.position.y = -0.012;
+    scene.add(grid);
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshStandardMaterial({ color: 0x202122, roughness: 0.96 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.userData.isGround = true;
+    scene.add(
+      ground,
+      modelGroupRef.current,
+      previewGroupRef.current,
+      new THREE.HemisphereLight(0xe8dfce, 0x17191b, 1.7),
+    );
+    const sun = new THREE.DirectionalLight(0xffead0, 3.1);
+    sun.position.set(-8, 14, 7);
+    sun.castShadow = true;
+    scene.add(sun);
+    const resize = () => {
+      const aspect = host.clientWidth / Math.max(host.clientHeight, 1);
+      if (camera instanceof THREE.PerspectiveCamera) camera.aspect = aspect;
+      else {
+        camera.left = -10 * aspect;
+        camera.right = 10 * aspect;
+        camera.top = 10;
+        camera.bottom = -10;
+      }
+      camera.updateProjectionMatrix();
+      renderer.setSize(host.clientWidth, host.clientHeight, false);
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(host);
+    resize();
+    const animate = () => {
+      controls.update();
+      renderer.render(scene, camera);
+      animationRef.current = requestAnimationFrame(animate);
+    };
+    animate();
+    sceneRef.current = scene;
+    cameraRef.current = camera;
+    rendererRef.current = renderer;
+    controlsRef.current = controls;
+    return () => {
+      cancelAnimationFrame(animationRef.current);
+      observer.disconnect();
+      controls.dispose();
+      renderer.dispose();
+      host.removeChild(renderer.domElement);
+    };
+  }, [viewMode]);
+
+  useEffect(() => {
+    sectionPlaneRef.current.constant = sectionX;
+    if (rendererRef.current)
+      rendererRef.current.clippingPlanes =
+        viewMode === "section" ? [sectionPlaneRef.current] : [];
+    if (viewMode === "section" && cameraRef.current && controlsRef.current) {
+      cameraRef.current.position.x = sectionX + 20;
+      controlsRef.current.target.x = sectionX;
+      controlsRef.current.update();
+    }
+  }, [sectionX, viewMode]);
+
+  useEffect(() => {
+    const group = modelGroupRef.current;
+    group.clear();
+    const elevationFor = (levelId: string) =>
+      project.levels.find((item) => item.id === levelId)?.elevation ?? 0;
+    const materialForLevel = (kind: string, id: string, levelId: string) => {
+      const material = materialFor(kind, selectedIds.includes(id));
+      if (viewMode === "plan" && levelId !== project.activeLevelId) {
+        material.transparent = true;
+        material.opacity = 0.12;
+        material.depthWrite = false;
+      }
+      return material;
+    };
+    const addBox = (
+      size: [number, number, number],
+      position: [number, number, number],
+      rotation: number,
+      material: THREE.Material,
+      id: string,
+      wallId?: string,
+    ) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+      mesh.position.set(...position);
+      mesh.rotation.y = rotation;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.elementId = id;
+      if (wallId) mesh.userData.wallId = wallId;
+      group.add(mesh);
+    };
+    for (const room of project.rooms) {
+      const shape = new THREE.Shape();
+      room.boundary.forEach((point, index) =>
+        index === 0
+          ? shape.moveTo(point[0], point[2])
+          : shape.lineTo(point[0], point[2]),
+      );
+      const mesh = new THREE.Mesh(
+        new THREE.ShapeGeometry(shape),
+        new THREE.MeshBasicMaterial({
+          color: selectedIds.includes(room.id) ? 0xe5a96a : 0x71866b,
+          transparent: true,
+          opacity: selectedIds.includes(room.id) ? 0.38 : 0.16,
+          side: THREE.DoubleSide,
+        }),
+      );
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.y = elevationFor(room.levelId) + 0.012;
+      mesh.userData.elementId = room.id;
+      group.add(mesh);
+    }
+    for (const slab of project.slabs) {
+      const width = Math.abs(slab.end[0] - slab.start[0]);
+      const depth = Math.abs(slab.end[2] - slab.start[2]);
+      addBox(
+        [width, slab.thickness, depth],
+        [
+          (slab.start[0] + slab.end[0]) / 2,
+          elevationFor(slab.levelId) - slab.thickness / 2,
+          (slab.start[2] + slab.end[2]) / 2,
+        ],
+        0,
+        materialForLevel(slab.material, slab.id, slab.levelId),
+        slab.id,
+      );
+    }
+    for (const roof of project.roofs)
+      addRoof(
+        group,
+        roof,
+        elevationFor(roof.levelId),
+        materialForLevel(roof.material, roof.id, roof.levelId),
+      );
+    for (const stair of project.stairs)
+      addStair(
+        group,
+        stair,
+        elevationFor(stair.levelId),
+        materialForLevel(stair.material, stair.id, stair.levelId),
+      );
+    for (const wall of project.walls) {
+      const dx = wall.end[0] - wall.start[0],
+        dz = wall.end[2] - wall.start[2],
+        length = Math.hypot(dx, dz),
+        angle = -Math.atan2(dz, dx);
+      const ux = dx / length,
+        uz = dz / length;
+      const openings = project.openings
+        .filter((item) => item.hostWallId === wall.id)
+        .sort((a, b) => a.offset - b.offset);
+      let cursor = 0;
+      const placeSegment = (
+        from: number,
+        to: number,
+        y: number,
+        height: number,
+      ) => {
+        if (to - from <= 0.01 || height <= 0.01) return;
+        const center = (from + to) / 2;
+        addBox(
+          [to - from, height, wall.thickness],
+          [
+            wall.start[0] + ux * center,
+            elevationFor(wall.levelId) + y,
+            wall.start[2] + uz * center,
+          ],
+          angle,
+          materialForLevel(wall.material, wall.id, wall.levelId),
+          wall.id,
+          wall.id,
+        );
+      };
+      for (const opening of openings) {
+        const left = Math.max(cursor, opening.offset - opening.width / 2),
+          right = Math.min(length, opening.offset + opening.width / 2);
+        placeSegment(cursor, left, wall.height / 2, wall.height);
+        placeSegment(left, right, opening.sillHeight / 2, opening.sillHeight);
+        const topHeight = wall.height - opening.sillHeight - opening.height;
+        placeSegment(
+          left,
+          right,
+          opening.sillHeight + opening.height + topHeight / 2,
+          topHeight,
+        );
+        const centerX = wall.start[0] + ux * opening.offset,
+          centerZ = wall.start[2] + uz * opening.offset;
+        addOpeningVisual(
+          group,
+          opening,
+          wall,
+          [centerX, centerZ],
+          elevationFor(wall.levelId),
+          angle,
+          selectedIds.includes(opening.id),
+        );
+        cursor = right;
+      }
+      placeSegment(cursor, length, wall.height / 2, wall.height);
+      if (selectedIds.includes(wall.id)) {
+        for (const point of [wall.start, wall.end]) {
+          const grip = new THREE.Mesh(
+            new THREE.SphereGeometry(viewMode === "plan" ? 0.12 : 0.09, 16, 10),
+            new THREE.MeshBasicMaterial({ color: 0xf0b474 }),
+          );
+          grip.position.set(
+            point[0],
+            elevationFor(wall.levelId) +
+              (viewMode === "plan" ? 0.08 : wall.height / 2),
+            point[2],
+          );
+          grip.userData.elementId = wall.id;
+          grip.userData.wallId = wall.id;
+          group.add(grip);
+        }
+      }
+    }
+    if (viewMode === "plan") {
+      const activeLevel = project.activeLevelId;
+      for (const dimension of project.dimensions.filter(
+        (item) => item.levelId === activeLevel,
+      )) {
+        const dx = dimension.end[0] - dimension.start[0];
+        const dz = dimension.end[2] - dimension.start[2];
+        const length = Math.hypot(dx, dz);
+        if (length < 0.001) continue;
+        const nx = -dz / length;
+        const nz = dx / length;
+        const a = new THREE.Vector3(
+          dimension.start[0] + nx * dimension.offset,
+          0.08,
+          dimension.start[2] + nz * dimension.offset,
+        );
+        const b = new THREE.Vector3(
+          dimension.end[0] + nx * dimension.offset,
+          0.08,
+          dimension.end[2] + nz * dimension.offset,
+        );
+        const geometry = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(dimension.start[0], 0.08, dimension.start[2]),
+          a,
+          b,
+          new THREE.Vector3(dimension.end[0], 0.08, dimension.end[2]),
+        ]);
+        const line = new THREE.Line(
+          geometry,
+          new THREE.LineBasicMaterial({
+            color: selectedIds.includes(dimension.id) ? 0xf0b474 : 0xf2eee5,
+          }),
+        );
+        line.userData.elementId = dimension.id;
+        group.add(line);
+        group.add(
+          createLabelSprite(
+            `${length.toFixed(2)} m`,
+            [(a.x + b.x) / 2, 0.1, (a.z + b.z) / 2],
+            dimension.id,
+          ),
+        );
+      }
+      for (const annotation of project.annotations.filter(
+        (item) => item.levelId === activeLevel,
+      ))
+        group.add(
+          createLabelSprite(
+            annotation.text,
+            [annotation.position[0], 0.1, annotation.position[2]],
+            annotation.id,
+            1.25,
+          ),
+        );
+      for (const tag of project.roomTags.filter(
+        (item) => item.levelId === activeLevel,
+      )) {
+        const room = project.rooms.find((item) => item.id === tag.roomId);
+        if (room)
+          group.add(
+            createLabelSprite(
+              `${room.name}\n${room.area.toFixed(1)} m²`,
+              [tag.position[0], 0.11, tag.position[2]],
+              tag.id,
+              1.1,
+            ),
+          );
+      }
+      for (const callout of project.sectionCallouts.filter(
+        (item) => item.levelId === activeLevel,
+      )) {
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(callout.start[0], 0.09, callout.start[2]),
+            new THREE.Vector3(callout.end[0], 0.09, callout.end[2]),
+          ]),
+          new THREE.LineDashedMaterial({
+            color: 0xe5a96a,
+            dashSize: 0.25,
+            gapSize: 0.12,
+          }),
+        );
+        line.computeLineDistances();
+        line.userData.elementId = callout.id;
+        group.add(line);
+        group.add(
+          createLabelSprite(
+            callout.name,
+            [callout.start[0], 0.11, callout.start[2]],
+            callout.id,
+          ),
+        );
+      }
+    }
+  }, [project, selectedIds, viewMode]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current,
+      camera = cameraRef.current,
+      scene = sceneRef.current;
+    if (!renderer || !camera || !scene) return;
+    const canvas = renderer.domElement,
+      raycaster = new THREE.Raycaster(),
+      pointer = new THREE.Vector2();
+    const cast = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(pointer, camera);
+    };
+    const groundPoint = (event: PointerEvent) => {
+      cast(event);
+      const ground = scene.children.find((item) => item.userData.isGround)!;
+      return raycaster.intersectObject(ground, false)[0]?.point;
+    };
+    const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
+      const preview = previewGroupRef.current;
+      preview.clear();
+      const points = [new THREE.Vector3(...start), new THREE.Vector3(...end)];
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({ color: 0xe5a96a }),
+      );
+      line.position.y = 0.03;
+      const marker = new THREE.Mesh(
+        new THREE.RingGeometry(0.08, 0.13, 20),
+        new THREE.MeshBasicMaterial({
+          color: mode === "grid" ? 0x88867f : 0xf0b474,
+          side: THREE.DoubleSide,
+        }),
+      );
+      marker.rotation.x = -Math.PI / 2;
+      marker.position.set(end[0], 0.035, end[2]);
+      preview.add(line, marker);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (dragStartRef.current && activeTool === "select") {
+        const point = groundPoint(event);
+        if (!point) return;
+        const delta: Vec3 = [
+          Math.round((point.x - dragStartRef.current[0]) * 2) / 2,
+          0,
+          Math.round((point.z - dragStartRef.current[2]) * 2) / 2,
+        ];
+        dragDeltaRef.current = delta;
+        for (const child of modelGroupRef.current.children) {
+          if (!selectedIds.includes(child.userData.elementId as string))
+            continue;
+          const base = child.userData.dragBase as THREE.Vector3 | undefined;
+          if (base)
+            child.position.set(base.x + delta[0], base.y, base.z + delta[2]);
+        }
+        setHint(
+          `Move selection · Δ ${delta[0].toFixed(1)}, ${delta[2].toFixed(1)} m`,
+        );
+        return;
+      }
+      if (
+        !drawStartRef.current ||
+        (activeTool !== "wall" &&
+          activeTool !== "slab" &&
+          activeTool !== "roof" &&
+          activeTool !== "stair" &&
+          activeTool !== "dimension" &&
+          activeTool !== "section")
+      )
+        return;
+      const point = groundPoint(event);
+      if (!point) return;
+      const result = snapPoint(
+        [point.x, 0, point.z],
+        project.walls,
+        drawStartRef.current,
+      );
+      drawEndRef.current = result.point;
+      setSnapMode(result.mode);
+      setMeasurement(
+        Math.hypot(
+          result.point[0] - drawStartRef.current[0],
+          result.point[2] - drawStartRef.current[2],
+        ).toFixed(2),
+      );
+      renderPreview(drawStartRef.current, result.point, result.mode);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      cast(event);
+      const modelHit = raycaster.intersectObjects(
+        modelGroupRef.current.children,
+        false,
+      )[0];
+      if (activeTool === "text") {
+        const point = groundPoint(event);
+        if (point) {
+          createAnnotation([point.x, 0, point.z]);
+          setHint("Annotation created · edit text in the inspector");
+        }
+        return;
+      }
+      if (activeTool === "door" || activeTool === "window") {
+        const wallId = modelHit?.object.userData.wallId as string | undefined;
+        const wall = project.walls.find((item) => item.id === wallId);
+        if (!wall || !modelHit) {
+          setHint("Choose a wall face for the opening");
+          return;
+        }
+        const dx = wall.end[0] - wall.start[0],
+          dz = wall.end[2] - wall.start[2],
+          length = Math.hypot(dx, dz);
+        const offset =
+          ((modelHit.point.x - wall.start[0]) * dx +
+            (modelHit.point.z - wall.start[2]) * dz) /
+          length;
+        createOpening(activeTool, wall.id, offset);
+        setHint(
+          `${activeTool === "door" ? "Door" : "Window"} hosted in ${wall.name}`,
+        );
+        return;
+      }
+      if (
+        activeTool === "wall" ||
+        activeTool === "slab" ||
+        activeTool === "roof" ||
+        activeTool === "stair" ||
+        activeTool === "dimension" ||
+        activeTool === "section"
+      ) {
+        const point = groundPoint(event);
+        if (!point) return;
+        const result = snapPoint(
+          [point.x, 0, point.z],
+          project.walls,
+          drawStartRef.current ?? undefined,
+        );
+        if (!drawStartRef.current) {
+          drawStartRef.current = result.point;
+          drawEndRef.current = result.point;
+          controlsRef.current!.enabled = false;
+          setSnapMode(result.mode);
+          setHint(
+            `${activeTool} start set · move pointer, click endpoint, or enter length`,
+          );
+        } else {
+          activeTool === "wall"
+            ? createWall(drawStartRef.current, result.point)
+            : activeTool === "slab"
+              ? createSlab(drawStartRef.current, result.point)
+              : activeTool === "roof"
+                ? createRoof(drawStartRef.current, result.point)
+                : activeTool === "stair"
+                  ? createStair(drawStartRef.current, result.point)
+                  : activeTool === "dimension"
+                    ? createDimension(drawStartRef.current, result.point)
+                    : createSectionCallout(drawStartRef.current, result.point);
+          drawStartRef.current = null;
+          drawEndRef.current = null;
+          previewGroupRef.current.clear();
+          setMeasurement("");
+          controlsRef.current!.enabled = true;
+          setHint(`${activeTool} created`);
+        }
+        return;
+      }
+      const hitId = (modelHit?.object.userData.elementId as string) ?? null;
+      const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+      if (!hitId || additive || !selectedIds.includes(hitId))
+        select(hitId, additive);
+      if (hitId && !additive) {
+        const movable =
+          project.walls.some((item) => item.id === hitId) ||
+          project.slabs.some((item) => item.id === hitId) ||
+          project.roofs.some((item) => item.id === hitId) ||
+          project.stairs.some((item) => item.id === hitId) ||
+          project.dimensions.some((item) => item.id === hitId) ||
+          project.annotations.some((item) => item.id === hitId) ||
+          project.roomTags.some((item) => item.id === hitId) ||
+          project.sectionCallouts.some((item) => item.id === hitId);
+        const point = groundPoint(event);
+        if (movable && point) {
+          dragStartRef.current = [point.x, 0, point.z];
+          dragDeltaRef.current = [0, 0, 0];
+          for (const child of modelGroupRef.current.children) {
+            if (
+              selectedIds.includes(child.userData.elementId as string) ||
+              child.userData.elementId === hitId
+            )
+              child.userData.dragBase = child.position.clone();
+          }
+          controlsRef.current!.enabled = false;
+        }
+      }
+    };
+    const onPointerUp = () => {
+      if (!dragStartRef.current) return;
+      const delta = dragDeltaRef.current;
+      if (delta && (Math.abs(delta[0]) > 0.001 || Math.abs(delta[2]) > 0.001))
+        moveSelection(delta);
+      dragStartRef.current = null;
+      dragDeltaRef.current = null;
+      for (const child of modelGroupRef.current.children) {
+        const base = child.userData.dragBase as THREE.Vector3 | undefined;
+        if (base) child.position.copy(base);
+        delete child.userData.dragBase;
+      }
+      if (controlsRef.current) controlsRef.current.enabled = true;
+      setHint(
+        viewMode === "plan"
+          ? "Plan editing · drag selected geometry to move"
+          : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+      );
+    };
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [
+    activeTool,
+    createAnnotation,
+    createDimension,
+    createOpening,
+    createSectionCallout,
+    createSlab,
+    createRoof,
+    createStair,
+    createWall,
+    project.walls,
+    project.slabs,
+    project.roofs,
+    project.stairs,
+    selectedIds,
+    moveSelection,
+    select,
+    viewMode,
+  ]);
+
+  useEffect(() => {
+    drawStartRef.current = null;
+    drawEndRef.current = null;
+    previewGroupRef.current.clear();
+    setMeasurement("");
+    setSnapMode(null);
+    if (controlsRef.current) controlsRef.current.enabled = true;
+    setHint(
+      activeTool === "door" || activeTool === "window"
+        ? `Click a wall to place a ${activeTool}`
+        : activeTool === "wall" ||
+            activeTool === "slab" ||
+            activeTool === "roof" ||
+            activeTool === "stair" ||
+            activeTool === "dimension" ||
+            activeTool === "section"
+          ? `Click on the grid to begin a ${activeTool}`
+          : activeTool === "text"
+            ? "Click in Plan view to place a text annotation"
+            : viewMode === "plan"
+              ? "Plan editing · drag selected geometry to move"
+              : viewMode === "section"
+                ? "Orthographic section · adjust the X cut plane"
+                : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+    );
+  }, [activeTool, viewMode]);
+  useEffect(() => {
+    if (!fitToken || !cameraRef.current || !controlsRef.current) return;
+    const points = [
+      ...project.walls.flatMap((wall) => [wall.start, wall.end]),
+      ...project.slabs.flatMap((slab) => [slab.start, slab.end]),
+      ...project.roofs.flatMap((roof) => [roof.start, roof.end]),
+      ...project.stairs.flatMap((stair) => [stair.start, stair.end]),
+    ];
+    if (!points.length) return;
+    const minX = Math.min(...points.map((point) => point[0])),
+      maxX = Math.max(...points.map((point) => point[0]));
+    const minZ = Math.min(...points.map((point) => point[2])),
+      maxZ = Math.max(...points.map((point) => point[2]));
+    const center = new THREE.Vector3(
+      (minX + maxX) / 2,
+      viewMode === "plan" ? 0 : 1.5,
+      (minZ + maxZ) / 2,
+    );
+    controlsRef.current.target.copy(center);
+    if (cameraRef.current instanceof THREE.PerspectiveCamera)
+      cameraRef.current.position.set(center.x + 11, 9, center.z + 13);
+    else if (viewMode === "plan")
+      cameraRef.current.position.set(center.x, 24, center.z + 0.001);
+    else cameraRef.current.position.set(sectionX + 20, center.y, center.z);
+    controlsRef.current.update();
+  }, [
+    fitToken,
+    project.walls,
+    project.slabs,
+    project.roofs,
+    project.stairs,
+    sectionX,
+    viewMode,
+  ]);
+  const commitMeasurement = (event: React.FormEvent) => {
+    event.preventDefault();
+    const start = drawStartRef.current,
+      directionPoint = drawEndRef.current;
+    const length = Number(measurement);
+    if (!start || !directionPoint || !Number.isFinite(length) || length < 0.25)
+      return;
+    const dx = directionPoint[0] - start[0],
+      dz = directionPoint[2] - start[2];
+    const currentLength = Math.hypot(dx, dz);
+    if (currentLength < 0.001) return;
+    const end: Vec3 = [
+      start[0] + (dx / currentLength) * length,
+      0,
+      start[2] + (dz / currentLength) * length,
+    ];
+    activeTool === "wall"
+      ? createWall(start, end)
+      : activeTool === "slab"
+        ? createSlab(start, end)
+        : activeTool === "roof"
+          ? createRoof(start, end)
+          : activeTool === "stair"
+            ? createStair(start, end)
+            : activeTool === "dimension"
+              ? createDimension(start, end)
+              : createSectionCallout(start, end);
+    drawStartRef.current = null;
+    drawEndRef.current = null;
+    previewGroupRef.current.clear();
+    setMeasurement("");
+    if (controlsRef.current) controlsRef.current.enabled = true;
+  };
+  return (
+    <div
+      className={`viewport ${activeTool !== "select" ? "is-drawing" : ""}`}
+      ref={hostRef}
+    >
+      <div className="viewport-badge">
+        {viewMode === "plan"
+          ? "Plan · Orthographic"
+          : viewMode === "section"
+            ? `Section X ${sectionX.toFixed(1)}m · Orthographic`
+            : "Perspective"}
+      </div>
+      <div className="viewport-hint">
+        {hint}
+        {snapMode ? ` · snap: ${snapMode}` : ""}
+      </div>
+      {drawStartRef.current && (
+        <form className="measurement-entry" onSubmit={commitMeasurement}>
+          <input
+            autoFocus
+            value={measurement}
+            onChange={(event) => setMeasurement(event.target.value)}
+            aria-label="Drawing length"
+          />
+          <span>m</span>
+        </form>
+      )}
+      <div className="axis-widget">
+        <span className="axis-y">Y</span>
+        <span className="axis-x">X</span>
+        <span className="axis-z">Z</span>
+      </div>
+    </div>
+  );
+}
+
+function createLabelSprite(
+  text: string,
+  position: [number, number, number],
+  id: string,
+  scale = 1,
+) {
+  const lines = text.split("\n");
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = lines.length > 1 ? 160 : 96;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "rgba(24, 25, 26, 0.88)";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = "#d6d0c5";
+  context.lineWidth = 3;
+  context.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
+  context.fillStyle = "#f2eee5";
+  context.font = "500 34px sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  lines.forEach((line, index) =>
+    context.fillText(line, canvas.width / 2, 48 + index * 54),
+  );
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      transparent: true,
+      depthTest: false,
+    }),
+  );
+  sprite.position.set(...position);
+  sprite.scale.set(
+    2.8 * scale,
+    (canvas.height / canvas.width) * 2.8 * scale,
+    1,
+  );
+  sprite.userData.elementId = id;
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+function addStair(
+  group: THREE.Group,
+  stair: Stair,
+  levelElevation: number,
+  material: THREE.Material,
+) {
+  const dx = stair.end[0] - stair.start[0];
+  const dz = stair.end[2] - stair.start[2];
+  const length = Math.hypot(dx, dz);
+  if (length < 0.01) return;
+  const ux = dx / length;
+  const uz = dz / length;
+  const angle = -Math.atan2(dz, dx);
+  const count = Math.max(3, Math.round(stair.riserCount));
+  const run = Math.min(stair.treadDepth, length / count);
+  const rise = stair.height / count;
+  for (let index = 0; index < count; index++) {
+    const distance = Math.min(
+      length - run / 2,
+      index * (length / count) + run / 2,
+    );
+    const height = rise * (index + 1);
+    const tread = new THREE.Mesh(
+      new THREE.BoxGeometry(run, height, stair.width),
+      material,
+    );
+    tread.position.set(
+      stair.start[0] + ux * distance,
+      levelElevation + height / 2,
+      stair.start[2] + uz * distance,
+    );
+    tread.rotation.y = angle;
+    tread.userData.elementId = stair.id;
+    tread.castShadow = true;
+    tread.receiveShadow = true;
+    group.add(tread);
+  }
+}
+
+function addRoof(
+  group: THREE.Group,
+  roof: Roof,
+  levelElevation: number,
+  material: THREE.Material,
+) {
+  const x0 = Math.min(roof.start[0], roof.end[0]);
+  const x1 = Math.max(roof.start[0], roof.end[0]);
+  const z0 = Math.min(roof.start[2], roof.end[2]);
+  const z1 = Math.max(roof.start[2], roof.end[2]);
+  const ridge = roof.gableAxis === "x" ? (z0 + z1) / 2 : (x0 + x1) / 2;
+  const base = levelElevation + roof.baseElevation;
+  const planes: [Vec3, Vec3, Vec3, Vec3][] =
+    roof.gableAxis === "x"
+      ? [
+          [
+            [x0, base, z0],
+            [x1, base, z0],
+            [x1, base + roof.rise, ridge],
+            [x0, base + roof.rise, ridge],
+          ],
+          [
+            [x0, base + roof.rise, ridge],
+            [x1, base + roof.rise, ridge],
+            [x1, base, z1],
+            [x0, base, z1],
+          ],
+        ]
+      : [
+          [
+            [x0, base, z0],
+            [ridge, base + roof.rise, z0],
+            [ridge, base + roof.rise, z1],
+            [x0, base, z1],
+          ],
+          [
+            [ridge, base + roof.rise, z0],
+            [x1, base, z0],
+            [x1, base, z1],
+            [ridge, base + roof.rise, z1],
+          ],
+        ];
+  for (const corners of planes) {
+    const vertices = [
+      ...corners,
+      ...corners.map(([x, y, z]) => [x, y - roof.thickness, z] as Vec3),
+    ];
+    const indices = [
+      0, 1, 2, 0, 2, 3, 7, 6, 5, 7, 5, 4, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2,
+      6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0,
+    ];
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(vertices.flat(), 3),
+    );
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.elementId = roof.id;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+}
+
+function addOpeningVisual(
+  group: THREE.Group,
+  opening: HostedOpening,
+  wall: Wall,
+  center: [number, number],
+  levelElevation: number,
+  angle: number,
+  selected: boolean,
+) {
+  const depth = wall.thickness + 0.025,
+    y = levelElevation + opening.sillHeight + opening.height / 2;
+  const frame = new THREE.MeshStandardMaterial({
+    color: selected ? 0xe5a96a : 0x72533d,
+    roughness: 0.6,
+  });
+  const panel = new THREE.Mesh(
+    new THREE.BoxGeometry(opening.width - 0.08, opening.height - 0.08, depth),
+    opening.type === "window"
+      ? new THREE.MeshPhysicalMaterial({
+          color: 0x8cb4c3,
+          transparent: true,
+          opacity: 0.45,
+          roughness: 0.15,
+        })
+      : frame,
+  );
+  panel.position.set(center[0], y, center[1]);
+  panel.rotation.y = angle;
+  panel.userData.elementId = opening.id;
+  panel.castShadow = true;
+  group.add(panel);
+}

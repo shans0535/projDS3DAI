@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://formai.local/schemas/model-command-v1.json",
+  "title": "FORM/AI model command",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["schemaVersion", "type", "start", "end"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "type": { "const": "create_wall" },
+        "start": { "$ref": "#/$defs/point" },
+        "end": { "$ref": "#/$defs/point" },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "thickness": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }],
+      "minItems": 3,
+      "maxItems": 3
+    }
+  }
+}

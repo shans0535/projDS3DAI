@@ -1,0 +1,1140 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  Box,
+  BrickWall,
+  ChevronDown,
+  CircleHelp,
+  Cloud,
+  Command,
+  Download,
+  Eye,
+  FileText,
+  ScanLine,
+  TextCursorInput,
+  Layers3,
+  Maximize2,
+  Plus,
+  Footprints,
+  MousePointer2,
+  Ruler,
+  Save,
+  Settings2,
+  Sparkles,
+  SquareStack,
+  Sun,
+  Undo2,
+  Redo2,
+  Copy,
+  Trash2,
+  Home,
+  Warehouse,
+  WandSparkles,
+} from "lucide-react";
+import "./App.css";
+import { useEditorStore } from "./store";
+const Viewport = lazy(() =>
+  import("./Viewport").then((module) => ({ default: module.Viewport })),
+);
+import type {
+  AlignedDimension,
+  EditorTool,
+  HostedOpening,
+  Project,
+  Roof,
+  Room,
+  SectionCallout,
+  Slab,
+  Stair,
+  TextAnnotation,
+  Wall,
+} from "./model";
+import { normalizeProject } from "./model";
+import type { ViewMode } from "./Viewport";
+
+const tools: {
+  id: EditorTool;
+  label: string;
+  icon: typeof MousePointer2;
+  key: string;
+}[] = [
+  { id: "select", label: "Select", icon: MousePointer2, key: "V" },
+  { id: "wall", label: "Wall", icon: BrickWall, key: "W" },
+  { id: "slab", label: "Slab", icon: Box, key: "S" },
+  { id: "roof", label: "Roof", icon: Warehouse, key: "R" },
+  { id: "stair", label: "Stair", icon: Footprints, key: "T" },
+  { id: "door", label: "Door", icon: SquareStack, key: "D" },
+  { id: "window", label: "Window", icon: Maximize2, key: "N" },
+  { id: "dimension", label: "Dimension", icon: Ruler, key: "M" },
+  { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
+  { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
+];
+
+type Entity =
+  | Wall
+  | Slab
+  | Roof
+  | Stair
+  | HostedOpening
+  | Room
+  | AlignedDimension
+  | TextAnnotation
+  | SectionCallout;
+
+function App() {
+  const {
+    project,
+    activeTool,
+    selectedId,
+    selectedIds,
+    history,
+    future,
+    setTool,
+    select,
+    replaceProject,
+    setActiveLevel,
+    createLevel,
+    duplicateLevel,
+    updateLevel,
+    deleteLevel,
+    createWall,
+    updateEntity,
+    updateSheet,
+    addSheetView,
+    deleteSelection,
+    duplicateSelection,
+    moveSelection,
+    selectAll,
+    undo,
+    redo,
+  } = useEditorStore();
+  const [operation, setOperation] = useState<{
+    tone: "idle" | "busy" | "success" | "error";
+    message: string;
+  }>({ tone: "idle", message: "Model healthy" });
+  const [viewMode, setViewMode] = useState<ViewMode>("perspective");
+  const [showSheet, setShowSheet] = useState(false);
+  const [sectionX, setSectionX] = useState(0);
+  const [fitToken, setFitToken] = useState(0);
+  const selectedEntity: Entity | null =
+    project.walls.find((item) => item.id === selectedId) ??
+    project.slabs.find((item) => item.id === selectedId) ??
+    project.roofs.find((item) => item.id === selectedId) ??
+    project.stairs.find((item) => item.id === selectedId) ??
+    project.openings.find((item) => item.id === selectedId) ??
+    project.rooms.find((item) => item.id === selectedId) ??
+    project.dimensions.find((item) => item.id === selectedId) ??
+    project.annotations.find((item) => item.id === selectedId) ??
+    project.sectionCallouts.find((item) => item.id === selectedId) ??
+    null;
+  const selectedKind = selectedEntity
+    ? "text" in selectedEntity
+      ? "annotation"
+      : "offset" in selectedEntity &&
+          "start" in selectedEntity &&
+          !("hostWallId" in selectedEntity)
+        ? "dimension"
+        : "type" in selectedEntity
+          ? selectedEntity.type
+          : "boundary" in selectedEntity
+            ? "room"
+            : "targetLevelId" in selectedEntity
+              ? "stair"
+              : "baseElevation" in selectedEntity
+                ? "roof"
+                : "start" in selectedEntity && !("height" in selectedEntity)
+                  ? "section"
+                  : "start" in selectedEntity && "height" in selectedEntity
+                    ? "wall"
+                    : "slab"
+    : null;
+
+  useEffect(() => {
+    invoke<string | null>("load_project")
+      .then((saved) => {
+        if (!saved) return;
+        const restored = normalizeProject(JSON.parse(saved) as Project);
+        if (restored.schemaVersion === 1) replaceProject(restored);
+      })
+      .catch(() => undefined);
+  }, [replaceProject]);
+
+  const runOperation = async (
+    label: string,
+    command: "save_project" | "export_ifc" | "export_pdf",
+  ) => {
+    setOperation({ tone: "busy", message: `${label}…` });
+    try {
+      const path = await invoke<string>(command, {
+        projectJson: JSON.stringify(project, null, 2),
+      });
+      setOperation({ tone: "success", message: `${label} complete · ${path}` });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `${label} failed · ${String(error)}`,
+      });
+    }
+  };
+  const runAiDemo = () => {
+    const offset = project.walls.length - 3;
+    createWall([-2, 0, 4 + offset], [2, 0, 4 + offset]);
+    setOperation({
+      tone: "success",
+      message: "AI command committed · 4m wall created",
+    });
+  };
+  const previewRender = () =>
+    setOperation({
+      tone: "busy",
+      message: "Render manifest ready · configure Blender to start Cycles",
+    });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        event.shiftKey ? redo() : undo();
+      }
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLSelectElement
+      )
+        return;
+      const tool = tools.find(
+        (item) => item.key.toLowerCase() === event.key.toLowerCase(),
+      );
+      if (tool) setTool(tool.id);
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "d" &&
+        selectedId
+      ) {
+        event.preventDefault();
+        duplicateSelection();
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
+        event.preventDefault();
+        deleteSelection();
+      }
+      if (
+        selectedId &&
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+      ) {
+        event.preventDefault();
+        const step = event.shiftKey ? 0.1 : 0.5;
+        const delta: [number, number, number] =
+          event.key === "ArrowLeft"
+            ? [-step, 0, 0]
+            : event.key === "ArrowRight"
+              ? [step, 0, 0]
+              : event.key === "ArrowUp"
+                ? [0, 0, -step]
+                : [0, 0, step];
+        moveSelection(delta);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        selectAll();
+      }
+      if (event.key === "Escape") {
+        select(null);
+        setTool("select");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    deleteSelection,
+    duplicateSelection,
+    moveSelection,
+    redo,
+    select,
+    selectedId,
+    selectAll,
+    setTool,
+    undo,
+  ]);
+
+  const elementCount =
+    project.walls.length +
+    project.slabs.length +
+    project.roofs.length +
+    project.stairs.length +
+    project.openings.length +
+    project.rooms.length +
+    project.dimensions.length +
+    project.annotations.length +
+    project.sectionCallouts.length;
+  const toolInstruction =
+    activeTool === "door" || activeTool === "window"
+      ? `Click a wall to host a ${activeTool}`
+      : activeTool === "wall" ||
+          activeTool === "slab" ||
+          activeTool === "roof" ||
+          activeTool === "stair" ||
+          activeTool === "dimension" ||
+          activeTool === "section"
+        ? `Click two points to create a ${activeTool}`
+        : activeTool === "text"
+          ? "Click in Plan view to place an annotation"
+          : "Select an element or choose a modeling tool";
+
+  return (
+    <main className="studio-shell">
+      <header className="app-bar">
+        <div className="brand">
+          <div className="brand-mark">
+            <Box size={17} strokeWidth={1.8} />
+          </div>
+          <div>
+            <strong>
+              FORM<span>/</span>AI
+            </strong>
+            <small>Architectural Studio</small>
+          </div>
+        </div>
+        <div className="project-identity">
+          <button className="project-switcher">
+            <span>{project.name}</span>
+            <ChevronDown size={14} />
+          </button>
+          <div className="save-state">
+            <span className="status-dot" /> Saved locally
+          </div>
+        </div>
+        <div className="header-actions">
+          <button
+            className="icon-button"
+            title="Undo"
+            disabled={!history.length}
+            onClick={undo}
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            className="icon-button"
+            title="Redo"
+            disabled={!future.length}
+            onClick={redo}
+          >
+            <Redo2 size={16} />
+          </button>
+          <span className="divider" />
+          <button
+            className="quiet-button"
+            onClick={() => runOperation("Save", "save_project")}
+          >
+            <Save size={15} /> Save
+          </button>
+          <button className="render-button" onClick={previewRender}>
+            <Sun size={15} /> Render <span>Preview</span>
+          </button>
+          <button className="icon-button">
+            <CircleHelp size={17} />
+          </button>
+        </div>
+      </header>
+
+      <section className="workspace">
+        <aside className="tool-rail">
+          <div className="tool-group">
+            {tools.map(({ id, label, icon: Icon, key }) => (
+              <button
+                key={id}
+                className={`tool-button ${activeTool === id ? "active" : ""}`}
+                onClick={() => setTool(id)}
+                title={`${label} (${key})`}
+              >
+                <Icon size={20} strokeWidth={1.7} />
+                <span>{key}</span>
+              </button>
+            ))}
+          </div>
+          <div className="rail-separator" />
+          <button className="tool-button" title="Materials">
+            <Sparkles size={20} />
+          </button>
+          <div className="rail-spacer" />
+          <button className="tool-button ai-tool" title="AI design assistant">
+            <WandSparkles size={20} />
+            <i />
+          </button>
+        </aside>
+
+        <aside className="scene-panel panel">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">Project</span>
+              <h2>Model structure</h2>
+            </div>
+            <button
+              className="mini-button"
+              title="Add level"
+              onClick={createLevel}
+            >
+              <Plus size={15} />
+            </button>
+          </div>
+          <div className="panel-tabs">
+            <button className="active">Scene</button>
+            <button>Assets</button>
+          </div>
+          <div className="tree">
+            <div className="tree-row root">
+              <ChevronDown size={13} />
+              <Layers3 size={15} />
+              <span>{project.name}</span>
+              <Eye size={14} />
+            </div>
+            {project.levels
+              .slice()
+              .sort((a, b) => a.elevation - b.elevation)
+              .map((level) => (
+                <button
+                  key={level.id}
+                  className={`tree-row level level-button ${project.activeLevelId === level.id ? "selected" : ""}`}
+                  onClick={() => setActiveLevel(level.id)}
+                >
+                  <SquareStack size={15} />
+                  <span>{level.name}</span>
+                  <small>{level.elevation.toFixed(2)}m</small>
+                </button>
+              ))}
+            <div className="level-actions">
+              <button onClick={() => duplicateLevel(project.activeLevelId)}>
+                Duplicate
+              </button>
+              <button
+                disabled={project.levels.length === 1}
+                onClick={() => deleteLevel(project.activeLevelId)}
+              >
+                Delete
+              </button>
+            </div>
+            {project.walls
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail={`${Math.hypot(item.end[0] - item.start[0], item.end[2] - item.start[2]).toFixed(1)}m`}
+                  selectedIds={selectedIds}
+                  icon={<BrickWall size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.slabs
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="IfcSlab"
+                  selectedIds={selectedIds}
+                  icon={<Box size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.roofs
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="IfcRoof"
+                  selectedIds={selectedIds}
+                  icon={<Warehouse size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.stairs
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="IfcStair"
+                  selectedIds={selectedIds}
+                  icon={<Footprints size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.rooms
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail={`${item.area.toFixed(1)}m²`}
+                  selectedIds={selectedIds}
+                  icon={<Home size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.openings
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail={item.type}
+                  selectedIds={selectedIds}
+                  icon={
+                    item.type === "door" ? (
+                      <SquareStack size={14} />
+                    ) : (
+                      <Maximize2 size={14} />
+                    )
+                  }
+                  onSelect={select}
+                />
+              ))}
+            {project.dimensions
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail={`${Math.hypot(item.end[0] - item.start[0], item.end[2] - item.start[2]).toFixed(2)}m`}
+                  selectedIds={selectedIds}
+                  icon={<Ruler size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.annotations
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="note"
+                  selectedIds={selectedIds}
+                  icon={<TextCursorInput size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.sectionCallouts
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="section"
+                  selectedIds={selectedIds}
+                  icon={<ScanLine size={14} />}
+                  onSelect={select}
+                />
+              ))}
+          </div>
+          <div className="model-stats">
+            <div>
+              <strong>{elementCount}</strong>
+              <span>Elements</span>
+            </div>
+            <div>
+              <strong>{project.levels.length}</strong>
+              <span>Levels</span>
+            </div>
+            <div>
+              <strong>IFC4</strong>
+              <span>Schema</span>
+            </div>
+          </div>
+        </aside>
+
+        <section className="canvas-area">
+          <div className="view-toolbar">
+            <button
+              className={
+                !showSheet && viewMode === "perspective" ? "active" : ""
+              }
+              onClick={() => {
+                setShowSheet(false);
+                setViewMode("perspective");
+              }}
+            >
+              <Box size={15} /> 3D
+            </button>
+            <button
+              className={!showSheet && viewMode === "plan" ? "active" : ""}
+              onClick={() => {
+                setShowSheet(false);
+                setViewMode("plan");
+              }}
+            >
+              Plan
+            </button>
+            <button
+              className={!showSheet && viewMode === "section" ? "active" : ""}
+              onClick={() => {
+                setShowSheet(false);
+                setViewMode("section");
+              }}
+            >
+              Section
+            </button>
+            <button
+              className={showSheet ? "active" : ""}
+              onClick={() => setShowSheet(true)}
+            >
+              <FileText size={15} /> Sheet
+            </button>
+            <span />
+            <button
+              title="Fit view"
+              onClick={() => setFitToken((value) => value + 1)}
+            >
+              <Maximize2 size={15} />
+            </button>
+          </div>
+          {viewMode === "section" && (
+            <label className="section-control">
+              <span>Cut X</span>
+              <input
+                type="range"
+                min="-12"
+                max="12"
+                step="0.1"
+                value={sectionX}
+                onChange={(event) => setSectionX(Number(event.target.value))}
+              />
+              <strong>{sectionX.toFixed(1)}m</strong>
+            </label>
+          )}
+          {showSheet ? (
+            <SheetWorkspace
+              project={project}
+              updateSheet={updateSheet}
+              addView={addSheetView}
+            />
+          ) : (
+            <Suspense
+              fallback={
+                <div className="viewport-loading">Loading modeling engine…</div>
+              }
+            >
+              <Viewport
+                viewMode={viewMode}
+                sectionX={sectionX}
+                fitToken={fitToken}
+              />
+            </Suspense>
+          )}
+          <div className="command-bar">
+            <Command size={15} />
+            <span>{activeTool} tool</span>
+            <strong>{toolInstruction}</strong>
+            {selectedId && (
+              <>
+                <button onClick={duplicateSelection} title="Duplicate (Ctrl+D)">
+                  <Copy size={13} />
+                </button>
+                <button onClick={deleteSelection} title="Delete">
+                  <Trash2 size={13} />
+                </button>
+              </>
+            )}
+            <kbd>ESC</kbd>
+          </div>
+        </section>
+
+        <aside className="properties-panel panel">
+          <div className="panel-heading">
+            <div>
+              <span className="eyebrow">Inspector</span>
+              <h2>{selectedEntity?.name ?? "No selection"}</h2>
+            </div>
+            <button className="mini-button">
+              <Settings2 size={15} />
+            </button>
+          </div>
+          {selectedEntity ? (
+            <EntityInspector
+              entity={selectedEntity}
+              kind={selectedKind!}
+              update={updateEntity}
+              levels={project.levels}
+            />
+          ) : (
+            <div className="empty-inspector">
+              <div className="selection-glyph">
+                <MousePointer2 size={22} />
+              </div>
+              <strong>Select an element</strong>
+              <p>
+                Choose an architectural element to inspect its geometry and BIM
+                properties.
+              </p>
+            </div>
+          )}
+          <div className="level-editor">
+            <strong>Active level</strong>
+            <input
+              value={project.level.name}
+              onChange={(event) =>
+                updateLevel(project.activeLevelId, { name: event.target.value })
+              }
+            />
+            <div className="unit-input">
+              <input
+                type="number"
+                step="0.1"
+                value={project.level.elevation}
+                onChange={(event) =>
+                  updateLevel(project.activeLevelId, {
+                    elevation: Number(event.target.value),
+                  })
+                }
+              />
+              <em>m</em>
+            </div>
+          </div>
+          <div className="ai-panel">
+            <div className="ai-heading">
+              <WandSparkles size={16} />
+              <strong>Design assistant</strong>
+              <span>Local preview</span>
+            </div>
+            <p>Structured changes use the same undoable commands.</p>
+            <button onClick={runAiDemo}>
+              <Sparkles size={14} /> Try “Add a 4m wall”
+            </button>
+          </div>
+        </aside>
+      </section>
+
+      <footer className="status-bar">
+        <div title={operation.message}>
+          <span className={`status-dot ${operation.tone}`} />{" "}
+          {operation.message}
+        </div>
+        <div>
+          <span>Grid 0.5m</span>
+          <span>Metric</span>
+          <span>WebGL</span>
+          <button>
+            <Cloud size={13} /> Offline
+          </button>
+          <button onClick={() => runOperation("PDF export", "export_pdf")}>
+            <FileText size={13} /> PDF export
+          </button>
+          <button onClick={() => runOperation("IFC export", "export_ifc")}>
+            <Download size={13} /> IFC export
+          </button>
+        </div>
+      </footer>
+    </main>
+  );
+}
+
+function SheetWorkspace({
+  project,
+  updateSheet,
+  addView,
+}: {
+  project: Project;
+  updateSheet: (
+    id: string,
+    patch: Partial<
+      Pick<Project["sheets"][number], "name" | "number" | "revision">
+    >,
+  ) => void;
+  addView: (sheetId: string, kind: "plan" | "section") => void;
+}) {
+  const sheet = project.sheets[0];
+  return (
+    <div className="sheet-workspace">
+      <div className="sheet-controls">
+        <input
+          value={sheet.number}
+          onChange={(event) =>
+            updateSheet(sheet.id, { number: event.target.value })
+          }
+          aria-label="Sheet number"
+        />
+        <input
+          value={sheet.name}
+          onChange={(event) =>
+            updateSheet(sheet.id, { name: event.target.value })
+          }
+          aria-label="Sheet name"
+        />
+        <button onClick={() => addView(sheet.id, "plan")}>+ Plan</button>
+        <button onClick={() => addView(sheet.id, "section")}>+ Section</button>
+      </div>
+      <div className="drawing-sheet">
+        {sheet.views.map((view) => {
+          const walls = project.walls.filter(
+            (item) => item.levelId === view.levelId,
+          );
+          const xs = walls.flatMap((wall) => [wall.start[0], wall.end[0]]);
+          const zs = walls.flatMap((wall) => [wall.start[2], wall.end[2]]);
+          const minX = Math.min(...xs, -5);
+          const maxX = Math.max(...xs, 5);
+          const minZ = Math.min(...zs, -5);
+          const maxZ = Math.max(...zs, 5);
+          return (
+            <div
+              key={view.id}
+              className="sheet-view"
+              style={{
+                left: `${(view.position[0] / 420) * 100}%`,
+                top: `${(view.position[1] / 297) * 100}%`,
+                width: `${(view.size[0] / 420) * 100}%`,
+                height: `${(view.size[1] / 297) * 100}%`,
+              }}
+            >
+              <strong>{view.name}</strong>
+              <svg
+                viewBox={`${minX - 1} ${minZ - 1} ${maxX - minX + 2} ${maxZ - minZ + 2}`}
+              >
+                {walls.map((wall) => (
+                  <line
+                    key={wall.id}
+                    x1={wall.start[0]}
+                    y1={wall.start[2]}
+                    x2={wall.end[0]}
+                    y2={wall.end[2]}
+                    strokeWidth={wall.thickness}
+                  />
+                ))}
+              </svg>
+              <small>1:{view.scale}</small>
+            </div>
+          );
+        })}
+        <div className="title-block">
+          <div>
+            <strong>{project.name}</strong>
+            <span>{sheet.name}</span>
+          </div>
+          <div>
+            <strong>{sheet.number}</strong>
+            <span>REV {sheet.revision}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TreeItem({
+  id,
+  name,
+  detail,
+  selectedIds,
+  icon,
+  onSelect,
+}: {
+  id: string;
+  name: string;
+  detail: string;
+  selectedIds: string[];
+  icon: React.ReactNode;
+  onSelect: (id: string, additive?: boolean) => void;
+}) {
+  return (
+    <button
+      className={`tree-row object ${selectedIds.includes(id) ? "selected" : ""}`}
+      onClick={(event) =>
+        onSelect(id, event.ctrlKey || event.metaKey || event.shiftKey)
+      }
+    >
+      {icon}
+      <span>{name}</span>
+      <small>{detail}</small>
+    </button>
+  );
+}
+
+function EntityInspector({
+  entity,
+  kind,
+  update,
+  levels,
+}: {
+  entity: Entity;
+  kind: string;
+  update: (id: string, patch: Record<string, string | number>) => void;
+  levels: Project["levels"];
+}) {
+  const hasHeight = "height" in entity;
+  const hasWidth = "width" in entity;
+  const hasThickness = "thickness" in entity;
+  const hasMaterial = "material" in entity;
+  const ifcClass =
+    kind === "dimension" || kind === "annotation" || kind === "section"
+      ? "Documentation"
+      : kind === "wall"
+        ? "IfcWall"
+        : kind === "slab"
+          ? "IfcSlab"
+          : kind === "roof"
+            ? "IfcRoof"
+            : kind === "stair"
+              ? "IfcStair"
+              : kind === "room"
+                ? "IfcSpace"
+                : kind === "door"
+                  ? "IfcDoor"
+                  : "IfcWindow";
+  return (
+    <div className="property-content">
+      <section className="property-section">
+        <h3>Identity</h3>
+        <label>
+          <span>Name</span>
+          <input
+            value={entity.name}
+            onChange={(event) =>
+              update(entity.id, { name: event.target.value })
+            }
+          />
+        </label>
+        <label>
+          <span>IFC class</span>
+          <div className="readonly">
+            {ifcClass}
+            <span>IFC4</span>
+          </div>
+        </label>
+      </section>
+      {"text" in entity && (
+        <section className="property-section">
+          <h3>Annotation</h3>
+          <label>
+            <span>Text</span>
+            <input
+              value={entity.text}
+              onChange={(event) =>
+                update(entity.id, { text: event.target.value })
+              }
+            />
+          </label>
+          <NumberField
+            label="Text size"
+            value={entity.fontSize}
+            min={1}
+            update={(value) => update(entity.id, { fontSize: value })}
+          />
+        </section>
+      )}
+      <section className="property-section">
+        <h3>Dimensions</h3>
+        <div className="property-grid">
+          {kind === "dimension" && "offset" in entity && (
+            <NumberField
+              label="Witness offset"
+              value={entity.offset}
+              min={-10}
+              update={(value) => update(entity.id, { offset: value })}
+            />
+          )}
+          {hasHeight && (
+            <NumberField
+              label="Height"
+              value={entity.height}
+              min={0.2}
+              update={(value) => update(entity.id, { height: value })}
+            />
+          )}
+          {hasWidth && (
+            <NumberField
+              label="Width"
+              value={entity.width}
+              min={0.2}
+              update={(value) => update(entity.id, { width: value })}
+            />
+          )}
+          {hasThickness && (
+            <NumberField
+              label="Thickness"
+              value={entity.thickness}
+              min={0.05}
+              update={(value) => update(entity.id, { thickness: value })}
+            />
+          )}
+          {"baseElevation" in entity && (
+            <>
+              <NumberField
+                label="Base elevation"
+                value={entity.baseElevation}
+                min={0}
+                update={(value) => update(entity.id, { baseElevation: value })}
+              />
+              <NumberField
+                label="Rise"
+                value={entity.rise}
+                min={0.1}
+                update={(value) => update(entity.id, { rise: value })}
+              />
+            </>
+          )}
+          {"targetLevelId" in entity && (
+            <>
+              <NumberField
+                label="Risers"
+                value={entity.riserCount}
+                min={3}
+                update={(value) =>
+                  update(entity.id, { riserCount: Math.round(value) })
+                }
+              />
+              <NumberField
+                label="Tread"
+                value={entity.treadDepth}
+                min={0.1}
+                update={(value) => update(entity.id, { treadDepth: value })}
+              />
+            </>
+          )}
+          {"sillHeight" in entity && entity.type === "window" && (
+            <NumberField
+              label="Sill"
+              value={entity.sillHeight}
+              min={0}
+              update={(value) => update(entity.id, { sillHeight: value })}
+            />
+          )}
+        </div>
+      </section>
+      {"area" in entity && (
+        <section className="property-section">
+          <h3>Room quantities</h3>
+          <div className="property-grid">
+            <label>
+              <span>Area</span>
+              <div className="readonly">{entity.area.toFixed(2)} m²</div>
+            </label>
+            <label>
+              <span>Perimeter</span>
+              <div className="readonly">{entity.perimeter.toFixed(2)} m</div>
+            </label>
+          </div>
+        </section>
+      )}
+      {"finish" in entity && (
+        <section className="property-section">
+          <h3>Floor finish</h3>
+          <label>
+            <span>Material</span>
+            <select
+              value={entity.finish}
+              onChange={(event) =>
+                update(entity.id, { finish: event.target.value })
+              }
+            >
+              <option value="plaster">Neutral finish</option>
+              <option value="concrete">Polished concrete</option>
+              <option value="timber">Natural timber</option>
+            </select>
+          </label>
+        </section>
+      )}
+      {"targetLevelId" in entity && (
+        <section className="property-section">
+          <h3>Stair connection</h3>
+          <label>
+            <span>Target level</span>
+            <select
+              value={entity.targetLevelId}
+              onChange={(event) =>
+                update(entity.id, { targetLevelId: event.target.value })
+              }
+            >
+              {levels
+                .filter((level) => level.id !== entity.levelId)
+                .map((level) => (
+                  <option key={level.id} value={level.id}>
+                    {level.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </section>
+      )}
+      {"gableAxis" in entity && (
+        <section className="property-section">
+          <h3>Roof geometry</h3>
+          <label>
+            <span>Ridge axis</span>
+            <select
+              value={entity.gableAxis}
+              onChange={(event) =>
+                update(entity.id, { gableAxis: event.target.value })
+              }
+            >
+              <option value="x">X axis</option>
+              <option value="z">Z axis</option>
+            </select>
+          </label>
+        </section>
+      )}
+      {hasMaterial && (
+        <section className="property-section">
+          <h3>Appearance</h3>
+          <label>
+            <span>Material</span>
+            <select
+              value={entity.material}
+              onChange={(event) =>
+                update(entity.id, { material: event.target.value })
+              }
+            >
+              <option value="plaster">Warm plaster</option>
+              <option value="concrete">Architectural concrete</option>
+              <option value="timber">Natural timber</option>
+            </select>
+          </label>
+        </section>
+      )}
+      <section className="bim-card">
+        <div className="bim-icon">IFC</div>
+        <div>
+          <strong>BIM data connected</strong>
+          <span>This element exports with semantic relationships.</span>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  min,
+  update,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  update: (value: number) => void;
+}) {
+  return (
+    <label>
+      <span>{label}</span>
+      <div className="unit-input">
+        <input
+          type="number"
+          min={min}
+          step="0.1"
+          value={value}
+          onChange={(event) => update(Number(event.target.value))}
+        />
+        <em>m</em>
+      </div>
+    </label>
+  );
+}
+
+export default App;
