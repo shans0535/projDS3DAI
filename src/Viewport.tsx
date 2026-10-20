@@ -18,14 +18,27 @@ const materialFor = (kind: string, selected: boolean) =>
   });
 
 export type ViewMode = "perspective" | "plan" | "section";
+export type OcctMeshData = {
+  ok: boolean;
+  protocolVersion: number;
+  kernelVersion: string;
+  timingsMs: { boolean: number; tessellation: number };
+  positions: number[];
+  normals: number[];
+  indices: number[];
+  bounds: [number, number, number, number, number, number];
+  stats: { faces: number; triangles: number; volume: number };
+};
 export function Viewport({
   viewMode = "perspective",
   sectionX = 0,
   fitToken = 0,
+  occtMesh = null,
 }: {
   viewMode?: ViewMode;
   sectionX?: number;
   fitToken?: number;
+  occtMesh?: OcctMeshData | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -36,6 +49,7 @@ export function Viewport({
   const controlsRef = useRef<OrbitControls | null>(null);
   const modelGroupRef = useRef(new THREE.Group());
   const previewGroupRef = useRef(new THREE.Group());
+  const occtGroupRef = useRef(new THREE.Group());
   const animationRef = useRef(0);
   const sectionPlaneRef = useRef(
     new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
@@ -192,6 +206,7 @@ export function Viewport({
       ground,
       modelGroupRef.current,
       previewGroupRef.current,
+      occtGroupRef.current,
       new THREE.HemisphereLight(0xe8dfce, 0x17191b, 1.7),
     );
     const sun = new THREE.DirectionalLight(0xffead0, 3.1);
@@ -231,6 +246,49 @@ export function Viewport({
       host.removeChild(renderer.domElement);
     };
   }, [viewMode]);
+
+  useEffect(() => {
+    const group = occtGroupRef.current;
+    for (const child of [...group.children]) {
+      group.remove(child);
+      if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+        child.geometry.dispose();
+        const materials = Array.isArray(child.material)
+          ? child.material
+          : [child.material];
+        materials.forEach((material) => material.dispose());
+      }
+    }
+    if (!occtMesh) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(occtMesh.positions, 3),
+    );
+    geometry.setAttribute(
+      "normal",
+      new THREE.Float32BufferAttribute(occtMesh.normals, 3),
+    );
+    geometry.setIndex(occtMesh.indices);
+    geometry.computeBoundingSphere();
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        color: 0x4f9d8a,
+        metalness: 0.08,
+        roughness: 0.6,
+        side: THREE.DoubleSide,
+      }),
+    );
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.isOcctSpike = true;
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geometry, 20),
+      new THREE.LineBasicMaterial({ color: 0x163e37 }),
+    );
+    group.add(mesh, edges);
+  }, [occtMesh]);
 
   useEffect(() => {
     sectionPlaneRef.current.constant = sectionX;

@@ -58,7 +58,7 @@ import type {
   Wall,
 } from "./model";
 import { normalizeProject } from "./model";
-import type { ViewMode } from "./Viewport";
+import type { OcctMeshData, ViewMode } from "./Viewport";
 
 const tools: {
   id: EditorTool;
@@ -148,6 +148,7 @@ function App() {
   const [showSheet, setShowSheet] = useState(false);
   const [sectionX, setSectionX] = useState(0);
   const [fitToken, setFitToken] = useState(0);
+  const [occtMesh, setOcctMesh] = useState<OcctMeshData | null>(null);
   const selectedEntity: Entity | null =
     project.walls.find((item) => item.id === selectedId) ??
     project.slabs.find((item) => item.id === selectedId) ??
@@ -224,6 +225,33 @@ function App() {
       setOperation({
         tone: "error",
         message: `${label} failed · ${String(error)}`,
+      });
+    }
+  };
+  const runOcctSpike = async () => {
+    setOperation({ tone: "busy", message: "Running OCCT box subtraction…" });
+    try {
+      const response = await invoke<OcctMeshData>("occt_box_cut", {
+        request: {
+          protocolVersion: 1,
+          operation: "boxCut",
+          base: { origin: [0, 0, 0], size: [4, 2, 3] },
+          cutter: { origin: [1, -0.5, 1], size: [2, 3, 1] },
+          linearDeflection: 0.004,
+          angularDeflection: 0.35,
+        },
+      });
+      setOcctMesh(response);
+      setShowSheet(false);
+      setViewMode("perspective");
+      setOperation({
+        tone: "success",
+        message: `OCCT spike · ${response.stats.triangles} triangles · ${response.stats.volume.toFixed(2)}m³ · ${(response.timingsMs.boolean + response.timingsMs.tessellation).toFixed(1)}ms`,
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `OCCT spike failed · ${String(error)}`,
       });
     }
   };
@@ -732,6 +760,21 @@ function App() {
             >
               <FileText size={15} /> Sheet
             </button>
+            <button
+              className={occtMesh ? "active" : ""}
+              onClick={() => void runOcctSpike()}
+              title="Run isolated OCCT geometry-kernel spike"
+            >
+              <Box size={15} /> OCCT
+            </button>
+            {occtMesh && (
+              <button
+                onClick={() => setOcctMesh(null)}
+                title="Clear ephemeral OCCT mesh"
+              >
+                Clear
+              </button>
+            )}
             <span />
             <button
               title="Fit view"
@@ -770,6 +813,7 @@ function App() {
                 viewMode={viewMode}
                 sectionX={sectionX}
                 fitToken={fitToken}
+                occtMesh={occtMesh}
               />
             </Suspense>
           )}

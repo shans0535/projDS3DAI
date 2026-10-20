@@ -19,6 +19,9 @@ __pycache__/
 *.py[cod]
 src-tauri/target/
 render-output/
+.cache/
+native/geometry-occt/build/
+src-tauri/resources/geometry-occt/
 
 # Editor directories and files
 .vscode/*

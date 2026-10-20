@@ -1,3 +1,5 @@
+mod geometry;
+
 use printpdf::{
     BuiltinFont, Line, LinePoint, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions,
     Point, Pt, TextItem,
@@ -433,6 +435,21 @@ fn export_pdf(app: AppHandle, project_json: String) -> Result<String, String> {
     Ok(output.to_string_lossy().into_owned())
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            save_project,
+            load_project,
+            export_ifc,
+            export_pdf,
+            geometry::occt_box_cut
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
 #[cfg(test)]
 mod tests {
     use super::create_pdf;
@@ -482,18 +499,4 @@ mod tests {
         assert!(bytes.windows(5).any(|window| window == b"%%EOF"));
         assert!(bytes.windows(4).any(|window| window == b"xref"));
     }
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![
-            save_project,
-            load_project,
-            export_ifc,
-            export_pdf
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
 }
