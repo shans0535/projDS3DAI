@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { constrainOpenings, detectRooms } from "./geometry";
+import { constrainOpenings, detectRooms, normalizeProfile } from "./geometry";
 import type {
   AlignedDimension,
   Beam,
@@ -164,6 +164,7 @@ type EditorState = {
   createGrid: (start: Vec3, end: Vec3) => void;
   createColumn: (position: Vec3) => void;
   createBeam: (start: Vec3, end: Vec3) => void;
+  createProfile: (profile: Vec3[]) => void;
   createRectangle: (start: Vec3, end: Vec3) => void;
   createDimension: (start: Vec3, end: Vec3) => void;
   createAnnotation: (position: Vec3) => void;
@@ -961,26 +962,14 @@ export const useEditorStore = create<EditorState>((set) => ({
         selectedIds: [beam.id],
       };
     }),
-  createRectangle: (start, end) =>
+  createProfile: (points) =>
     set((state) => {
-      if (
-        Math.abs(end[0] - start[0]) < 0.1 ||
-        Math.abs(end[2] - start[2]) < 0.1
-      )
-        return state;
-      const x0 = Math.min(start[0], end[0]);
-      const x1 = Math.max(start[0], end[0]);
-      const z0 = Math.min(start[2], end[2]);
-      const z1 = Math.max(start[2], end[2]);
+      const profile = normalizeProfile(points);
+      if (!profile) return state;
       const solid: DirectSolid = {
         id: crypto.randomUUID(),
         name: `Direct solid ${state.project.directSolids.length + 1}`,
-        profile: [
-          [x0, 0, z0],
-          [x1, 0, z0],
-          [x1, 0, z1],
-          [x0, 0, z1],
-        ],
+        profile,
         height: 0.2,
         material: "concrete",
         levelId: state.project.activeLevelId,
@@ -994,6 +983,18 @@ export const useEditorStore = create<EditorState>((set) => ({
         selectedIds: [solid.id],
       };
     }),
+  createRectangle: (start, end) => {
+    const x0 = Math.min(start[0], end[0]);
+    const x1 = Math.max(start[0], end[0]);
+    const z0 = Math.min(start[2], end[2]);
+    const z1 = Math.max(start[2], end[2]);
+    useEditorStore.getState().createProfile([
+      [x0, 0, z0],
+      [x1, 0, z0],
+      [x1, 0, z1],
+      [x0, 0, z1],
+    ]);
+  },
   createDimension: (start, end) =>
     set((state) => {
       if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 0.01) return state;

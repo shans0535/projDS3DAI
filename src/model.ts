@@ -206,7 +206,9 @@ export type EditorTool =
   | "grid"
   | "column"
   | "beam"
+  | "line"
   | "rectangle"
+  | "pushPull"
   | "dimension"
   | "text"
   | "section";

@@ -8,14 +8,65 @@ export type SnapMode =
   "endpoint" | "midpoint" | "perpendicular" | "axis" | "grid";
 export type SnapResult = { point: Vec3; mode: SnapMode };
 
+const samePoint = (a: Vec3, b: Vec3, tolerance = EPSILON) =>
+  distance(a, b) <= tolerance;
+
+const orientation = (a: Vec3, b: Vec3, c: Vec3) =>
+  (b[2] - a[2]) * (c[0] - b[0]) - (b[0] - a[0]) * (c[2] - b[2]);
+
+const segmentsIntersect = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => {
+  const abC = orientation(a, b, c);
+  const abD = orientation(a, b, d);
+  const cdA = orientation(c, d, a);
+  const cdB = orientation(c, d, b);
+  return abC * abD < -EPSILON && cdA * cdB < -EPSILON;
+};
+
+export function normalizeProfile(points: Vec3[]): Vec3[] | null {
+  const profile = points.reduce<Vec3[]>((result, point) => {
+    const normalized: Vec3 = [point[0], 0, point[2]];
+    if (!result.length || !samePoint(result[result.length - 1], normalized))
+      result.push(normalized);
+    return result;
+  }, []);
+  if (profile.length > 1 && samePoint(profile[0], profile[profile.length - 1]))
+    profile.pop();
+  if (profile.length < 3 || Math.abs(signedArea(profile)) < 0.01) return null;
+  for (let index = 0; index < profile.length; index++) {
+    const next = (index + 1) % profile.length;
+    for (let other = index + 1; other < profile.length; other++) {
+      const otherNext = (other + 1) % profile.length;
+      if (
+        index === other ||
+        next === other ||
+        otherNext === index ||
+        (index === 0 && otherNext === 0)
+      )
+        continue;
+      if (
+        segmentsIntersect(
+          profile[index],
+          profile[next],
+          profile[other],
+          profile[otherNext],
+        )
+      )
+        return null;
+    }
+  }
+  return signedArea(profile) < 0 ? [...profile].reverse() : profile;
+}
+
 export function snapPoint(
   raw: Vec3,
   walls: Wall[],
   origin?: Vec3,
   tolerance = 0.28,
   grids: GridAxis[] = [],
+  profilePoints: Vec3[] = [],
 ): SnapResult {
-  const candidates: Array<SnapResult & { priority?: number }> = [];
+  const candidates: Array<SnapResult & { priority?: number }> =
+    profilePoints.map((point) => ({ point, mode: "endpoint", priority: 0 }));
   for (const wall of walls) {
     candidates.push(
       { point: wall.start, mode: "endpoint" },

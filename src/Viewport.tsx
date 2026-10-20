@@ -44,6 +44,16 @@ export function Viewport({
   const drawEndRef = useRef<Vec3 | null>(null);
   const dragStartRef = useRef<Vec3 | null>(null);
   const dragDeltaRef = useRef<Vec3 | null>(null);
+  const profileRef = useRef<Vec3[]>([]);
+  const pushPullRef = useRef<{
+    id: string;
+    startHeight: number;
+    startClientY: number;
+  } | null>(null);
+  const [pushPullPreview, setPushPullPreview] = useState<{
+    id: string;
+    height: number;
+  } | null>(null);
   const [measurement, setMeasurement] = useState("");
   const [snapMode, setSnapMode] = useState<SnapMode | null>(null);
   const [hint, setHint] = useState(
@@ -59,6 +69,7 @@ export function Viewport({
   const createGrid = useEditorStore((state) => state.createGrid);
   const createColumn = useEditorStore((state) => state.createColumn);
   const createBeam = useEditorStore((state) => state.createBeam);
+  const createProfile = useEditorStore((state) => state.createProfile);
   const createRectangle = useEditorStore((state) => state.createRectangle);
   const createDimension = useEditorStore((state) => state.createDimension);
   const createAnnotation = useEditorStore((state) => state.createAnnotation);
@@ -68,6 +79,7 @@ export function Viewport({
   const createOpening = useEditorStore((state) => state.createOpening);
   const select = useEditorStore((state) => state.select);
   const moveSelection = useEditorStore((state) => state.moveSelection);
+  const updateEntity = useEditorStore((state) => state.updateEntity);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -279,6 +291,10 @@ export function Viewport({
     }
     for (const solid of project.directSolids) {
       if (solid.profile.length < 3) continue;
+      const solidHeight =
+        pushPullPreview?.id === solid.id
+          ? pushPullPreview.height
+          : solid.height;
       const shape = new THREE.Shape();
       solid.profile.forEach((point, index) =>
         index === 0
@@ -287,7 +303,7 @@ export function Viewport({
       );
       shape.closePath();
       const geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: Math.max(0.01, solid.height),
+        depth: Math.max(0.01, solidHeight),
         bevelEnabled: false,
       });
       const mesh = new THREE.Mesh(
@@ -299,6 +315,7 @@ export function Viewport({
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.userData.elementId = solid.id;
+      mesh.userData.directSolidId = solid.id;
       group.add(mesh);
       if (selectedIds.includes(solid.id)) {
         const edges = new THREE.LineSegments(
@@ -308,6 +325,7 @@ export function Viewport({
         edges.rotation.copy(mesh.rotation);
         edges.position.copy(mesh.position);
         edges.userData.elementId = solid.id;
+        edges.userData.directSolidId = solid.id;
         group.add(edges);
       }
     }
@@ -506,7 +524,7 @@ export function Viewport({
         );
       }
     }
-  }, [project, selectedIds, viewMode]);
+  }, [project, pushPullPreview, selectedIds, viewMode]);
 
   useEffect(() => {
     const renderer = rendererRef.current,
@@ -529,10 +547,19 @@ export function Viewport({
       const ground = scene.children.find((item) => item.userData.isGround)!;
       return raycaster.intersectObject(ground, false)[0]?.point;
     };
+    const profilePoints = project.directSolids
+      .filter((solid) => solid.levelId === project.activeLevelId)
+      .flatMap((solid) => solid.profile);
     const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
       const preview = previewGroupRef.current;
       preview.clear();
-      const points = [new THREE.Vector3(...start), new THREE.Vector3(...end)];
+      const sourcePoints =
+        activeTool === "line" && profileRef.current.length
+          ? [...profileRef.current, end]
+          : [start, end];
+      const points = sourcePoints.map(
+        (point) => new THREE.Vector3(point[0], 0, point[2]),
+      );
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(points),
         new THREE.LineBasicMaterial({ color: 0xe5a96a }),
@@ -561,6 +588,17 @@ export function Viewport({
       } else preview.add(line, marker);
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (pushPullRef.current && activeTool === "pushPull") {
+        const delta = (pushPullRef.current.startClientY - event.clientY) * 0.02;
+        const height = Math.max(
+          0.1,
+          Math.round((pushPullRef.current.startHeight + delta) * 10) / 10,
+        );
+        setPushPullPreview({ id: pushPullRef.current.id, height });
+        setMeasurement(height.toFixed(1));
+        setHint(`Push / pull · ${height.toFixed(1)} m`);
+        return;
+      }
       if (dragStartRef.current && activeTool === "select") {
         const point = groundPoint(event);
         if (!point) return;
@@ -590,6 +628,7 @@ export function Viewport({
           activeTool !== "stair" &&
           activeTool !== "grid" &&
           activeTool !== "beam" &&
+          activeTool !== "line" &&
           activeTool !== "rectangle" &&
           activeTool !== "dimension" &&
           activeTool !== "section")
@@ -603,6 +642,7 @@ export function Viewport({
         drawStartRef.current,
         0.28,
         project.grids.filter((item) => item.levelId === project.activeLevelId),
+        [...profilePoints, ...profileRef.current],
       );
       drawEndRef.current = result.point;
       setSnapMode(result.mode);
@@ -621,6 +661,26 @@ export function Viewport({
         modelGroupRef.current.children,
         false,
       )[0];
+      if (activeTool === "pushPull") {
+        const solidId = modelHit?.object.userData.directSolidId as
+          string | undefined;
+        const solid = project.directSolids.find((item) => item.id === solidId);
+        if (!solid) {
+          setHint("Choose a generic solid face to push or pull");
+          return;
+        }
+        pushPullRef.current = {
+          id: solid.id,
+          startHeight: solid.height,
+          startClientY: event.clientY,
+        };
+        setPushPullPreview({ id: solid.id, height: solid.height });
+        setMeasurement(solid.height.toFixed(1));
+        select(solid.id);
+        controlsRef.current!.enabled = false;
+        setHint("Drag upward or downward to push / pull the face");
+        return;
+      }
       if (activeTool === "column") {
         const point = groundPoint(event);
         if (point) {
@@ -666,6 +726,55 @@ export function Viewport({
         );
         return;
       }
+      if (activeTool === "line") {
+        const point = groundPoint(event);
+        if (!point) return;
+        const last = profileRef.current[profileRef.current.length - 1];
+        const result = snapPoint(
+          [point.x, 0, point.z],
+          project.walls,
+          last,
+          0.28,
+          project.grids.filter(
+            (item) => item.levelId === project.activeLevelId,
+          ),
+          [...profilePoints, ...profileRef.current],
+        );
+        if (!profileRef.current.length) {
+          profileRef.current = [result.point];
+          drawStartRef.current = result.point;
+          drawEndRef.current = result.point;
+          controlsRef.current!.enabled = false;
+          setHint("Line started · add vertices and close on the first point");
+          return;
+        }
+        const first = profileRef.current[0];
+        const closes =
+          Math.hypot(result.point[0] - first[0], result.point[2] - first[2]) <=
+          0.01;
+        if (closes && profileRef.current.length >= 3) {
+          createProfile(profileRef.current);
+          profileRef.current = [];
+          drawStartRef.current = null;
+          drawEndRef.current = null;
+          previewGroupRef.current.clear();
+          setMeasurement("");
+          controlsRef.current!.enabled = true;
+          setHint("Closed face created");
+        } else if (
+          !last ||
+          Math.hypot(result.point[0] - last[0], result.point[2] - last[2]) >=
+            0.1
+        ) {
+          profileRef.current = [...profileRef.current, result.point];
+          drawStartRef.current = result.point;
+          drawEndRef.current = result.point;
+          setHint(
+            `${profileRef.current.length} vertices · close on the first point`,
+          );
+        }
+        return;
+      }
       if (
         activeTool === "wall" ||
         activeTool === "slab" ||
@@ -687,6 +796,7 @@ export function Viewport({
           project.grids.filter(
             (item) => item.levelId === project.activeLevelId,
           ),
+          profilePoints,
         );
         if (!drawStartRef.current) {
           drawStartRef.current = result.point;
@@ -760,6 +870,21 @@ export function Viewport({
       }
     };
     const onPointerUp = () => {
+      if (pushPullRef.current) {
+        const preview = pushPullPreview;
+        if (
+          preview &&
+          preview.id === pushPullRef.current.id &&
+          Math.abs(preview.height - pushPullRef.current.startHeight) > 0.001
+        )
+          updateEntity(preview.id, { height: preview.height });
+        pushPullRef.current = null;
+        setPushPullPreview(null);
+        setMeasurement("");
+        if (controlsRef.current) controlsRef.current.enabled = true;
+        setHint("Push / pull complete");
+        return;
+      }
       if (!dragStartRef.current) return;
       const delta = dragDeltaRef.current;
       if (delta && (Math.abs(delta[0]) > 0.001 || Math.abs(delta[2]) > 0.001))
@@ -794,6 +919,7 @@ export function Viewport({
     createDimension,
     createGrid,
     createOpening,
+    createProfile,
     createRectangle,
     createSectionCallout,
     createSlab,
@@ -811,13 +937,18 @@ export function Viewport({
     project.activeLevelId,
     selectedIds,
     moveSelection,
+    pushPullPreview,
     select,
+    updateEntity,
     viewMode,
   ]);
 
   useEffect(() => {
     drawStartRef.current = null;
     drawEndRef.current = null;
+    profileRef.current = [];
+    pushPullRef.current = null;
+    setPushPullPreview(null);
     previewGroupRef.current.clear();
     setMeasurement("");
     setSnapMode(null);
@@ -825,25 +956,29 @@ export function Viewport({
     setHint(
       activeTool === "door" || activeTool === "window"
         ? `Click a wall to place a ${activeTool}`
-        : activeTool === "wall" ||
-            activeTool === "slab" ||
-            activeTool === "roof" ||
-            activeTool === "stair" ||
-            activeTool === "grid" ||
-            activeTool === "beam" ||
-            activeTool === "rectangle" ||
-            activeTool === "dimension" ||
-            activeTool === "section"
-          ? `Click on the grid to begin a ${activeTool}`
-          : activeTool === "column"
-            ? "Click a grid intersection or point to place a column"
-            : activeTool === "text"
-              ? "Click in Plan view to place a text annotation"
-              : viewMode === "plan"
-                ? "Plan editing · drag selected geometry to move"
-                : viewMode === "section"
-                  ? "Orthographic section · adjust the X cut plane"
-                  : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+        : activeTool === "pushPull"
+          ? "Drag a generic solid face vertically to push / pull"
+          : activeTool === "line"
+            ? "Click connected points and close on the first point"
+            : activeTool === "wall" ||
+                activeTool === "slab" ||
+                activeTool === "roof" ||
+                activeTool === "stair" ||
+                activeTool === "grid" ||
+                activeTool === "beam" ||
+                activeTool === "rectangle" ||
+                activeTool === "dimension" ||
+                activeTool === "section"
+              ? `Click on the grid to begin a ${activeTool}`
+              : activeTool === "column"
+                ? "Click a grid intersection or point to place a column"
+                : activeTool === "text"
+                  ? "Click in Plan view to place a text annotation"
+                  : viewMode === "plan"
+                    ? "Plan editing · drag selected geometry to move"
+                    : viewMode === "section"
+                      ? "Orthographic section · adjust the X cut plane"
+                      : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
     );
   }, [activeTool, viewMode]);
   useEffect(() => {

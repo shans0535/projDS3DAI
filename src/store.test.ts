@@ -288,6 +288,29 @@ describe("editor command history", () => {
     );
   });
 
+  it("creates arbitrary valid profiles and rejects invalid loops", () => {
+    const state = useEditorStore.getState();
+    state.createProfile([
+      [0, 0, 0],
+      [4, 0, 0],
+      [3, 0, 2],
+      [0, 0, 3],
+      [0, 0, 0],
+    ]);
+    expect(
+      useEditorStore.getState().project.directSolids[0].profile,
+    ).toHaveLength(4);
+    const historyLength = useEditorStore.getState().history.length;
+    state.createProfile([
+      [0, 0, 0],
+      [3, 0, 3],
+      [0, 0, 3],
+      [3, 0, 0],
+    ]);
+    expect(useEditorStore.getState().project.directSolids).toHaveLength(1);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength);
+  });
+
   it("creates and manages an undoable direct-modeling solid", () => {
     const state = useEditorStore.getState();
     state.createRectangle([-2, 0, -1], [3, 0, 2]);

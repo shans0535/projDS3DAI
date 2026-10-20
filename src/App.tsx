@@ -72,7 +72,9 @@ const tools: {
   { id: "grid", label: "Grid", icon: Ruler, key: "G" },
   { id: "column", label: "Column", icon: SquareStack, key: "K" },
   { id: "beam", label: "Beam", icon: BrickWall, key: "B" },
+  { id: "line", label: "Line / Face", icon: ScanLine, key: "L" },
   { id: "rectangle", label: "Rectangle", icon: Box, key: "Q" },
+  { id: "pushPull", label: "Push / Pull", icon: Layers3, key: "P" },
   { id: "dimension", label: "Dimension", icon: Ruler, key: "M" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
@@ -299,21 +301,25 @@ function App() {
   const toolInstruction =
     activeTool === "door" || activeTool === "window"
       ? `Click a wall to host a ${activeTool}`
-      : activeTool === "wall" ||
-          activeTool === "slab" ||
-          activeTool === "roof" ||
-          activeTool === "stair" ||
-          activeTool === "grid" ||
-          activeTool === "beam" ||
-          activeTool === "rectangle" ||
-          activeTool === "dimension" ||
-          activeTool === "section"
-        ? `Click two points to create a ${activeTool}`
-        : activeTool === "column"
-          ? "Click a grid intersection or point to place a column"
-          : activeTool === "text"
-            ? "Click in Plan view to place an annotation"
-            : "Select an element or choose a modeling tool";
+      : activeTool === "pushPull"
+        ? "Drag a generic solid face vertically to extrude"
+        : activeTool === "line"
+          ? "Click connected points and close on the first point to create a face"
+          : activeTool === "wall" ||
+              activeTool === "slab" ||
+              activeTool === "roof" ||
+              activeTool === "stair" ||
+              activeTool === "grid" ||
+              activeTool === "beam" ||
+              activeTool === "rectangle" ||
+              activeTool === "dimension" ||
+              activeTool === "section"
+            ? `Click two points to create a ${activeTool}`
+            : activeTool === "column"
+              ? "Click a grid intersection or point to place a column"
+              : activeTool === "text"
+                ? "Click in Plan view to place an annotation"
+                : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">

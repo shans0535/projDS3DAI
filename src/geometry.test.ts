@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { constrainOpenings, detectRooms, snapPoint } from "./geometry";
+import {
+  constrainOpenings,
+  detectRooms,
+  normalizeProfile,
+  snapPoint,
+} from "./geometry";
 import type { GridAxis, HostedOpening, Wall } from "./model";
 
 const walls: Wall[] = [
@@ -55,6 +60,38 @@ describe("architectural geometry", () => {
     expect(
       snapPoint([1.12, 0, 2.08], [], undefined, 0.28, grids).point,
     ).toEqual([1, 0, 2]);
+  });
+
+  it("normalizes valid profiles and rejects invalid loops", () => {
+    expect(
+      normalizeProfile([
+        [0, 0, 0],
+        [4, 0, 0],
+        [3, 0, 2],
+        [0, 0, 3],
+        [0, 0, 0],
+      ]),
+    ).toEqual([
+      [0, 0, 0],
+      [4, 0, 0],
+      [3, 0, 2],
+      [0, 0, 3],
+    ]);
+    expect(
+      normalizeProfile([
+        [0, 0, 0],
+        [1, 0, 0],
+        [2, 0, 0],
+      ]),
+    ).toBeNull();
+    expect(
+      normalizeProfile([
+        [0, 0, 0],
+        [3, 0, 3],
+        [0, 0, 3],
+        [3, 0, 0],
+      ]),
+    ).toBeNull();
   });
 
   it("clamps and rejects overlapping hosted openings", () => {
