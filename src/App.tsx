@@ -40,6 +40,7 @@ import type {
   AlignedDimension,
   Beam,
   Column,
+  DirectSolid,
   EditorTool,
   GridAxis,
   HostedOpening,
@@ -71,6 +72,7 @@ const tools: {
   { id: "grid", label: "Grid", icon: Ruler, key: "G" },
   { id: "column", label: "Column", icon: SquareStack, key: "K" },
   { id: "beam", label: "Beam", icon: BrickWall, key: "B" },
+  { id: "rectangle", label: "Rectangle", icon: Box, key: "Q" },
   { id: "dimension", label: "Dimension", icon: Ruler, key: "M" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
@@ -84,6 +86,7 @@ type Entity =
   | GridAxis
   | Column
   | Beam
+  | DirectSolid
   | HostedOpening
   | Room
   | AlignedDimension
@@ -133,6 +136,7 @@ function App() {
     project.grids.find((item) => item.id === selectedId) ??
     project.columns.find((item) => item.id === selectedId) ??
     project.beams.find((item) => item.id === selectedId) ??
+    project.directSolids.find((item) => item.id === selectedId) ??
     project.openings.find((item) => item.id === selectedId) ??
     project.rooms.find((item) => item.id === selectedId) ??
     project.dimensions.find((item) => item.id === selectedId) ??
@@ -146,27 +150,29 @@ function App() {
         ? "column"
         : project.beams.some((item) => item.id === selectedEntity.id)
           ? "beam"
-          : "text" in selectedEntity
-            ? "annotation"
-            : "offset" in selectedEntity &&
-                "start" in selectedEntity &&
-                !("hostWallId" in selectedEntity)
-              ? "dimension"
-              : "type" in selectedEntity
-                ? selectedEntity.type
-                : "boundary" in selectedEntity
-                  ? "room"
-                  : "targetLevelId" in selectedEntity
-                    ? "stair"
-                    : "baseElevation" in selectedEntity
-                      ? "roof"
-                      : "start" in selectedEntity &&
-                          !("height" in selectedEntity)
-                        ? "section"
+          : project.directSolids.some((item) => item.id === selectedEntity.id)
+            ? "directSolid"
+            : "text" in selectedEntity
+              ? "annotation"
+              : "offset" in selectedEntity &&
+                  "start" in selectedEntity &&
+                  !("hostWallId" in selectedEntity)
+                ? "dimension"
+                : "type" in selectedEntity
+                  ? selectedEntity.type
+                  : "boundary" in selectedEntity
+                    ? "room"
+                    : "targetLevelId" in selectedEntity
+                      ? "stair"
+                      : "baseElevation" in selectedEntity
+                        ? "roof"
                         : "start" in selectedEntity &&
-                            "height" in selectedEntity
-                          ? "wall"
-                          : "slab"
+                            !("height" in selectedEntity)
+                          ? "section"
+                          : "start" in selectedEntity &&
+                              "height" in selectedEntity
+                            ? "wall"
+                            : "slab"
     : null;
 
   useEffect(() => {
@@ -284,6 +290,7 @@ function App() {
     project.grids.length +
     project.columns.length +
     project.beams.length +
+    project.directSolids.length +
     project.openings.length +
     project.rooms.length +
     project.dimensions.length +
@@ -298,6 +305,7 @@ function App() {
           activeTool === "stair" ||
           activeTool === "grid" ||
           activeTool === "beam" ||
+          activeTool === "rectangle" ||
           activeTool === "dimension" ||
           activeTool === "section"
         ? `Click two points to create a ${activeTool}`
@@ -527,6 +535,19 @@ function App() {
                   detail="IfcBeam"
                   selectedIds={selectedIds}
                   icon={<BrickWall size={14} />}
+                  onSelect={select}
+                />
+              ))}
+            {project.directSolids
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail={`Generic · ${item.height.toFixed(2)}m`}
+                  selectedIds={selectedIds}
+                  icon={<Box size={14} />}
                   onSelect={select}
                 />
               ))}
@@ -977,25 +998,27 @@ function EntityInspector({
   const ifcClass =
     kind === "dimension" || kind === "annotation" || kind === "section"
       ? "Documentation"
-      : kind === "wall"
-        ? "IfcWall"
-        : kind === "slab"
-          ? "IfcSlab"
-          : kind === "roof"
-            ? "IfcRoof"
-            : kind === "stair"
-              ? "IfcStair"
-              : kind === "grid"
-                ? "IfcGridAxis"
-                : kind === "column"
-                  ? "IfcColumn"
-                  : kind === "beam"
-                    ? "IfcBeam"
-                    : kind === "room"
-                      ? "IfcSpace"
-                      : kind === "door"
-                        ? "IfcDoor"
-                        : "IfcWindow";
+      : kind === "directSolid"
+        ? "Generic geometry"
+        : kind === "wall"
+          ? "IfcWall"
+          : kind === "slab"
+            ? "IfcSlab"
+            : kind === "roof"
+              ? "IfcRoof"
+              : kind === "stair"
+                ? "IfcStair"
+                : kind === "grid"
+                  ? "IfcGridAxis"
+                  : kind === "column"
+                    ? "IfcColumn"
+                    : kind === "beam"
+                      ? "IfcBeam"
+                      : kind === "room"
+                        ? "IfcSpace"
+                        : kind === "door"
+                          ? "IfcDoor"
+                          : "IfcWindow";
   return (
     <div className="property-content">
       <section className="property-section">
@@ -1050,7 +1073,7 @@ function EntityInspector({
           )}
           {hasHeight && (
             <NumberField
-              label="Height"
+              label={kind === "directSolid" ? "Push / pull" : "Height"}
               value={entity.height}
               min={0.2}
               update={(value) => update(entity.id, { height: value })}

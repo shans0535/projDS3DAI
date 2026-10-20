@@ -106,6 +106,15 @@ export type Beam = {
   levelId: string;
 };
 
+export type DirectSolid = {
+  id: string;
+  name: string;
+  profile: Vec3[];
+  height: number;
+  material: Material;
+  levelId: string;
+};
+
 export type AlignedDimension = {
   id: string;
   name: string;
@@ -177,6 +186,7 @@ export type Project = {
   grids: GridAxis[];
   columns: Column[];
   beams: Beam[];
+  directSolids: DirectSolid[];
   dimensions: AlignedDimension[];
   annotations: TextAnnotation[];
   roomTags: RoomTag[];
@@ -196,6 +206,7 @@ export type EditorTool =
   | "grid"
   | "column"
   | "beam"
+  | "rectangle"
   | "dimension"
   | "text"
   | "section";
@@ -247,6 +258,7 @@ export const normalizeProject = (project: Project): Project => {
     grids: withLevel(project.grids),
     columns: withLevel(project.columns),
     beams: withLevel(project.beams),
+    directSolids: withLevel(project.directSolids),
     dimensions: withLevel(project.dimensions),
     annotations: withLevel(project.annotations),
     roomTags,

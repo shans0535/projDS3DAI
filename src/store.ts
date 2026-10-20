@@ -4,6 +4,7 @@ import type {
   AlignedDimension,
   Beam,
   Column,
+  DirectSolid,
   DrawingSheet,
   EditorTool,
   GridAxis,
@@ -89,6 +90,7 @@ const initialProject: Project = {
   grids: [],
   columns: [],
   beams: [],
+  directSolids: [],
   dimensions: [],
   annotations: [],
   roomTags: [],
@@ -162,6 +164,7 @@ type EditorState = {
   createGrid: (start: Vec3, end: Vec3) => void;
   createColumn: (position: Vec3) => void;
   createBeam: (start: Vec3, end: Vec3) => void;
+  createRectangle: (start: Vec3, end: Vec3) => void;
   createDimension: (start: Vec3, end: Vec3) => void;
   createAnnotation: (position: Vec3) => void;
   createSectionCallout: (start: Vec3, end: Vec3) => void;
@@ -244,6 +247,7 @@ const allIds = (project: Project) =>
     ...project.grids,
     ...project.columns,
     ...project.beams,
+    ...project.directSolids,
     ...project.dimensions,
     ...project.annotations,
     ...project.roomTags,
@@ -266,6 +270,7 @@ function removeIds(project: Project, ids: Set<string>) {
     grids: project.grids.filter((item) => !ids.has(item.id)),
     columns: project.columns.filter((item) => !ids.has(item.id)),
     beams: project.beams.filter((item) => !ids.has(item.id)),
+    directSolids: project.directSolids.filter((item) => !ids.has(item.id)),
     dimensions: project.dimensions.filter((item) => !ids.has(item.id)),
     annotations: project.annotations.filter((item) => !ids.has(item.id)),
     roomTags: project.roomTags.filter((item) => !ids.has(item.id)),
@@ -339,6 +344,14 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
           }
         : item,
     ),
+    directSolids: project.directSolids.map((item) =>
+      ids.has(item.id)
+        ? {
+            ...item,
+            profile: item.profile.map((point) => translated(point, delta)),
+          }
+        : item,
+    ),
     dimensions: project.dimensions.map((item) =>
       ids.has(item.id)
         ? {
@@ -379,6 +392,7 @@ function duplicateIds(project: Project, ids: Set<string>) {
     grids = [...project.grids],
     columns = [...project.columns],
     beams = [...project.beams],
+    directSolids = [...project.directSolids],
     dimensions = [...project.dimensions],
     annotations = [...project.annotations],
     sectionCallouts = [...project.sectionCallouts],
@@ -466,6 +480,17 @@ function duplicateIds(project: Project, ids: Set<string>) {
       beams.push(copy);
       created.push(copy.id);
     }
+  for (const solid of project.directSolids)
+    if (ids.has(solid.id)) {
+      const copy = {
+        ...solid,
+        id: crypto.randomUUID(),
+        name: `${solid.name} copy`,
+        profile: solid.profile.map((point) => translated(point, delta)),
+      };
+      directSolids.push(copy);
+      created.push(copy.id);
+    }
   for (const dimension of project.dimensions)
     if (ids.has(dimension.id)) {
       const copy = {
@@ -524,6 +549,7 @@ function duplicateIds(project: Project, ids: Set<string>) {
       grids,
       columns,
       beams,
+      directSolids,
       dimensions,
       annotations,
       sectionCallouts,
@@ -539,6 +565,7 @@ function duplicateIds(project: Project, ids: Set<string>) {
         grids.some((item) => item.id === id) ||
         columns.some((item) => item.id === id) ||
         beams.some((item) => item.id === id) ||
+        directSolids.some((item) => item.id === id) ||
         dimensions.some((item) => item.id === id) ||
         annotations.some((item) => item.id === id) ||
         sectionCallouts.some((item) => item.id === id),
@@ -676,6 +703,10 @@ export const useEditorStore = create<EditorState>((set) => ({
           grids: [...state.project.grids, ...copy(state.project.grids)],
           columns: [...state.project.columns, ...copy(state.project.columns)],
           beams: [...state.project.beams, ...copy(state.project.beams)],
+          directSolids: [
+            ...state.project.directSolids,
+            ...copy(state.project.directSolids),
+          ],
           dimensions: [
             ...state.project.dimensions,
             ...copy(state.project.dimensions),
@@ -732,6 +763,9 @@ export const useEditorStore = create<EditorState>((set) => ({
           grids: state.project.grids.filter((item) => item.levelId !== id),
           columns: state.project.columns.filter((item) => item.levelId !== id),
           beams: state.project.beams.filter((item) => item.levelId !== id),
+          directSolids: state.project.directSolids.filter(
+            (item) => item.levelId !== id,
+          ),
           dimensions: state.project.dimensions.filter(
             (item) => item.levelId !== id,
           ),
@@ -927,6 +961,39 @@ export const useEditorStore = create<EditorState>((set) => ({
         selectedIds: [beam.id],
       };
     }),
+  createRectangle: (start, end) =>
+    set((state) => {
+      if (
+        Math.abs(end[0] - start[0]) < 0.1 ||
+        Math.abs(end[2] - start[2]) < 0.1
+      )
+        return state;
+      const x0 = Math.min(start[0], end[0]);
+      const x1 = Math.max(start[0], end[0]);
+      const z0 = Math.min(start[2], end[2]);
+      const z1 = Math.max(start[2], end[2]);
+      const solid: DirectSolid = {
+        id: crypto.randomUUID(),
+        name: `Direct solid ${state.project.directSolids.length + 1}`,
+        profile: [
+          [x0, 0, z0],
+          [x1, 0, z0],
+          [x1, 0, z1],
+          [x0, 0, z1],
+        ],
+        height: 0.2,
+        material: "concrete",
+        levelId: state.project.activeLevelId,
+      };
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: [...state.project.directSolids, solid],
+        }),
+        selectedId: solid.id,
+        selectedIds: [solid.id],
+      };
+    }),
   createDimension: (start, end) =>
     set((state) => {
       if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 0.01) return state;
@@ -1076,6 +1143,9 @@ export const useEditorStore = create<EditorState>((set) => ({
         ),
         beams: state.project.beams.map((item) =>
           item.id === id ? ({ ...item, ...patch } as Beam) : item,
+        ),
+        directSolids: state.project.directSolids.map((item) =>
+          item.id === id ? ({ ...item, ...patch } as DirectSolid) : item,
         ),
         dimensions: state.project.dimensions.map((item) =>
           item.id === id ? ({ ...item, ...patch } as AlignedDimension) : item,

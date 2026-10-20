@@ -59,6 +59,7 @@ export function Viewport({
   const createGrid = useEditorStore((state) => state.createGrid);
   const createColumn = useEditorStore((state) => state.createColumn);
   const createBeam = useEditorStore((state) => state.createBeam);
+  const createRectangle = useEditorStore((state) => state.createRectangle);
   const createDimension = useEditorStore((state) => state.createDimension);
   const createAnnotation = useEditorStore((state) => state.createAnnotation);
   const createSectionCallout = useEditorStore(
@@ -275,6 +276,40 @@ export function Viewport({
         materialForLevel(beam.material, beam.id, beam.levelId),
         beam.id,
       );
+    }
+    for (const solid of project.directSolids) {
+      if (solid.profile.length < 3) continue;
+      const shape = new THREE.Shape();
+      solid.profile.forEach((point, index) =>
+        index === 0
+          ? shape.moveTo(point[0], -point[2])
+          : shape.lineTo(point[0], -point[2]),
+      );
+      shape.closePath();
+      const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth: Math.max(0.01, solid.height),
+        bevelEnabled: false,
+      });
+      const mesh = new THREE.Mesh(
+        geometry,
+        materialForLevel(solid.material, solid.id, solid.levelId),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = elevationFor(solid.levelId);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.elementId = solid.id;
+      group.add(mesh);
+      if (selectedIds.includes(solid.id)) {
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geometry),
+          new THREE.LineBasicMaterial({ color: 0xf6c083 }),
+        );
+        edges.rotation.copy(mesh.rotation);
+        edges.position.copy(mesh.position);
+        edges.userData.elementId = solid.id;
+        group.add(edges);
+      }
     }
     for (const grid of project.grids) {
       const y = elevationFor(grid.levelId) + 0.06;
@@ -512,7 +547,18 @@ export function Viewport({
       );
       marker.rotation.x = -Math.PI / 2;
       marker.position.set(end[0], 0.035, end[2]);
-      preview.add(line, marker);
+      if (activeTool === "rectangle") {
+        const rectangle = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(start[0], 0.035, start[2]),
+            new THREE.Vector3(end[0], 0.035, start[2]),
+            new THREE.Vector3(end[0], 0.035, end[2]),
+            new THREE.Vector3(start[0], 0.035, end[2]),
+          ]),
+          new THREE.LineBasicMaterial({ color: 0xe5a96a }),
+        );
+        preview.add(rectangle, marker);
+      } else preview.add(line, marker);
     };
     const onPointerMove = (event: PointerEvent) => {
       if (dragStartRef.current && activeTool === "select") {
@@ -544,6 +590,7 @@ export function Viewport({
           activeTool !== "stair" &&
           activeTool !== "grid" &&
           activeTool !== "beam" &&
+          activeTool !== "rectangle" &&
           activeTool !== "dimension" &&
           activeTool !== "section")
       )
@@ -626,6 +673,7 @@ export function Viewport({
         activeTool === "stair" ||
         activeTool === "grid" ||
         activeTool === "beam" ||
+        activeTool === "rectangle" ||
         activeTool === "dimension" ||
         activeTool === "section"
       ) {
@@ -661,12 +709,14 @@ export function Viewport({
                     ? createGrid(drawStartRef.current, result.point)
                     : activeTool === "beam"
                       ? createBeam(drawStartRef.current, result.point)
-                      : activeTool === "dimension"
-                        ? createDimension(drawStartRef.current, result.point)
-                        : createSectionCallout(
-                            drawStartRef.current,
-                            result.point,
-                          );
+                      : activeTool === "rectangle"
+                        ? createRectangle(drawStartRef.current, result.point)
+                        : activeTool === "dimension"
+                          ? createDimension(drawStartRef.current, result.point)
+                          : createSectionCallout(
+                              drawStartRef.current,
+                              result.point,
+                            );
           drawStartRef.current = null;
           drawEndRef.current = null;
           previewGroupRef.current.clear();
@@ -689,6 +739,7 @@ export function Viewport({
           project.grids.some((item) => item.id === hitId) ||
           project.columns.some((item) => item.id === hitId) ||
           project.beams.some((item) => item.id === hitId) ||
+          project.directSolids.some((item) => item.id === hitId) ||
           project.dimensions.some((item) => item.id === hitId) ||
           project.annotations.some((item) => item.id === hitId) ||
           project.roomTags.some((item) => item.id === hitId) ||
@@ -743,6 +794,7 @@ export function Viewport({
     createDimension,
     createGrid,
     createOpening,
+    createRectangle,
     createSectionCallout,
     createSlab,
     createRoof,
@@ -755,6 +807,7 @@ export function Viewport({
     project.grids,
     project.columns,
     project.beams,
+    project.directSolids,
     project.activeLevelId,
     selectedIds,
     moveSelection,
@@ -778,6 +831,7 @@ export function Viewport({
             activeTool === "stair" ||
             activeTool === "grid" ||
             activeTool === "beam" ||
+            activeTool === "rectangle" ||
             activeTool === "dimension" ||
             activeTool === "section"
           ? `Click on the grid to begin a ${activeTool}`
@@ -802,6 +856,7 @@ export function Viewport({
       ...project.grids.flatMap((grid) => [grid.start, grid.end]),
       ...project.columns.map((column) => column.position),
       ...project.beams.flatMap((beam) => [beam.start, beam.end]),
+      ...project.directSolids.flatMap((solid) => solid.profile),
     ];
     if (!points.length) return;
     const minX = Math.min(...points.map((point) => point[0])),
@@ -829,6 +884,7 @@ export function Viewport({
     project.grids,
     project.columns,
     project.beams,
+    project.directSolids,
     sectionX,
     viewMode,
   ]);
@@ -860,9 +916,11 @@ export function Viewport({
               ? createGrid(start, end)
               : activeTool === "beam"
                 ? createBeam(start, end)
-                : activeTool === "dimension"
-                  ? createDimension(start, end)
-                  : createSectionCallout(start, end);
+                : activeTool === "rectangle"
+                  ? createRectangle(start, end)
+                  : activeTool === "dimension"
+                    ? createDimension(start, end)
+                    : createSectionCallout(start, end);
     drawStartRef.current = null;
     drawEndRef.current = null;
     previewGroupRef.current.clear();

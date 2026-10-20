@@ -157,6 +157,7 @@ describe("editor command history", () => {
       grids: undefined,
       columns: undefined,
       beams: undefined,
+      directSolids: undefined,
       walls: baseline.walls.map(({ levelId: _levelId, ...wall }) => wall),
     };
     useEditorStore
@@ -167,6 +168,7 @@ describe("editor command history", () => {
     expect(project.grids).toEqual([]);
     expect(project.columns).toEqual([]);
     expect(project.beams).toEqual([]);
+    expect(project.directSolids).toEqual([]);
     expect(project.dimensions).toEqual([]);
     expect(project.annotations).toEqual([]);
     expect(project.sectionCallouts).toEqual([]);
@@ -284,6 +286,53 @@ describe("editor command history", () => {
     expect(project.beams.some((item) => item.levelId === copiedLevel)).toBe(
       false,
     );
+  });
+
+  it("creates and manages an undoable direct-modeling solid", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([-2, 0, -1], [3, 0, 2]);
+    let solid = useEditorStore.getState().project.directSolids[0];
+    expect(solid.profile).toEqual([
+      [-2, 0, -1],
+      [3, 0, -1],
+      [3, 0, 2],
+      [-2, 0, 2],
+    ]);
+    expect(solid.height).toBe(0.2);
+
+    state.updateEntity(solid.id, { height: 2.5, material: "timber" });
+    solid = useEditorStore.getState().project.directSolids[0];
+    expect(solid).toMatchObject({ height: 2.5, material: "timber" });
+    state.duplicateEntity(solid.id);
+    expect(
+      useEditorStore.getState().project.directSolids[1].profile[0],
+    ).toEqual([-1.5, 0, -0.5]);
+    state.moveEntity(solid.id, [1, 0, 2]);
+    expect(
+      useEditorStore.getState().project.directSolids[0].profile[0],
+    ).toEqual([-1, 0, 1]);
+    state.undo();
+    expect(
+      useEditorStore.getState().project.directSolids[0].profile[0],
+    ).toEqual([-2, 0, -1]);
+  });
+
+  it("duplicates and removes direct solids with their level", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    state.duplicateLevel(baseline.activeLevelId);
+    const levelId = useEditorStore.getState().project.activeLevelId;
+    expect(
+      useEditorStore
+        .getState()
+        .project.directSolids.filter((item) => item.levelId === levelId),
+    ).toHaveLength(1);
+    state.deleteLevel(levelId);
+    expect(
+      useEditorStore
+        .getState()
+        .project.directSolids.some((item) => item.levelId === levelId),
+    ).toBe(false);
   });
 
   it("creates and edits persistent dimensions and annotations", () => {
