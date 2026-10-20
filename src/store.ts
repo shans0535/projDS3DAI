@@ -318,15 +318,25 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
     ),
     grids: project.grids.map((item) =>
       ids.has(item.id)
-        ? { ...item, start: translated(item.start, delta), end: translated(item.end, delta) }
+        ? {
+            ...item,
+            start: translated(item.start, delta),
+            end: translated(item.end, delta),
+          }
         : item,
     ),
     columns: project.columns.map((item) =>
-      ids.has(item.id) ? { ...item, position: translated(item.position, delta) } : item,
+      ids.has(item.id)
+        ? { ...item, position: translated(item.position, delta) }
+        : item,
     ),
     beams: project.beams.map((item) =>
       ids.has(item.id)
-        ? { ...item, start: translated(item.start, delta), end: translated(item.end, delta) }
+        ? {
+            ...item,
+            start: translated(item.start, delta),
+            end: translated(item.end, delta),
+          }
         : item,
     ),
     dimensions: project.dimensions.map((item) =>
@@ -865,7 +875,10 @@ export const useEditorStore = create<EditorState>((set) => ({
         levelId: state.project.activeLevelId,
       };
       return {
-        ...commit(state, { ...state.project, grids: [...state.project.grids, grid] }),
+        ...commit(state, {
+          ...state.project,
+          grids: [...state.project.grids, grid],
+        }),
         selectedId: grid.id,
         selectedIds: [grid.id],
       };
@@ -883,7 +896,10 @@ export const useEditorStore = create<EditorState>((set) => ({
         levelId: state.project.activeLevelId,
       };
       return {
-        ...commit(state, { ...state.project, columns: [...state.project.columns, column] }),
+        ...commit(state, {
+          ...state.project,
+          columns: [...state.project.columns, column],
+        }),
         selectedId: column.id,
         selectedIds: [column.id],
       };
@@ -903,7 +919,10 @@ export const useEditorStore = create<EditorState>((set) => ({
         levelId: state.project.activeLevelId,
       };
       return {
-        ...commit(state, { ...state.project, beams: [...state.project.beams, beam] }),
+        ...commit(state, {
+          ...state.project,
+          beams: [...state.project.beams, beam],
+        }),
         selectedId: beam.id,
         selectedIds: [beam.id],
       };

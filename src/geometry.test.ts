@@ -34,15 +34,27 @@ describe("architectural geometry", () => {
 
   it("snaps to structural grid axes and intersections", () => {
     const grids: GridAxis[] = [
-      { id: "gx", name: "1", start: [1, 0, -5], end: [1, 0, 5], levelId: "level-ground" },
-      { id: "gz", name: "A", start: [-5, 0, 2], end: [5, 0, 2], levelId: "level-ground" },
+      {
+        id: "gx",
+        name: "1",
+        start: [1, 0, -5],
+        end: [1, 0, 5],
+        levelId: "level-ground",
+      },
+      {
+        id: "gz",
+        name: "A",
+        start: [-5, 0, 2],
+        end: [5, 0, 2],
+        levelId: "level-ground",
+      },
     ];
     expect(snapPoint([1.12, 0, 3], [], undefined, 0.28, grids).point).toEqual([
       1, 0, 3,
     ]);
-    expect(snapPoint([1.12, 0, 2.08], [], undefined, 0.28, grids).point).toEqual([
-      1, 0, 2,
-    ]);
+    expect(
+      snapPoint([1.12, 0, 2.08], [], undefined, 0.28, grids).point,
+    ).toEqual([1, 0, 2]);
   });
 
   it("clamps and rejects overlapping hosted openings", () => {

@@ -147,24 +147,26 @@ function App() {
         : project.beams.some((item) => item.id === selectedEntity.id)
           ? "beam"
           : "text" in selectedEntity
-      ? "annotation"
-      : "offset" in selectedEntity &&
-          "start" in selectedEntity &&
-          !("hostWallId" in selectedEntity)
-        ? "dimension"
-        : "type" in selectedEntity
-          ? selectedEntity.type
-          : "boundary" in selectedEntity
-            ? "room"
-            : "targetLevelId" in selectedEntity
-              ? "stair"
-              : "baseElevation" in selectedEntity
-                ? "roof"
-                : "start" in selectedEntity && !("height" in selectedEntity)
-                  ? "section"
-                  : "start" in selectedEntity && "height" in selectedEntity
-                    ? "wall"
-                    : "slab"
+            ? "annotation"
+            : "offset" in selectedEntity &&
+                "start" in selectedEntity &&
+                !("hostWallId" in selectedEntity)
+              ? "dimension"
+              : "type" in selectedEntity
+                ? selectedEntity.type
+                : "boundary" in selectedEntity
+                  ? "room"
+                  : "targetLevelId" in selectedEntity
+                    ? "stair"
+                    : "baseElevation" in selectedEntity
+                      ? "roof"
+                      : "start" in selectedEntity &&
+                          !("height" in selectedEntity)
+                        ? "section"
+                        : "start" in selectedEntity &&
+                            "height" in selectedEntity
+                          ? "wall"
+                          : "slab"
     : null;
 
   useEffect(() => {
@@ -303,7 +305,7 @@ function App() {
           ? "Click a grid intersection or point to place a column"
           : activeTool === "text"
             ? "Click in Plan view to place an annotation"
-          : "Select an element or choose a modeling tool";
+            : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">
@@ -492,17 +494,41 @@ function App() {
             {project.grids
               .filter((item) => item.levelId === project.activeLevelId)
               .map((item) => (
-                <TreeItem key={item.id} id={item.id} name={`Grid ${item.name}`} detail="IfcGridAxis" selectedIds={selectedIds} icon={<Ruler size={14} />} onSelect={select} />
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={`Grid ${item.name}`}
+                  detail="IfcGridAxis"
+                  selectedIds={selectedIds}
+                  icon={<Ruler size={14} />}
+                  onSelect={select}
+                />
               ))}
             {project.columns
               .filter((item) => item.levelId === project.activeLevelId)
               .map((item) => (
-                <TreeItem key={item.id} id={item.id} name={item.name} detail="IfcColumn" selectedIds={selectedIds} icon={<SquareStack size={14} />} onSelect={select} />
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="IfcColumn"
+                  selectedIds={selectedIds}
+                  icon={<SquareStack size={14} />}
+                  onSelect={select}
+                />
               ))}
             {project.beams
               .filter((item) => item.levelId === project.activeLevelId)
               .map((item) => (
-                <TreeItem key={item.id} id={item.id} name={item.name} detail="IfcBeam" selectedIds={selectedIds} icon={<BrickWall size={14} />} onSelect={select} />
+                <TreeItem
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  detail="IfcBeam"
+                  selectedIds={selectedIds}
+                  icon={<BrickWall size={14} />}
+                  onSelect={select}
+                />
               ))}
             {project.rooms
               .filter((item) => item.levelId === project.activeLevelId)
@@ -848,6 +874,42 @@ function SheetWorkspace({
                     strokeWidth={wall.thickness}
                   />
                 ))}
+                {project.grids
+                  .filter((item) => item.levelId === view.levelId)
+                  .map((grid) => (
+                    <line
+                      key={grid.id}
+                      x1={grid.start[0]}
+                      y1={grid.start[2]}
+                      x2={grid.end[0]}
+                      y2={grid.end[2]}
+                      strokeWidth={0.04}
+                      strokeDasharray="0.25 0.15"
+                    />
+                  ))}
+                {project.beams
+                  .filter((item) => item.levelId === view.levelId)
+                  .map((beam) => (
+                    <line
+                      key={beam.id}
+                      x1={beam.start[0]}
+                      y1={beam.start[2]}
+                      x2={beam.end[0]}
+                      y2={beam.end[2]}
+                      strokeWidth={beam.width}
+                    />
+                  ))}
+                {project.columns
+                  .filter((item) => item.levelId === view.levelId)
+                  .map((column) => (
+                    <rect
+                      key={column.id}
+                      x={column.position[0] - column.width / 2}
+                      y={column.position[2] - column.depth / 2}
+                      width={column.width}
+                      height={column.depth}
+                    />
+                  ))}
               </svg>
               <small>1:{view.scale}</small>
             </div>
@@ -930,10 +992,10 @@ function EntityInspector({
                   : kind === "beam"
                     ? "IfcBeam"
                     : kind === "room"
-                ? "IfcSpace"
-                : kind === "door"
-                  ? "IfcDoor"
-                  : "IfcWindow";
+                      ? "IfcSpace"
+                      : kind === "door"
+                        ? "IfcDoor"
+                        : "IfcWindow";
   return (
     <div className="property-content">
       <section className="property-section">

@@ -235,6 +235,12 @@ fn create_pdf(project: &Value) -> Result<Vec<u8>, String> {
         ops.extend(text_op(view_name, vx + 3.0, vy + vh - 7.0, 8.0));
         ops.extend(text_op(format!("1:{scale}"), vx + vw - 20.0, vy + 4.0, 6.0));
 
+        let on_level = |item: &&Value| {
+            item.get("levelId")
+                .and_then(Value::as_str)
+                .unwrap_or(active_level)
+                == level_id
+        };
         let walls: Vec<&Value> = project_array(project, "walls")
             .iter()
             .filter(|wall| {
@@ -244,9 +250,32 @@ fn create_pdf(project: &Value) -> Result<Vec<u8>, String> {
                     == level_id
             })
             .collect();
+        let grids: Vec<&Value> = project_array(project, "grids")
+            .iter()
+            .filter(on_level)
+            .collect();
+        let beams: Vec<&Value> = project_array(project, "beams")
+            .iter()
+            .filter(on_level)
+            .collect();
+        let columns: Vec<&Value> = project_array(project, "columns")
+            .iter()
+            .filter(on_level)
+            .collect();
         let points: Vec<[f32; 3]> = walls
             .iter()
             .flat_map(|wall| [vector(wall, "start"), vector(wall, "end")])
+            .chain(
+                grids
+                    .iter()
+                    .flat_map(|grid| [vector(grid, "start"), vector(grid, "end")]),
+            )
+            .chain(
+                beams
+                    .iter()
+                    .flat_map(|beam| [vector(beam, "start"), vector(beam, "end")]),
+            )
+            .chain(columns.iter().map(|column| vector(column, "position")))
             .collect();
         let min_x = points.iter().map(|p| p[0]).fold(-5.0, f32::min);
         let max_x = points.iter().map(|p| p[0]).fold(5.0, f32::max);
@@ -265,6 +294,37 @@ fn create_pdf(project: &Value) -> Result<Vec<u8>, String> {
             let (x1, y1) = map(vector(wall, "start"));
             let (x2, y2) = map(vector(wall, "end"));
             ops.push(line_op(x1, y1, x2, y2));
+        }
+        ops.push(Op::SetOutlineThickness { pt: Pt(0.35) });
+        for grid in grids {
+            let (x1, y1) = map(vector(grid, "start"));
+            let (x2, y2) = map(vector(grid, "end"));
+            ops.push(line_op(x1, y1, x2, y2));
+            ops.extend(text_op(
+                grid.get("name").and_then(Value::as_str).unwrap_or("Grid"),
+                x1,
+                y1 + 1.0,
+                5.0,
+            ));
+        }
+        ops.push(Op::SetOutlineThickness { pt: Pt(1.0) });
+        for beam in beams {
+            let (x1, y1) = map(vector(beam, "start"));
+            let (x2, y2) = map(vector(beam, "end"));
+            ops.push(line_op(x1, y1, x2, y2));
+        }
+        for column in columns {
+            let position = vector(column, "position");
+            let width = number(column, "width") / 2.0;
+            let depth = number(column, "depth") / 2.0;
+            let (x1, y1) = map([position[0] - width, 0.0, position[2] - depth]);
+            let (x2, y2) = map([position[0] + width, 0.0, position[2] + depth]);
+            ops.extend([
+                line_op(x1, y1, x2, y1),
+                line_op(x2, y1, x2, y2),
+                line_op(x2, y2, x1, y2),
+                line_op(x1, y2, x1, y1),
+            ]);
         }
         ops.push(Op::SetOutlineThickness { pt: Pt(0.55) });
         for dimension in project_array(project, "dimensions").iter().filter(|item| {
@@ -386,6 +446,18 @@ mod tests {
             "walls": [{
                 "id": "w1", "levelId": "ground",
                 "start": [0, 0, 0], "end": [6, 0, 0], "thickness": 0.2
+            }],
+            "grids": [{
+                "id": "g1", "name": "1", "levelId": "ground",
+                "start": [0, 0, -2], "end": [0, 0, 6]
+            }],
+            "columns": [{
+                "id": "c1", "levelId": "ground", "position": [0, 0, 0],
+                "width": 0.4, "depth": 0.4
+            }],
+            "beams": [{
+                "id": "b1", "levelId": "ground", "start": [0, 0, 0],
+                "end": [6, 0, 0], "width": 0.3, "depth": 0.5
             }],
             "dimensions": [{
                 "id": "d1", "levelId": "ground",

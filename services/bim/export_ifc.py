@@ -44,9 +44,15 @@ def export_project(input_path: Path, output_path: Path) -> None:
     data.setdefault("openings", [])
     data.setdefault("rooms", [])
     data.setdefault("stairs", [])
+    data.setdefault("grids", [])
+    data.setdefault("columns", [])
+    data.setdefault("beams", [])
     legacy_level = data["level"]
     data.setdefault("levels", [legacy_level])
-    for collection in ("walls", "slabs", "roofs", "openings", "rooms", "stairs"):
+    for collection in (
+        "walls", "slabs", "roofs", "openings", "rooms", "stairs",
+        "grids", "columns", "beams",
+    ):
         for item in data[collection]:
             item.setdefault("levelId", legacy_level["id"])
 
@@ -68,6 +74,89 @@ def export_project(input_path: Path, output_path: Path) -> None:
     ifcopenshell.api.aggregate.assign_object(model, relating_object=project, products=[site])
     ifcopenshell.api.aggregate.assign_object(model, relating_object=site, products=[building])
     ifcopenshell.api.aggregate.assign_object(model, relating_object=building, products=list(storeys.values()))
+
+    for level_id, axes in {
+        level["id"]: [axis for axis in data["grids"] if axis["levelId"] == level["id"]]
+        for level in data["levels"]
+    }.items():
+        if not axes:
+            continue
+        grid = ifcopenshell.api.root.create_entity(
+            model, ifc_class="IfcGrid", name=f"Structural grid - {storeys[level_id].Name}"
+        )
+        ifcopenshell.api.spatial.assign_container(
+            model, relating_structure=storeys[level_id], products=[grid]
+        )
+        u_axes, v_axes = [], []
+        for item in axes:
+            start, end = item["start"], item["end"]
+            point_a = model.createIfcCartesianPoint(
+                (float(start[0] * 1000), float(start[2] * 1000))
+            )
+            point_b = model.createIfcCartesianPoint(
+                (float(end[0] * 1000), float(end[2] * 1000))
+            )
+            curve = model.createIfcPolyline((point_a, point_b))
+            axis = model.createIfcGridAxis(item["name"], curve, True)
+            if abs(end[0] - start[0]) >= abs(end[2] - start[2]):
+                u_axes.append(axis)
+            else:
+                v_axes.append(axis)
+        grid.UAxes = u_axes or v_axes[:1]
+        grid.VAxes = v_axes
+
+    for item in data["columns"]:
+        if item["width"] <= 0 or item["depth"] <= 0 or item["height"] <= 0:
+            continue
+        column = ifcopenshell.api.root.create_entity(
+            model, ifc_class="IfcColumn", name=item["name"]
+        )
+        column.Tag = item["id"]
+        representation = ifcopenshell.api.geometry.add_slab_representation(
+            model,
+            context=body,
+            depth=item["height"],
+            polyline=[
+                (-item["width"] / 2, -item["depth"] / 2),
+                (item["width"] / 2, -item["depth"] / 2),
+                (item["width"] / 2, item["depth"] / 2),
+                (-item["width"] / 2, item["depth"] / 2),
+            ],
+        )
+        storey = storeys[item["levelId"]]
+        assign_body(
+            model,
+            column,
+            representation,
+            placement(item["position"][0], item["position"][2], storey.Elevation),
+            storey,
+        )
+
+    for item in data["beams"]:
+        start, end = item["start"], item["end"]
+        dx, dy = end[0] - start[0], end[2] - start[2]
+        length, angle = math.hypot(dx, dy), math.atan2(dy, dx)
+        if length <= 0 or item["width"] <= 0 or item["depth"] <= 0:
+            continue
+        beam = ifcopenshell.api.root.create_entity(
+            model, ifc_class="IfcBeam", name=item["name"]
+        )
+        beam.Tag = item["id"]
+        representation = ifcopenshell.api.geometry.add_slab_representation(
+            model,
+            context=body,
+            depth=item["depth"],
+            polyline=[(0.0, -item["width"] / 2), (length, -item["width"] / 2),
+                      (length, item["width"] / 2), (0.0, item["width"] / 2)],
+        )
+        storey = storeys[item["levelId"]]
+        assign_body(
+            model,
+            beam,
+            representation,
+            placement(start[0], start[2], storey.Elevation + item["elevation"] - item["depth"], angle),
+            storey,
+        )
 
     walls = {}
     wall_data_by_id = {}

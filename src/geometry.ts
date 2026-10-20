@@ -70,8 +70,7 @@ export function snapPoint(
       const denominator = adx * bdz - adz * bdx;
       if (Math.abs(denominator) <= EPSILON) continue;
       const t =
-        ((b.start[0] - a.start[0]) * bdz -
-          (b.start[2] - a.start[2]) * bdx) /
+        ((b.start[0] - a.start[0]) * bdz - (b.start[2] - a.start[2]) * bdx) /
         denominator;
       candidates.push({
         point: [a.start[0] + t * adx, 0, a.start[2] + t * adz],

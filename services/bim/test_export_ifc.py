@@ -58,6 +58,16 @@ class ExportIfcTest(unittest.TestCase):
                 {"id": "d1", "name": "Door 1", "type": "door", "hostWallId": "w1", "offset": 2, "width": 0.9, "height": 2.1, "sillHeight": 0, "levelId": "ground"},
                 {"id": "win1", "name": "Window 1", "type": "window", "hostWallId": "w2", "offset": 4, "width": 1.2, "height": 1.2, "sillHeight": 0.9, "levelId": "upper"},
             ],
+            "grids": [
+                {"id": "g1", "name": "1", "start": [0, 0, -2], "end": [0, 0, 6], "levelId": "ground"},
+                {"id": "g2", "name": "A", "start": [-2, 0, 0], "end": [8, 0, 0], "levelId": "ground"},
+            ],
+            "columns": [
+                {"id": "c1", "name": "Column 1", "position": [0, 0, 0], "width": 0.4, "depth": 0.4, "height": 3, "material": "concrete", "levelId": "ground"}
+            ],
+            "beams": [
+                {"id": "b1", "name": "Beam 1", "start": [0, 0, 0], "end": [6, 0, 0], "width": 0.3, "depth": 0.5, "elevation": 3, "material": "steel", "levelId": "upper"}
+            ],
             "stairs": [
                 {
                     "id": "stair-1",
@@ -99,9 +109,17 @@ class ExportIfcTest(unittest.TestCase):
             self.assertEqual(len({tuple(round(value, 5) for value in direction) for direction in directions}), 2)
             self.assertEqual(len(model.by_type("IfcDoor")), 1)
             self.assertEqual(len(model.by_type("IfcWindow")), 1)
+            self.assertEqual(len(model.by_type("IfcGrid")), 1)
+            grid = model.by_type("IfcGrid")[0]
+            self.assertEqual({axis.AxisTag for axis in (*grid.UAxes, *grid.VAxes)}, {"1", "A"})
+            self.assertEqual(len(model.by_type("IfcColumn", include_subtypes=False)), 1)
+            self.assertEqual(len(model.by_type("IfcBeam", include_subtypes=False)), 1)
             products = {
                 product.Tag: product
-                for ifc_class in ("IfcWall", "IfcSlab", "IfcRoof", "IfcDoor", "IfcWindow", "IfcStair")
+                for ifc_class in (
+                    "IfcWall", "IfcSlab", "IfcRoof", "IfcDoor", "IfcWindow",
+                    "IfcStair", "IfcColumn", "IfcBeam",
+                )
                 for product in model.by_type(ifc_class, include_subtypes=False)
                 if product.Tag
             }
@@ -113,6 +131,8 @@ class ExportIfcTest(unittest.TestCase):
                 "d1": "ground",
                 "win1": "upper",
                 "stair-1": "ground",
+                "c1": "ground",
+                "b1": "upper",
             }
             for tag, level_id in expected_storeys.items():
                 self.assertEqual(products[tag].ContainedInStructure[0].RelatingStructure, storeys[level_id])

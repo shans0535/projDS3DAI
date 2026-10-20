@@ -250,7 +250,11 @@ export function Viewport({
     for (const column of project.columns)
       addBox(
         [column.width, column.height, column.depth],
-        [column.position[0], elevationFor(column.levelId) + column.height / 2, column.position[2]],
+        [
+          column.position[0],
+          elevationFor(column.levelId) + column.height / 2,
+          column.position[2],
+        ],
         0,
         materialForLevel(column.material, column.id, column.levelId),
         column.id,
@@ -262,7 +266,11 @@ export function Viewport({
       if (length < 0.01) continue;
       addBox(
         [length, beam.depth, beam.width],
-        [(beam.start[0] + beam.end[0]) / 2, elevationFor(beam.levelId) + beam.elevation - beam.depth / 2, (beam.start[2] + beam.end[2]) / 2],
+        [
+          (beam.start[0] + beam.end[0]) / 2,
+          elevationFor(beam.levelId) + beam.elevation - beam.depth / 2,
+          (beam.start[2] + beam.end[2]) / 2,
+        ],
         -Math.atan2(dz, dx),
         materialForLevel(beam.material, beam.id, beam.levelId),
         beam.id,
@@ -275,12 +283,23 @@ export function Viewport({
           new THREE.Vector3(grid.start[0], y, grid.start[2]),
           new THREE.Vector3(grid.end[0], y, grid.end[2]),
         ]),
-        new THREE.LineDashedMaterial({ color: selectedIds.includes(grid.id) ? 0xf0b474 : 0x65a9d9, dashSize: 0.35, gapSize: 0.18 }),
+        new THREE.LineDashedMaterial({
+          color: selectedIds.includes(grid.id) ? 0xf0b474 : 0x65a9d9,
+          dashSize: 0.35,
+          gapSize: 0.18,
+        }),
       );
       line.computeLineDistances();
       line.userData.elementId = grid.id;
       group.add(line);
-      group.add(createLabelSprite(grid.name, [grid.start[0], y + 0.03, grid.start[2]], grid.id, 0.55));
+      group.add(
+        createLabelSprite(
+          grid.name,
+          [grid.start[0], y + 0.03, grid.start[2]],
+          grid.id,
+          0.55,
+        ),
+      );
     }
     for (const wall of project.walls) {
       const dx = wall.end[0] - wall.start[0],
@@ -563,7 +582,9 @@ export function Viewport({
             project.walls,
             undefined,
             0.28,
-            project.grids.filter((item) => item.levelId === project.activeLevelId),
+            project.grids.filter(
+              (item) => item.levelId === project.activeLevelId,
+            ),
           );
           createColumn(result.point);
           setHint("Column created");
@@ -615,7 +636,9 @@ export function Viewport({
           project.walls,
           drawStartRef.current ?? undefined,
           0.28,
-          project.grids.filter((item) => item.levelId === project.activeLevelId),
+          project.grids.filter(
+            (item) => item.levelId === project.activeLevelId,
+          ),
         );
         if (!drawStartRef.current) {
           drawStartRef.current = result.point;
@@ -638,9 +661,12 @@ export function Viewport({
                     ? createGrid(drawStartRef.current, result.point)
                     : activeTool === "beam"
                       ? createBeam(drawStartRef.current, result.point)
-                  : activeTool === "dimension"
-                    ? createDimension(drawStartRef.current, result.point)
-                    : createSectionCallout(drawStartRef.current, result.point);
+                      : activeTool === "dimension"
+                        ? createDimension(drawStartRef.current, result.point)
+                        : createSectionCallout(
+                            drawStartRef.current,
+                            result.point,
+                          );
           drawStartRef.current = null;
           drawEndRef.current = null;
           previewGroupRef.current.clear();
@@ -759,11 +785,11 @@ export function Viewport({
             ? "Click a grid intersection or point to place a column"
             : activeTool === "text"
               ? "Click in Plan view to place a text annotation"
-            : viewMode === "plan"
-              ? "Plan editing · drag selected geometry to move"
-              : viewMode === "section"
-                ? "Orthographic section · adjust the X cut plane"
-                : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+              : viewMode === "plan"
+                ? "Plan editing · drag selected geometry to move"
+                : viewMode === "section"
+                  ? "Orthographic section · adjust the X cut plane"
+                  : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
     );
   }, [activeTool, viewMode]);
   useEffect(() => {
@@ -834,9 +860,9 @@ export function Viewport({
               ? createGrid(start, end)
               : activeTool === "beam"
                 ? createBeam(start, end)
-            : activeTool === "dimension"
-              ? createDimension(start, end)
-              : createSectionCallout(start, end);
+                : activeTool === "dimension"
+                  ? createDimension(start, end)
+                  : createSectionCallout(start, end);
     drawStartRef.current = null;
     drawEndRef.current = null;
     previewGroupRef.current.clear();
