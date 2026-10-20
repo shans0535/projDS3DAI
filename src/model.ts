@@ -232,6 +232,7 @@ export type EditorTool =
   | "line"
   | "rectangle"
   | "pushPull"
+  | "profileEdit"
   | "rotate"
   | "scale"
   | "dimension"

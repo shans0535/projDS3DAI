@@ -94,6 +94,28 @@ describe("architectural geometry", () => {
     ).toBeNull();
   });
 
+  it("rejects profile overlaps and non-adjacent endpoint contact", () => {
+    expect(
+      normalizeProfile([
+        [0, 0, 0],
+        [4, 0, 0],
+        [4, 0, 3],
+        [1, 0, 3],
+        [3, 0, 3],
+        [0, 0, 2],
+      ]),
+    ).toBeNull();
+    expect(
+      normalizeProfile([
+        [0, 0, 0],
+        [4, 0, 0],
+        [4, 0, 3],
+        [0, 0, 3],
+        [4, 0, 0],
+      ]),
+    ).toBeNull();
+  });
+
   it("clamps and rejects overlapping hosted openings", () => {
     const openings: HostedOpening[] = [
       {

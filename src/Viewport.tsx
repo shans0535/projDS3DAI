@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useEditorStore } from "./store";
-import { snapPoint, type SnapMode } from "./geometry";
+import { normalizeProfile, snapPoint, type SnapMode } from "./geometry";
 import type { HostedOpening, Roof, Stair, Vec3, Wall } from "./model";
 const materialFor = (kind: string, selected: boolean) =>
   new THREE.MeshStandardMaterial({
@@ -56,6 +56,24 @@ export function Viewport({
     rotation: number;
     scale: Vec3;
   } | null>(null);
+  const profileEditRef = useRef<{
+    kind: "direct" | "component";
+    id: string;
+    definitionId?: string;
+    solidId: string;
+    indices: number[];
+    source: Vec3[];
+    start: Vec3;
+    planeY: number;
+  } | null>(null);
+  const [profilePreview, setProfilePreview] = useState<{
+    kind: "direct" | "component";
+    id: string;
+    definitionId?: string;
+    solidId: string;
+    profile: Vec3[];
+    valid: boolean;
+  } | null>(null);
   const [transformPreview, setTransformPreview] = useState<{
     id: string;
     rotation: number;
@@ -93,6 +111,12 @@ export function Viewport({
   const updateEntity = useEditorStore((state) => state.updateEntity);
   const transformComponentInstances = useEditorStore(
     (state) => state.transformComponentInstances,
+  );
+  const updateDirectSolidProfile = useEditorStore(
+    (state) => state.updateDirectSolidProfile,
+  );
+  const updateComponentSolidProfile = useEditorStore(
+    (state) => state.updateComponentSolidProfile,
   );
 
   useEffect(() => {
@@ -303,14 +327,66 @@ export function Viewport({
         beam.id,
       );
     }
+    const addProfileHandles = (
+      parent: THREE.Group,
+      profile: Vec3[],
+      y: number,
+      data: Record<string, string>,
+      valid: boolean,
+    ) => {
+      const color = valid ? 0x62c7ff : 0xff625f;
+      profile.forEach((point, index) => {
+        const vertex = new THREE.Mesh(
+          new THREE.SphereGeometry(0.12, 14, 10),
+          new THREE.MeshBasicMaterial({ color, depthTest: false }),
+        );
+        vertex.position.set(point[0], y, point[2]);
+        vertex.renderOrder = 20;
+        vertex.userData.profileHandle = { ...data, type: "vertex", index };
+        parent.add(vertex);
+        const nextIndex = (index + 1) % profile.length;
+        const next = profile[nextIndex];
+        const dx = next[0] - point[0];
+        const dz = next[2] - point[2];
+        const length = Math.hypot(dx, dz);
+        const edge = new THREE.Mesh(
+          new THREE.BoxGeometry(length, 0.07, 0.09),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.85,
+            depthTest: false,
+          }),
+        );
+        edge.position.set(
+          (point[0] + next[0]) / 2,
+          y,
+          (point[2] + next[2]) / 2,
+        );
+        edge.rotation.y = -Math.atan2(dz, dx);
+        edge.renderOrder = 19;
+        edge.userData.profileHandle = {
+          ...data,
+          type: "edge",
+          index,
+          nextIndex,
+        };
+        parent.add(edge);
+      });
+    };
     for (const solid of project.directSolids) {
       if (solid.profile.length < 3) continue;
       const solidHeight =
         pushPullPreview?.id === solid.id
           ? pushPullPreview.height
           : solid.height;
+      const preview =
+        profilePreview?.kind === "direct" && profilePreview.id === solid.id
+          ? profilePreview
+          : null;
+      const profile = preview?.profile ?? solid.profile;
       const shape = new THREE.Shape();
-      solid.profile.forEach((point, index) =>
+      profile.forEach((point, index) =>
         index === 0
           ? shape.moveTo(point[0], -point[2])
           : shape.lineTo(point[0], -point[2]),
@@ -331,6 +407,14 @@ export function Viewport({
       mesh.userData.elementId = solid.id;
       mesh.userData.directSolidId = solid.id;
       group.add(mesh);
+      if (activeTool === "profileEdit" && selectedIds.includes(solid.id))
+        addProfileHandles(
+          group,
+          profile,
+          elevationFor(solid.levelId) + solidHeight + 0.06,
+          { kind: "direct", id: solid.id, solidId: solid.id },
+          preview?.valid ?? true,
+        );
       if (selectedIds.includes(solid.id)) {
         const edges = new THREE.LineSegments(
           new THREE.EdgesGeometry(geometry),
@@ -361,8 +445,15 @@ export function Viewport({
       instanceGroup.userData.elementId = instance.id;
       instanceGroup.userData.componentInstanceId = instance.id;
       for (const solid of definition.solids) {
+        const profileEdit =
+          profilePreview?.kind === "component" &&
+          profilePreview.definitionId === definition.id &&
+          profilePreview.solidId === solid.id
+            ? profilePreview
+            : null;
+        const profile = profileEdit?.profile ?? solid.profile;
         const shape = new THREE.Shape();
-        solid.profile.forEach((point, index) =>
+        profile.forEach((point, index) =>
           index === 0
             ? shape.moveTo(point[0], -point[2])
             : shape.lineTo(point[0], -point[2]),
@@ -382,6 +473,19 @@ export function Viewport({
         mesh.userData.elementId = instance.id;
         mesh.userData.componentInstanceId = instance.id;
         instanceGroup.add(mesh);
+        if (activeTool === "profileEdit" && selectedIds.includes(instance.id))
+          addProfileHandles(
+            instanceGroup,
+            profile,
+            solid.height + 0.06,
+            {
+              kind: "component",
+              id: instance.id,
+              definitionId: definition.id,
+              solidId: solid.id,
+            },
+            profileEdit?.valid ?? true,
+          );
         if (selectedIds.includes(instance.id)) {
           const edges = new THREE.LineSegments(
             new THREE.EdgesGeometry(geometry),
@@ -590,7 +694,15 @@ export function Viewport({
         );
       }
     }
-  }, [project, pushPullPreview, selectedIds, transformPreview, viewMode]);
+  }, [
+    activeTool,
+    profilePreview,
+    project,
+    pushPullPreview,
+    selectedIds,
+    transformPreview,
+    viewMode,
+  ]);
 
   useEffect(() => {
     const renderer = rendererRef.current,
@@ -608,11 +720,15 @@ export function Viewport({
       );
       raycaster.setFromCamera(pointer, camera);
     };
-    const groundPoint = (event: PointerEvent) => {
+    const planePoint = (event: PointerEvent, y = 0) => {
       cast(event);
-      const ground = scene.children.find((item) => item.userData.isGround)!;
-      return raycaster.intersectObject(ground, false)[0]?.point;
+      const point = new THREE.Vector3();
+      return raycaster.ray.intersectPlane(
+        new THREE.Plane(new THREE.Vector3(0, 1, 0), -y),
+        point,
+      );
     };
+    const groundPoint = (event: PointerEvent) => planePoint(event);
     const profilePoints = project.directSolids
       .filter((solid) => solid.levelId === project.activeLevelId)
       .flatMap((solid) => solid.profile);
@@ -654,6 +770,56 @@ export function Viewport({
       } else preview.add(line, marker);
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (profileEditRef.current && activeTool === "profileEdit") {
+        const edit = profileEditRef.current;
+        const point = planePoint(event, edit.planeY);
+        if (!point) return;
+        let current: Vec3 = [point.x, 0, point.z];
+        if (edit.kind === "component") {
+          const instance = project.componentInstances.find(
+            (item) => item.id === edit.id,
+          );
+          if (!instance) return;
+          const dx = point.x - instance.position[0];
+          const dz = point.z - instance.position[2];
+          const cosine = Math.cos(instance.rotation);
+          const sine = Math.sin(instance.rotation);
+          current = [
+            (dx * cosine - dz * sine) / instance.scale[0],
+            0,
+            (dx * sine + dz * cosine) / instance.scale[2],
+          ];
+        }
+        current = [
+          Math.round(current[0] * 10) / 10,
+          0,
+          Math.round(current[2] * 10) / 10,
+        ];
+        const delta: Vec3 = [
+          current[0] - edit.start[0],
+          0,
+          current[2] - edit.start[2],
+        ];
+        const profile = edit.source.map((source, index) =>
+          edit.indices.includes(index)
+            ? ([source[0] + delta[0], 0, source[2] + delta[2]] as Vec3)
+            : source,
+        );
+        const valid = normalizeProfile(profile) !== null;
+        setProfilePreview({
+          kind: edit.kind,
+          id: edit.id,
+          definitionId: edit.definitionId,
+          solidId: edit.solidId,
+          profile,
+          valid,
+        });
+        setMeasurement(`${delta[0].toFixed(1)}, ${delta[2].toFixed(1)}`);
+        setHint(
+          `${edit.indices.length === 1 ? "Move vertex" : "Move edge"} · Δ ${delta[0].toFixed(1)}, ${delta[2].toFixed(1)} m${valid ? "" : " · invalid profile"}`,
+        );
+        return;
+      }
       if (
         transformRef.current &&
         (activeTool === "rotate" || activeTool === "scale")
@@ -764,6 +930,80 @@ export function Viewport({
         modelGroupRef.current.children,
         true,
       )[0];
+      if (activeTool === "profileEdit") {
+        const handle = modelHit?.object.userData.profileHandle as
+          | {
+              kind: "direct" | "component";
+              id: string;
+              definitionId?: string;
+              solidId: string;
+              type: "vertex" | "edge";
+              index: number;
+              nextIndex?: number;
+            }
+          | undefined;
+        if (!handle) {
+          const instanceId = modelHit?.object.userData.componentInstanceId as
+            string | undefined;
+          const directId = modelHit?.object.userData.directSolidId as
+            string | undefined;
+          const targetId = instanceId ?? directId;
+          if (targetId) select(targetId);
+          setHint(
+            targetId
+              ? instanceId
+                ? "Linked definition selected · drag a blue vertex or edge to update every instance"
+                : "Solid selected · drag a blue vertex or edge"
+              : "Select a generic solid or component instance to edit its profile",
+          );
+          return;
+        }
+        const definition = project.componentDefinitions.find(
+          (item) => item.id === handle.definitionId,
+        );
+        const source =
+          handle.kind === "direct"
+            ? project.directSolids.find((item) => item.id === handle.solidId)
+                ?.profile
+            : definition?.solids.find((item) => item.id === handle.solidId)
+                ?.profile;
+        if (!source || !modelHit) return;
+        const world = modelHit.point;
+        const indices =
+          handle.type === "edge"
+            ? [handle.index, handle.nextIndex!]
+            : [handle.index];
+        const start: Vec3 = [
+          indices.reduce((sum, index) => sum + source[index][0], 0) /
+            indices.length,
+          0,
+          indices.reduce((sum, index) => sum + source[index][2], 0) /
+            indices.length,
+        ];
+        profileEditRef.current = {
+          kind: handle.kind,
+          id: handle.id,
+          definitionId: handle.definitionId,
+          solidId: handle.solidId,
+          indices,
+          source: source.map((point) => [...point] as Vec3),
+          start,
+          planeY: world.y,
+        };
+        setProfilePreview({
+          kind: handle.kind,
+          id: handle.id,
+          definitionId: handle.definitionId,
+          solidId: handle.solidId,
+          profile: source,
+          valid: true,
+        });
+        controlsRef.current!.enabled = false;
+        setHint(
+          `${handle.type === "edge" ? "Move edge" : "Move vertex"} · snaps to 0.1 m`,
+        );
+        return;
+      }
       if (activeTool === "rotate" || activeTool === "scale") {
         const instanceId = modelHit?.object.userData.componentInstanceId as
           string | undefined;
@@ -1004,6 +1244,32 @@ export function Viewport({
       }
     };
     const onPointerUp = () => {
+      if (profileEditRef.current) {
+        const edit = profileEditRef.current;
+        const preview = profilePreview;
+        if (preview?.valid && preview.solidId === edit.solidId) {
+          if (edit.kind === "direct")
+            updateDirectSolidProfile(edit.id, preview.profile);
+          else if (edit.definitionId)
+            updateComponentSolidProfile(
+              edit.definitionId,
+              edit.solidId,
+              preview.profile,
+            );
+        }
+        profileEditRef.current = null;
+        setProfilePreview(null);
+        setMeasurement("");
+        if (controlsRef.current) controlsRef.current.enabled = true;
+        setHint(
+          preview?.valid
+            ? edit.kind === "component"
+              ? "Linked component definition updated"
+              : "Profile edit complete"
+            : "Invalid profile edit rejected",
+        );
+        return;
+      }
       if (transformRef.current) {
         const preview = transformPreview;
         if (preview && preview.id === transformRef.current.id) {
@@ -1094,12 +1360,15 @@ export function Viewport({
     project.componentDefinitions,
     project.componentInstances,
     project.activeLevelId,
+    profilePreview,
     selectedIds,
     moveSelection,
     pushPullPreview,
     select,
     transformComponentInstances,
     transformPreview,
+    updateComponentSolidProfile,
+    updateDirectSolidProfile,
     updateEntity,
     viewMode,
   ]);
@@ -1110,8 +1379,10 @@ export function Viewport({
     profileRef.current = [];
     pushPullRef.current = null;
     transformRef.current = null;
+    profileEditRef.current = null;
     setPushPullPreview(null);
     setTransformPreview(null);
+    setProfilePreview(null);
     previewGroupRef.current.clear();
     setMeasurement("");
     setSnapMode(null);
@@ -1121,29 +1392,31 @@ export function Viewport({
         ? `Click a wall to place a ${activeTool}`
         : activeTool === "pushPull"
           ? "Drag a generic solid face vertically to push / pull"
-          : activeTool === "rotate" || activeTool === "scale"
-            ? `Drag a component instance horizontally to ${activeTool}`
-            : activeTool === "line"
-              ? "Click connected points and close on the first point"
-              : activeTool === "wall" ||
-                  activeTool === "slab" ||
-                  activeTool === "roof" ||
-                  activeTool === "stair" ||
-                  activeTool === "grid" ||
-                  activeTool === "beam" ||
-                  activeTool === "rectangle" ||
-                  activeTool === "dimension" ||
-                  activeTool === "section"
-                ? `Click on the grid to begin a ${activeTool}`
-                : activeTool === "column"
-                  ? "Click a grid intersection or point to place a column"
-                  : activeTool === "text"
-                    ? "Click in Plan view to place a text annotation"
-                    : viewMode === "plan"
-                      ? "Plan editing · drag selected geometry to move"
-                      : viewMode === "section"
-                        ? "Orthographic section · adjust the X cut plane"
-                        : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+          : activeTool === "profileEdit"
+            ? "Select a solid or component, then drag a profile vertex or edge"
+            : activeTool === "rotate" || activeTool === "scale"
+              ? `Drag a component instance horizontally to ${activeTool}`
+              : activeTool === "line"
+                ? "Click connected points and close on the first point"
+                : activeTool === "wall" ||
+                    activeTool === "slab" ||
+                    activeTool === "roof" ||
+                    activeTool === "stair" ||
+                    activeTool === "grid" ||
+                    activeTool === "beam" ||
+                    activeTool === "rectangle" ||
+                    activeTool === "dimension" ||
+                    activeTool === "section"
+                  ? `Click on the grid to begin a ${activeTool}`
+                  : activeTool === "column"
+                    ? "Click a grid intersection or point to place a column"
+                    : activeTool === "text"
+                      ? "Click in Plan view to place a text annotation"
+                      : viewMode === "plan"
+                        ? "Plan editing · drag selected geometry to move"
+                        : viewMode === "section"
+                          ? "Orthographic section · adjust the X cut plane"
+                          : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
     );
   }, [activeTool, viewMode]);
   useEffect(() => {

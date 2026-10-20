@@ -200,6 +200,12 @@ type EditorState = {
     ids: string[],
     patch: Partial<Pick<ComponentInstance, "position" | "rotation" | "scale">>,
   ) => void;
+  updateDirectSolidProfile: (id: string, profile: Vec3[]) => void;
+  updateComponentSolidProfile: (
+    definitionId: string,
+    solidId: string,
+    profile: Vec3[],
+  ) => void;
   undo: () => void;
   redo: () => void;
 };
@@ -1424,6 +1430,59 @@ export const useEditorStore = create<EditorState>((set) => ({
           ...state.project,
           componentInstances: state.project.componentInstances.map((item) =>
             targets.has(item.id) ? { ...item, ...patch } : item,
+          ),
+        }),
+        selectedId: state.selectedId,
+        selectedIds: state.selectedIds,
+      };
+    }),
+  updateDirectSolidProfile: (id, points) =>
+    set((state) => {
+      const source = state.project.directSolids.find((item) => item.id === id);
+      const profile = normalizeProfile(points);
+      if (
+        !source ||
+        !profile ||
+        JSON.stringify(profile) === JSON.stringify(source.profile)
+      )
+        return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: state.project.directSolids.map((item) =>
+            item.id === id ? { ...item, profile } : item,
+          ),
+        }),
+        selectedId: id,
+        selectedIds: [id],
+      };
+    }),
+  updateComponentSolidProfile: (definitionId, solidId, points) =>
+    set((state) => {
+      const definition = state.project.componentDefinitions.find(
+        (item) => item.id === definitionId,
+      );
+      const source = definition?.solids.find((item) => item.id === solidId);
+      const profile = normalizeProfile(points);
+      if (
+        !source ||
+        !profile ||
+        JSON.stringify(profile) === JSON.stringify(source.profile)
+      )
+        return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          componentDefinitions: state.project.componentDefinitions.map(
+            (item) =>
+              item.id === definitionId
+                ? {
+                    ...item,
+                    solids: item.solids.map((solid) =>
+                      solid.id === solidId ? { ...solid, profile } : solid,
+                    ),
+                  }
+                : item,
           ),
         }),
         selectedId: state.selectedId,

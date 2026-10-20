@@ -424,6 +424,69 @@ describe("editor command history", () => {
     expect(useEditorStore.getState().history).toHaveLength(historyLength);
   });
 
+  it("updates direct profiles only when valid and undoes in one step", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    const solid = useEditorStore.getState().project.directSolids[0];
+    const historyLength = useEditorStore.getState().history.length;
+    state.updateDirectSolidProfile(solid.id, [
+      [0, 0, 0],
+      [3, 0, 0],
+      [2, 0, 2],
+      [0, 0, 2],
+    ]);
+    expect(
+      useEditorStore.getState().project.directSolids[0].profile[1],
+    ).toEqual([3, 0, 0]);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    state.undo();
+    expect(useEditorStore.getState().project.directSolids[0].profile).toEqual(
+      solid.profile,
+    );
+    const rejectedHistory = useEditorStore.getState().history.length;
+    state.updateDirectSolidProfile(solid.id, [
+      [0, 0, 0],
+      [2, 0, 2],
+      [0, 0, 2],
+      [2, 0, 0],
+    ]);
+    expect(useEditorStore.getState().history).toHaveLength(rejectedHistory);
+  });
+
+  it("updates a linked component definition for every instance", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    state.createComponentFromSelection();
+    const first = useEditorStore.getState().project.componentInstances[0];
+    state.duplicateComponentInstance(first.id);
+    const definition =
+      useEditorStore.getState().project.componentDefinitions[0];
+    const solid = definition.solids[0];
+    const profile = solid.profile.map((point, index) =>
+      index === 1
+        ? ([point[0] + 1, 0, point[2]] as [number, number, number])
+        : point,
+    );
+    const historyLength = useEditorStore.getState().history.length;
+    state.updateComponentSolidProfile(definition.id, solid.id, profile);
+    const project = useEditorStore.getState().project;
+    expect(project.componentInstances).toHaveLength(2);
+    expect(
+      project.componentInstances.every(
+        (item) => item.definitionId === definition.id,
+      ),
+    ).toBe(true);
+    expect(project.componentDefinitions[0].solids[0].profile[1]).toEqual(
+      profile[1],
+    );
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    state.undo();
+    expect(
+      useEditorStore.getState().project.componentDefinitions[0].solids[0]
+        .profile,
+    ).toEqual(solid.profile);
+  });
+
   it("duplicates and removes direct solids with their level", () => {
     const state = useEditorStore.getState();
     state.createRectangle([0, 0, 0], [2, 0, 2]);

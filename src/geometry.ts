@@ -12,14 +12,31 @@ const samePoint = (a: Vec3, b: Vec3, tolerance = EPSILON) =>
   distance(a, b) <= tolerance;
 
 const orientation = (a: Vec3, b: Vec3, c: Vec3) =>
-  (b[2] - a[2]) * (c[0] - b[0]) - (b[0] - a[0]) * (c[2] - b[2]);
+  (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+
+const pointOnSegment = (point: Vec3, start: Vec3, end: Vec3) =>
+  Math.abs(orientation(start, end, point)) <= EPSILON &&
+  point[0] >= Math.min(start[0], end[0]) - EPSILON &&
+  point[0] <= Math.max(start[0], end[0]) + EPSILON &&
+  point[2] >= Math.min(start[2], end[2]) - EPSILON &&
+  point[2] <= Math.max(start[2], end[2]) + EPSILON;
 
 const segmentsIntersect = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => {
   const abC = orientation(a, b, c);
   const abD = orientation(a, b, d);
   const cdA = orientation(c, d, a);
   const cdB = orientation(c, d, b);
-  return abC * abD < -EPSILON && cdA * cdB < -EPSILON;
+  if (
+    ((abC > EPSILON && abD < -EPSILON) || (abC < -EPSILON && abD > EPSILON)) &&
+    ((cdA > EPSILON && cdB < -EPSILON) || (cdA < -EPSILON && cdB > EPSILON))
+  )
+    return true;
+  return (
+    pointOnSegment(c, a, b) ||
+    pointOnSegment(d, a, b) ||
+    pointOnSegment(a, c, d) ||
+    pointOnSegment(b, c, d)
+  );
 };
 
 export function normalizeProfile(points: Vec3[]): Vec3[] | null {
@@ -32,6 +49,13 @@ export function normalizeProfile(points: Vec3[]): Vec3[] | null {
   if (profile.length > 1 && samePoint(profile[0], profile[profile.length - 1]))
     profile.pop();
   if (profile.length < 3 || Math.abs(signedArea(profile)) < 0.01) return null;
+  if (
+    profile.some(
+      (point, index) =>
+        distance(point, profile[(index + 1) % profile.length]) <= EPSILON,
+    )
+  )
+    return null;
   for (let index = 0; index < profile.length; index++) {
     const next = (index + 1) % profile.length;
     for (let other = index + 1; other < profile.length; other++) {
