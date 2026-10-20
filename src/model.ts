@@ -73,6 +73,39 @@ export type Stair = {
   targetLevelId: string;
 };
 
+export type StructuralMaterial = "concrete" | "steel" | "timber";
+
+export type GridAxis = {
+  id: string;
+  name: string;
+  start: Vec3;
+  end: Vec3;
+  levelId: string;
+};
+
+export type Column = {
+  id: string;
+  name: string;
+  position: Vec3;
+  width: number;
+  depth: number;
+  height: number;
+  material: StructuralMaterial;
+  levelId: string;
+};
+
+export type Beam = {
+  id: string;
+  name: string;
+  start: Vec3;
+  end: Vec3;
+  width: number;
+  depth: number;
+  elevation: number;
+  material: StructuralMaterial;
+  levelId: string;
+};
+
 export type AlignedDimension = {
   id: string;
   name: string;
@@ -141,6 +174,9 @@ export type Project = {
   openings: HostedOpening[];
   rooms: Room[];
   stairs: Stair[];
+  grids: GridAxis[];
+  columns: Column[];
+  beams: Beam[];
   dimensions: AlignedDimension[];
   annotations: TextAnnotation[];
   roomTags: RoomTag[];
@@ -157,6 +193,9 @@ export type EditorTool =
   | "stair"
   | "door"
   | "window"
+  | "grid"
+  | "column"
+  | "beam"
   | "dimension"
   | "text"
   | "section";
@@ -205,6 +244,9 @@ export const normalizeProject = (project: Project): Project => {
     openings: withLevel(project.openings),
     rooms,
     stairs: withLevel(project.stairs),
+    grids: withLevel(project.grids),
+    columns: withLevel(project.columns),
+    beams: withLevel(project.beams),
     dimensions: withLevel(project.dimensions),
     annotations: withLevel(project.annotations),
     roomTags,

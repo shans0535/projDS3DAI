@@ -38,7 +38,10 @@ const Viewport = lazy(() =>
 );
 import type {
   AlignedDimension,
+  Beam,
+  Column,
   EditorTool,
+  GridAxis,
   HostedOpening,
   Project,
   Roof,
@@ -65,6 +68,9 @@ const tools: {
   { id: "stair", label: "Stair", icon: Footprints, key: "T" },
   { id: "door", label: "Door", icon: SquareStack, key: "D" },
   { id: "window", label: "Window", icon: Maximize2, key: "N" },
+  { id: "grid", label: "Grid", icon: Ruler, key: "G" },
+  { id: "column", label: "Column", icon: SquareStack, key: "K" },
+  { id: "beam", label: "Beam", icon: BrickWall, key: "B" },
   { id: "dimension", label: "Dimension", icon: Ruler, key: "M" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
@@ -75,6 +81,9 @@ type Entity =
   | Slab
   | Roof
   | Stair
+  | GridAxis
+  | Column
+  | Beam
   | HostedOpening
   | Room
   | AlignedDimension
@@ -121,6 +130,9 @@ function App() {
     project.slabs.find((item) => item.id === selectedId) ??
     project.roofs.find((item) => item.id === selectedId) ??
     project.stairs.find((item) => item.id === selectedId) ??
+    project.grids.find((item) => item.id === selectedId) ??
+    project.columns.find((item) => item.id === selectedId) ??
+    project.beams.find((item) => item.id === selectedId) ??
     project.openings.find((item) => item.id === selectedId) ??
     project.rooms.find((item) => item.id === selectedId) ??
     project.dimensions.find((item) => item.id === selectedId) ??
@@ -128,7 +140,13 @@ function App() {
     project.sectionCallouts.find((item) => item.id === selectedId) ??
     null;
   const selectedKind = selectedEntity
-    ? "text" in selectedEntity
+    ? project.grids.some((item) => item.id === selectedEntity.id)
+      ? "grid"
+      : project.columns.some((item) => item.id === selectedEntity.id)
+        ? "column"
+        : project.beams.some((item) => item.id === selectedEntity.id)
+          ? "beam"
+          : "text" in selectedEntity
       ? "annotation"
       : "offset" in selectedEntity &&
           "start" in selectedEntity &&
@@ -261,6 +279,9 @@ function App() {
     project.slabs.length +
     project.roofs.length +
     project.stairs.length +
+    project.grids.length +
+    project.columns.length +
+    project.beams.length +
     project.openings.length +
     project.rooms.length +
     project.dimensions.length +
@@ -273,11 +294,15 @@ function App() {
           activeTool === "slab" ||
           activeTool === "roof" ||
           activeTool === "stair" ||
+          activeTool === "grid" ||
+          activeTool === "beam" ||
           activeTool === "dimension" ||
           activeTool === "section"
         ? `Click two points to create a ${activeTool}`
-        : activeTool === "text"
-          ? "Click in Plan view to place an annotation"
+        : activeTool === "column"
+          ? "Click a grid intersection or point to place a column"
+          : activeTool === "text"
+            ? "Click in Plan view to place an annotation"
           : "Select an element or choose a modeling tool";
 
   return (
@@ -463,6 +488,21 @@ function App() {
                   icon={<Footprints size={14} />}
                   onSelect={select}
                 />
+              ))}
+            {project.grids
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem key={item.id} id={item.id} name={`Grid ${item.name}`} detail="IfcGridAxis" selectedIds={selectedIds} icon={<Ruler size={14} />} onSelect={select} />
+              ))}
+            {project.columns
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem key={item.id} id={item.id} name={item.name} detail="IfcColumn" selectedIds={selectedIds} icon={<SquareStack size={14} />} onSelect={select} />
+              ))}
+            {project.beams
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => (
+                <TreeItem key={item.id} id={item.id} name={item.name} detail="IfcBeam" selectedIds={selectedIds} icon={<BrickWall size={14} />} onSelect={select} />
               ))}
             {project.rooms
               .filter((item) => item.levelId === project.activeLevelId)
@@ -883,7 +923,13 @@ function EntityInspector({
             ? "IfcRoof"
             : kind === "stair"
               ? "IfcStair"
-              : kind === "room"
+              : kind === "grid"
+                ? "IfcGridAxis"
+                : kind === "column"
+                  ? "IfcColumn"
+                  : kind === "beam"
+                    ? "IfcBeam"
+                    : kind === "room"
                 ? "IfcSpace"
                 : kind === "door"
                   ? "IfcDoor"
@@ -954,6 +1000,22 @@ function EntityInspector({
               value={entity.width}
               min={0.2}
               update={(value) => update(entity.id, { width: value })}
+            />
+          )}
+          {"depth" in entity && (
+            <NumberField
+              label="Depth"
+              value={entity.depth}
+              min={0.1}
+              update={(value) => update(entity.id, { depth: value })}
+            />
+          )}
+          {"elevation" in entity && kind === "beam" && (
+            <NumberField
+              label="Elevation"
+              value={entity.elevation}
+              min={0}
+              update={(value) => update(entity.id, { elevation: value })}
             />
           )}
           {hasThickness && (
@@ -1093,6 +1155,9 @@ function EntityInspector({
             >
               <option value="plaster">Warm plaster</option>
               <option value="concrete">Architectural concrete</option>
+              {kind === "column" || kind === "beam" ? (
+                <option value="steel">Structural steel</option>
+              ) : null}
               <option value="timber">Natural timber</option>
             </select>
           </label>

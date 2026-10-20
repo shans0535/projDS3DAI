@@ -154,6 +154,9 @@ describe("editor command history", () => {
       levels: undefined,
       activeLevelId: undefined,
       stairs: undefined,
+      grids: undefined,
+      columns: undefined,
+      beams: undefined,
       walls: baseline.walls.map(({ levelId: _levelId, ...wall }) => wall),
     };
     useEditorStore
@@ -161,6 +164,9 @@ describe("editor command history", () => {
       .replaceProject(legacy as unknown as typeof baseline);
     const project = useEditorStore.getState().project;
     expect(project.roofs).toEqual([]);
+    expect(project.grids).toEqual([]);
+    expect(project.columns).toEqual([]);
+    expect(project.beams).toEqual([]);
     expect(project.dimensions).toEqual([]);
     expect(project.annotations).toEqual([]);
     expect(project.sectionCallouts).toEqual([]);
@@ -211,6 +217,48 @@ describe("editor command history", () => {
     expect(stair.riserCount).toBeGreaterThan(3);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().project.stairs).toHaveLength(0);
+  });
+
+  it("creates and manages level-aware structural elements", () => {
+    const state = useEditorStore.getState();
+    state.createGrid([-5, 0, 0], [5, 0, 0]);
+    state.createColumn([0, 0, 0]);
+    state.createBeam([0, 0, 0], [4, 0, 0]);
+    let project = useEditorStore.getState().project;
+    expect(project.grids[0]).toMatchObject({ name: "1", levelId: baseline.activeLevelId });
+    expect(project.columns[0]).toMatchObject({ width: 0.4, depth: 0.4, height: 3 });
+    expect(project.beams[0]).toMatchObject({ width: 0.3, depth: 0.5, elevation: 3 });
+
+    const columnId = project.columns[0].id;
+    state.updateEntity(columnId, { width: 0.5, material: "steel" });
+    state.duplicateEntity(columnId);
+    project = useEditorStore.getState().project;
+    expect(project.columns[0]).toMatchObject({ width: 0.5, material: "steel" });
+    expect(project.columns[1].position).toEqual([0.5, 0, 0.5]);
+    state.moveEntity(project.columns[1].id, [1, 0, 0]);
+    expect(useEditorStore.getState().project.columns[1].position).toEqual([1.5, 0, 0.5]);
+    state.deleteEntity(project.beams[0].id);
+    expect(useEditorStore.getState().project.beams).toHaveLength(0);
+    state.undo();
+    expect(useEditorStore.getState().project.beams).toHaveLength(1);
+  });
+
+  it("duplicates and removes structural elements with their level", () => {
+    const state = useEditorStore.getState();
+    state.createGrid([-4, 0, 0], [4, 0, 0]);
+    state.createColumn([0, 0, 0]);
+    state.createBeam([0, 0, 0], [4, 0, 0]);
+    state.duplicateLevel(baseline.activeLevelId);
+    let project = useEditorStore.getState().project;
+    const copiedLevel = project.activeLevelId;
+    expect(project.grids.filter((item) => item.levelId === copiedLevel)).toHaveLength(1);
+    expect(project.columns.filter((item) => item.levelId === copiedLevel)).toHaveLength(1);
+    expect(project.beams.filter((item) => item.levelId === copiedLevel)).toHaveLength(1);
+    state.deleteLevel(copiedLevel);
+    project = useEditorStore.getState().project;
+    expect(project.grids.some((item) => item.levelId === copiedLevel)).toBe(false);
+    expect(project.columns.some((item) => item.levelId === copiedLevel)).toBe(false);
+    expect(project.beams.some((item) => item.levelId === copiedLevel)).toBe(false);
   });
 
   it("creates and edits persistent dimensions and annotations", () => {

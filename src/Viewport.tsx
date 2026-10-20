@@ -56,6 +56,9 @@ export function Viewport({
   const createSlab = useEditorStore((state) => state.createSlab);
   const createRoof = useEditorStore((state) => state.createRoof);
   const createStair = useEditorStore((state) => state.createStair);
+  const createGrid = useEditorStore((state) => state.createGrid);
+  const createColumn = useEditorStore((state) => state.createColumn);
+  const createBeam = useEditorStore((state) => state.createBeam);
   const createDimension = useEditorStore((state) => state.createDimension);
   const createAnnotation = useEditorStore((state) => state.createAnnotation);
   const createSectionCallout = useEditorStore(
@@ -244,6 +247,41 @@ export function Viewport({
         elevationFor(stair.levelId),
         materialForLevel(stair.material, stair.id, stair.levelId),
       );
+    for (const column of project.columns)
+      addBox(
+        [column.width, column.height, column.depth],
+        [column.position[0], elevationFor(column.levelId) + column.height / 2, column.position[2]],
+        0,
+        materialForLevel(column.material, column.id, column.levelId),
+        column.id,
+      );
+    for (const beam of project.beams) {
+      const dx = beam.end[0] - beam.start[0];
+      const dz = beam.end[2] - beam.start[2];
+      const length = Math.hypot(dx, dz);
+      if (length < 0.01) continue;
+      addBox(
+        [length, beam.depth, beam.width],
+        [(beam.start[0] + beam.end[0]) / 2, elevationFor(beam.levelId) + beam.elevation - beam.depth / 2, (beam.start[2] + beam.end[2]) / 2],
+        -Math.atan2(dz, dx),
+        materialForLevel(beam.material, beam.id, beam.levelId),
+        beam.id,
+      );
+    }
+    for (const grid of project.grids) {
+      const y = elevationFor(grid.levelId) + 0.06;
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(grid.start[0], y, grid.start[2]),
+          new THREE.Vector3(grid.end[0], y, grid.end[2]),
+        ]),
+        new THREE.LineDashedMaterial({ color: selectedIds.includes(grid.id) ? 0xf0b474 : 0x65a9d9, dashSize: 0.35, gapSize: 0.18 }),
+      );
+      line.computeLineDistances();
+      line.userData.elementId = grid.id;
+      group.add(line);
+      group.add(createLabelSprite(grid.name, [grid.start[0], y + 0.03, grid.start[2]], grid.id, 0.55));
+    }
     for (const wall of project.walls) {
       const dx = wall.end[0] - wall.start[0],
         dz = wall.end[2] - wall.start[2],
@@ -485,6 +523,8 @@ export function Viewport({
           activeTool !== "slab" &&
           activeTool !== "roof" &&
           activeTool !== "stair" &&
+          activeTool !== "grid" &&
+          activeTool !== "beam" &&
           activeTool !== "dimension" &&
           activeTool !== "section")
       )
@@ -495,6 +535,8 @@ export function Viewport({
         [point.x, 0, point.z],
         project.walls,
         drawStartRef.current,
+        0.28,
+        project.grids.filter((item) => item.levelId === project.activeLevelId),
       );
       drawEndRef.current = result.point;
       setSnapMode(result.mode);
@@ -513,6 +555,21 @@ export function Viewport({
         modelGroupRef.current.children,
         false,
       )[0];
+      if (activeTool === "column") {
+        const point = groundPoint(event);
+        if (point) {
+          const result = snapPoint(
+            [point.x, 0, point.z],
+            project.walls,
+            undefined,
+            0.28,
+            project.grids.filter((item) => item.levelId === project.activeLevelId),
+          );
+          createColumn(result.point);
+          setHint("Column created");
+        }
+        return;
+      }
       if (activeTool === "text") {
         const point = groundPoint(event);
         if (point) {
@@ -546,6 +603,8 @@ export function Viewport({
         activeTool === "slab" ||
         activeTool === "roof" ||
         activeTool === "stair" ||
+        activeTool === "grid" ||
+        activeTool === "beam" ||
         activeTool === "dimension" ||
         activeTool === "section"
       ) {
@@ -555,6 +614,8 @@ export function Viewport({
           [point.x, 0, point.z],
           project.walls,
           drawStartRef.current ?? undefined,
+          0.28,
+          project.grids.filter((item) => item.levelId === project.activeLevelId),
         );
         if (!drawStartRef.current) {
           drawStartRef.current = result.point;
@@ -573,6 +634,10 @@ export function Viewport({
                 ? createRoof(drawStartRef.current, result.point)
                 : activeTool === "stair"
                   ? createStair(drawStartRef.current, result.point)
+                  : activeTool === "grid"
+                    ? createGrid(drawStartRef.current, result.point)
+                    : activeTool === "beam"
+                      ? createBeam(drawStartRef.current, result.point)
                   : activeTool === "dimension"
                     ? createDimension(drawStartRef.current, result.point)
                     : createSectionCallout(drawStartRef.current, result.point);
@@ -595,6 +660,9 @@ export function Viewport({
           project.slabs.some((item) => item.id === hitId) ||
           project.roofs.some((item) => item.id === hitId) ||
           project.stairs.some((item) => item.id === hitId) ||
+          project.grids.some((item) => item.id === hitId) ||
+          project.columns.some((item) => item.id === hitId) ||
+          project.beams.some((item) => item.id === hitId) ||
           project.dimensions.some((item) => item.id === hitId) ||
           project.annotations.some((item) => item.id === hitId) ||
           project.roomTags.some((item) => item.id === hitId) ||
@@ -644,7 +712,10 @@ export function Viewport({
   }, [
     activeTool,
     createAnnotation,
+    createBeam,
+    createColumn,
     createDimension,
+    createGrid,
     createOpening,
     createSectionCallout,
     createSlab,
@@ -655,6 +726,10 @@ export function Viewport({
     project.slabs,
     project.roofs,
     project.stairs,
+    project.grids,
+    project.columns,
+    project.beams,
+    project.activeLevelId,
     selectedIds,
     moveSelection,
     select,
@@ -675,11 +750,15 @@ export function Viewport({
             activeTool === "slab" ||
             activeTool === "roof" ||
             activeTool === "stair" ||
+            activeTool === "grid" ||
+            activeTool === "beam" ||
             activeTool === "dimension" ||
             activeTool === "section"
           ? `Click on the grid to begin a ${activeTool}`
-          : activeTool === "text"
-            ? "Click in Plan view to place a text annotation"
+          : activeTool === "column"
+            ? "Click a grid intersection or point to place a column"
+            : activeTool === "text"
+              ? "Click in Plan view to place a text annotation"
             : viewMode === "plan"
               ? "Plan editing · drag selected geometry to move"
               : viewMode === "section"
@@ -694,6 +773,9 @@ export function Viewport({
       ...project.slabs.flatMap((slab) => [slab.start, slab.end]),
       ...project.roofs.flatMap((roof) => [roof.start, roof.end]),
       ...project.stairs.flatMap((stair) => [stair.start, stair.end]),
+      ...project.grids.flatMap((grid) => [grid.start, grid.end]),
+      ...project.columns.map((column) => column.position),
+      ...project.beams.flatMap((beam) => [beam.start, beam.end]),
     ];
     if (!points.length) return;
     const minX = Math.min(...points.map((point) => point[0])),
@@ -718,6 +800,9 @@ export function Viewport({
     project.slabs,
     project.roofs,
     project.stairs,
+    project.grids,
+    project.columns,
+    project.beams,
     sectionX,
     viewMode,
   ]);
@@ -745,6 +830,10 @@ export function Viewport({
           ? createRoof(start, end)
           : activeTool === "stair"
             ? createStair(start, end)
+            : activeTool === "grid"
+              ? createGrid(start, end)
+              : activeTool === "beam"
+                ? createBeam(start, end)
             : activeTool === "dimension"
               ? createDimension(start, end)
               : createSectionCallout(start, end);

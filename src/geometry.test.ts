@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { constrainOpenings, detectRooms, snapPoint } from "./geometry";
-import type { HostedOpening, Wall } from "./model";
+import type { GridAxis, HostedOpening, Wall } from "./model";
 
 const walls: Wall[] = [
   ["a", [0, 0, 0], [4, 0, 0]],
@@ -30,6 +30,19 @@ describe("architectural geometry", () => {
   it("prefers endpoint and axis snaps over the grid", () => {
     expect(snapPoint([0.1, 0, 0.08], walls).mode).toBe("endpoint");
     expect(snapPoint([2.1, 0, 1.02], walls, [2, 0, 1]).mode).toBe("axis");
+  });
+
+  it("snaps to structural grid axes and intersections", () => {
+    const grids: GridAxis[] = [
+      { id: "gx", name: "1", start: [1, 0, -5], end: [1, 0, 5], levelId: "level-ground" },
+      { id: "gz", name: "A", start: [-5, 0, 2], end: [5, 0, 2], levelId: "level-ground" },
+    ];
+    expect(snapPoint([1.12, 0, 3], [], undefined, 0.28, grids).point).toEqual([
+      1, 0, 3,
+    ]);
+    expect(snapPoint([1.12, 0, 2.08], [], undefined, 0.28, grids).point).toEqual([
+      1, 0, 2,
+    ]);
   });
 
   it("clamps and rejects overlapping hosted openings", () => {

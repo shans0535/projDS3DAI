@@ -1,4 +1,4 @@
-import type { HostedOpening, Room, Vec3, Wall } from "./model";
+import type { GridAxis, HostedOpening, Room, Vec3, Wall } from "./model";
 
 const EPSILON = 0.01;
 const keyOf = (point: Vec3) => `${point[0].toFixed(2)},${point[2].toFixed(2)}`;
@@ -13,8 +13,9 @@ export function snapPoint(
   walls: Wall[],
   origin?: Vec3,
   tolerance = 0.28,
+  grids: GridAxis[] = [],
 ): SnapResult {
-  const candidates: SnapResult[] = [];
+  const candidates: Array<SnapResult & { priority?: number }> = [];
   for (const wall of walls) {
     candidates.push(
       { point: wall.start, mode: "endpoint" },
@@ -45,6 +46,39 @@ export function snapPoint(
       }
     }
   }
+  for (const grid of grids) {
+    const dx = grid.end[0] - grid.start[0];
+    const dz = grid.end[2] - grid.start[2];
+    const denominator = dx * dx + dz * dz;
+    if (denominator <= EPSILON) continue;
+    const t =
+      ((raw[0] - grid.start[0]) * dx + (raw[2] - grid.start[2]) * dz) /
+      denominator;
+    candidates.push({
+      point: [grid.start[0] + t * dx, 0, grid.start[2] + t * dz],
+      mode: "grid",
+    });
+  }
+  for (let index = 0; index < grids.length; index++)
+    for (let other = index + 1; other < grids.length; other++) {
+      const a = grids[index];
+      const b = grids[other];
+      const adx = a.end[0] - a.start[0];
+      const adz = a.end[2] - a.start[2];
+      const bdx = b.end[0] - b.start[0];
+      const bdz = b.end[2] - b.start[2];
+      const denominator = adx * bdz - adz * bdx;
+      if (Math.abs(denominator) <= EPSILON) continue;
+      const t =
+        ((b.start[0] - a.start[0]) * bdz -
+          (b.start[2] - a.start[2]) * bdx) /
+        denominator;
+      candidates.push({
+        point: [a.start[0] + t * adx, 0, a.start[2] + t * adz],
+        mode: "grid",
+        priority: 0,
+      });
+    }
   if (origin) {
     candidates.push(
       { point: [origin[0], 0, raw[2]], mode: "axis" },
@@ -57,7 +91,10 @@ export function snapPoint(
       distance: distance(raw, candidate.point),
     }))
     .filter((candidate) => candidate.distance <= tolerance)
-    .sort((a, b) => a.distance - b.distance)[0];
+    .sort(
+      (a, b) =>
+        (a.priority ?? 1) - (b.priority ?? 1) || a.distance - b.distance,
+    )[0];
   if (nearby) return { point: [...nearby.point] as Vec3, mode: nearby.mode };
   return {
     point: [Math.round(raw[0] * 2) / 2, 0, Math.round(raw[2] * 2) / 2],

@@ -2,8 +2,11 @@ import { create } from "zustand";
 import { constrainOpenings, detectRooms } from "./geometry";
 import type {
   AlignedDimension,
+  Beam,
+  Column,
   DrawingSheet,
   EditorTool,
+  GridAxis,
   HostedOpening,
   Level,
   Material,
@@ -14,6 +17,7 @@ import type {
   SectionCallout,
   Slab,
   Stair,
+  StructuralMaterial,
   TextAnnotation,
   Vec3,
   Wall,
@@ -82,6 +86,9 @@ const initialProject: Project = {
   openings: [],
   rooms: [],
   stairs: [],
+  grids: [],
+  columns: [],
+  beams: [],
   dimensions: [],
   annotations: [],
   roomTags: [],
@@ -116,7 +123,7 @@ type EntityPatch = {
   thickness?: number;
   sillHeight?: number;
   offset?: number;
-  material?: Material;
+  material?: Material | StructuralMaterial;
   finish?: Material;
   baseElevation?: number;
   rise?: number;
@@ -126,6 +133,8 @@ type EntityPatch = {
   targetLevelId?: string;
   text?: string;
   fontSize?: number;
+  depth?: number;
+  elevation?: number;
 };
 type EditorState = {
   project: Project;
@@ -150,6 +159,9 @@ type EditorState = {
   createSlab: (start: Vec3, end: Vec3) => void;
   createRoof: (start: Vec3, end: Vec3) => void;
   createStair: (start: Vec3, end: Vec3) => void;
+  createGrid: (start: Vec3, end: Vec3) => void;
+  createColumn: (position: Vec3) => void;
+  createBeam: (start: Vec3, end: Vec3) => void;
   createDimension: (start: Vec3, end: Vec3) => void;
   createAnnotation: (position: Vec3) => void;
   createSectionCallout: (start: Vec3, end: Vec3) => void;
@@ -229,6 +241,9 @@ const allIds = (project: Project) =>
     ...project.openings,
     ...project.rooms,
     ...project.stairs,
+    ...project.grids,
+    ...project.columns,
+    ...project.beams,
     ...project.dimensions,
     ...project.annotations,
     ...project.roomTags,
@@ -248,6 +263,9 @@ function removeIds(project: Project, ids: Set<string>) {
     ),
     rooms: project.rooms.filter((item) => !ids.has(item.id)),
     stairs: project.stairs.filter((item) => !ids.has(item.id)),
+    grids: project.grids.filter((item) => !ids.has(item.id)),
+    columns: project.columns.filter((item) => !ids.has(item.id)),
+    beams: project.beams.filter((item) => !ids.has(item.id)),
     dimensions: project.dimensions.filter((item) => !ids.has(item.id)),
     annotations: project.annotations.filter((item) => !ids.has(item.id)),
     roomTags: project.roomTags.filter((item) => !ids.has(item.id)),
@@ -298,6 +316,19 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
     openings: project.openings.map((item) =>
       ids.has(item.id) ? { ...item, offset: item.offset + delta[0] } : item,
     ),
+    grids: project.grids.map((item) =>
+      ids.has(item.id)
+        ? { ...item, start: translated(item.start, delta), end: translated(item.end, delta) }
+        : item,
+    ),
+    columns: project.columns.map((item) =>
+      ids.has(item.id) ? { ...item, position: translated(item.position, delta) } : item,
+    ),
+    beams: project.beams.map((item) =>
+      ids.has(item.id)
+        ? { ...item, start: translated(item.start, delta), end: translated(item.end, delta) }
+        : item,
+    ),
     dimensions: project.dimensions.map((item) =>
       ids.has(item.id)
         ? {
@@ -335,6 +366,9 @@ function duplicateIds(project: Project, ids: Set<string>) {
     slabs = [...project.slabs],
     roofs = [...project.roofs],
     stairs = [...project.stairs],
+    grids = [...project.grids],
+    columns = [...project.columns],
+    beams = [...project.beams],
     dimensions = [...project.dimensions],
     annotations = [...project.annotations],
     sectionCallouts = [...project.sectionCallouts],
@@ -385,6 +419,41 @@ function duplicateIds(project: Project, ids: Set<string>) {
         end: translated(stair.end, delta),
       };
       stairs.push(copy);
+      created.push(copy.id);
+    }
+  for (const grid of project.grids)
+    if (ids.has(grid.id)) {
+      const copy = {
+        ...grid,
+        id: crypto.randomUUID(),
+        name: `${grid.name} copy`,
+        start: translated(grid.start, delta),
+        end: translated(grid.end, delta),
+      };
+      grids.push(copy);
+      created.push(copy.id);
+    }
+  for (const column of project.columns)
+    if (ids.has(column.id)) {
+      const copy = {
+        ...column,
+        id: crypto.randomUUID(),
+        name: `${column.name} copy`,
+        position: translated(column.position, delta),
+      };
+      columns.push(copy);
+      created.push(copy.id);
+    }
+  for (const beam of project.beams)
+    if (ids.has(beam.id)) {
+      const copy = {
+        ...beam,
+        id: crypto.randomUUID(),
+        name: `${beam.name} copy`,
+        start: translated(beam.start, delta),
+        end: translated(beam.end, delta),
+      };
+      beams.push(copy);
       created.push(copy.id);
     }
   for (const dimension of project.dimensions)
@@ -442,6 +511,9 @@ function duplicateIds(project: Project, ids: Set<string>) {
       slabs,
       roofs,
       stairs,
+      grids,
+      columns,
+      beams,
       dimensions,
       annotations,
       sectionCallouts,
@@ -454,6 +526,9 @@ function duplicateIds(project: Project, ids: Set<string>) {
         slabs.some((item) => item.id === id) ||
         roofs.some((item) => item.id === id) ||
         stairs.some((item) => item.id === id) ||
+        grids.some((item) => item.id === id) ||
+        columns.some((item) => item.id === id) ||
+        beams.some((item) => item.id === id) ||
         dimensions.some((item) => item.id === id) ||
         annotations.some((item) => item.id === id) ||
         sectionCallouts.some((item) => item.id === id),
@@ -588,6 +663,9 @@ export const useEditorStore = create<EditorState>((set) => ({
           slabs: [...state.project.slabs, ...copy(state.project.slabs)],
           roofs: [...state.project.roofs, ...copy(state.project.roofs)],
           openings: [...state.project.openings, ...openings],
+          grids: [...state.project.grids, ...copy(state.project.grids)],
+          columns: [...state.project.columns, ...copy(state.project.columns)],
+          beams: [...state.project.beams, ...copy(state.project.beams)],
           dimensions: [
             ...state.project.dimensions,
             ...copy(state.project.dimensions),
@@ -641,6 +719,9 @@ export const useEditorStore = create<EditorState>((set) => ({
           openings: state.project.openings.filter(
             (item) => item.levelId !== id && !removedWalls.has(item.hostWallId),
           ),
+          grids: state.project.grids.filter((item) => item.levelId !== id),
+          columns: state.project.columns.filter((item) => item.levelId !== id),
+          beams: state.project.beams.filter((item) => item.levelId !== id),
           dimensions: state.project.dimensions.filter(
             (item) => item.levelId !== id,
           ),
@@ -771,6 +852,60 @@ export const useEditorStore = create<EditorState>((set) => ({
         }),
         selectedId: stair.id,
         selectedIds: [stair.id],
+      };
+    }),
+  createGrid: (start, end) =>
+    set((state) => {
+      if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 1) return state;
+      const grid: GridAxis = {
+        id: crypto.randomUUID(),
+        name: `${state.project.grids.length + 1}`,
+        start,
+        end,
+        levelId: state.project.activeLevelId,
+      };
+      return {
+        ...commit(state, { ...state.project, grids: [...state.project.grids, grid] }),
+        selectedId: grid.id,
+        selectedIds: [grid.id],
+      };
+    }),
+  createColumn: (position) =>
+    set((state) => {
+      const column: Column = {
+        id: crypto.randomUUID(),
+        name: `Column ${state.project.columns.length + 1}`,
+        position,
+        width: 0.4,
+        depth: 0.4,
+        height: 3,
+        material: "concrete",
+        levelId: state.project.activeLevelId,
+      };
+      return {
+        ...commit(state, { ...state.project, columns: [...state.project.columns, column] }),
+        selectedId: column.id,
+        selectedIds: [column.id],
+      };
+    }),
+  createBeam: (start, end) =>
+    set((state) => {
+      if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 0.5) return state;
+      const beam: Beam = {
+        id: crypto.randomUUID(),
+        name: `Beam ${state.project.beams.length + 1}`,
+        start,
+        end,
+        width: 0.3,
+        depth: 0.5,
+        elevation: 3,
+        material: "concrete",
+        levelId: state.project.activeLevelId,
+      };
+      return {
+        ...commit(state, { ...state.project, beams: [...state.project.beams, beam] }),
+        selectedId: beam.id,
+        selectedIds: [beam.id],
       };
     }),
   createDimension: (start, end) =>
@@ -913,6 +1048,15 @@ export const useEditorStore = create<EditorState>((set) => ({
         ),
         stairs: state.project.stairs.map((item) =>
           item.id === id ? ({ ...item, ...patch } as Stair) : item,
+        ),
+        grids: state.project.grids.map((item) =>
+          item.id === id ? ({ ...item, ...patch } as GridAxis) : item,
+        ),
+        columns: state.project.columns.map((item) =>
+          item.id === id ? ({ ...item, ...patch } as Column) : item,
+        ),
+        beams: state.project.beams.map((item) =>
+          item.id === id ? ({ ...item, ...patch } as Beam) : item,
         ),
         dimensions: state.project.dimensions.map((item) =>
           item.id === id ? ({ ...item, ...patch } as AlignedDimension) : item,
