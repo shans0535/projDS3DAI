@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { useEditorStore } from "./store";
-import { normalizeProfile, snapPoint, type SnapMode } from "./geometry";
+import { normalizeCompoundProfile, snapPoint, type SnapMode } from "./geometry";
 import type { HostedOpening, Roof, Stair, Vec3, Wall } from "./model";
 const materialFor = (kind: string, selected: boolean) =>
   new THREE.MeshStandardMaterial({
@@ -42,6 +42,8 @@ export function Viewport({
   );
   const drawStartRef = useRef<Vec3 | null>(null);
   const drawEndRef = useRef<Vec3 | null>(null);
+  const drawPlaneYRef = useRef(0);
+  const cutTargetRef = useRef<string | null>(null);
   const dragStartRef = useRef<Vec3 | null>(null);
   const dragDeltaRef = useRef<Vec3 | null>(null);
   const profileRef = useRef<Vec3[]>([]);
@@ -100,6 +102,9 @@ export function Viewport({
   const createBeam = useEditorStore((state) => state.createBeam);
   const createProfile = useEditorStore((state) => state.createProfile);
   const createRectangle = useEditorStore((state) => state.createRectangle);
+  const createRectangularHole = useEditorStore(
+    (state) => state.createRectangularHole,
+  );
   const createDimension = useEditorStore((state) => state.createDimension);
   const createAnnotation = useEditorStore((state) => state.createAnnotation);
   const createSectionCallout = useEditorStore(
@@ -392,6 +397,16 @@ export function Viewport({
           : shape.lineTo(point[0], -point[2]),
       );
       shape.closePath();
+      for (const hole of solid.holes) {
+        const path = new THREE.Path();
+        hole.forEach((point, index) =>
+          index === 0
+            ? path.moveTo(point[0], -point[2])
+            : path.lineTo(point[0], -point[2]),
+        );
+        path.closePath();
+        shape.holes.push(path);
+      }
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: Math.max(0.01, solidHeight),
         bevelEnabled: false,
@@ -459,6 +474,16 @@ export function Viewport({
             : shape.lineTo(point[0], -point[2]),
         );
         shape.closePath();
+        for (const hole of solid.holes) {
+          const path = new THREE.Path();
+          hole.forEach((point, index) =>
+            index === 0
+              ? path.moveTo(point[0], -point[2])
+              : path.lineTo(point[0], -point[2]),
+          );
+          path.closePath();
+          shape.holes.push(path);
+        }
         const geometry = new THREE.ExtrudeGeometry(shape, {
           depth: Math.max(0.01, solid.height),
           bevelEnabled: false,
@@ -735,18 +760,18 @@ export function Viewport({
     const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
       const preview = previewGroupRef.current;
       preview.clear();
+      const y = drawPlaneYRef.current + 0.035;
       const sourcePoints =
         activeTool === "line" && profileRef.current.length
           ? [...profileRef.current, end]
           : [start, end];
       const points = sourcePoints.map(
-        (point) => new THREE.Vector3(point[0], 0, point[2]),
+        (point) => new THREE.Vector3(point[0], y, point[2]),
       );
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(points),
         new THREE.LineBasicMaterial({ color: 0xe5a96a }),
       );
-      line.position.y = 0.03;
       const marker = new THREE.Mesh(
         new THREE.RingGeometry(0.08, 0.13, 20),
         new THREE.MeshBasicMaterial({
@@ -755,17 +780,36 @@ export function Viewport({
         }),
       );
       marker.rotation.x = -Math.PI / 2;
-      marker.position.set(end[0], 0.035, end[2]);
-      if (activeTool === "rectangle") {
-        const rectangle = new THREE.LineLoop(
-          new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(start[0], 0.035, start[2]),
-            new THREE.Vector3(end[0], 0.035, start[2]),
-            new THREE.Vector3(end[0], 0.035, end[2]),
-            new THREE.Vector3(start[0], 0.035, end[2]),
-          ]),
-          new THREE.LineBasicMaterial({ color: 0xe5a96a }),
+      marker.position.set(end[0], y, end[2]);
+      if (activeTool === "rectangle" || activeTool === "cutOpening") {
+        const rectanglePoints: Vec3[] = [
+          start,
+          [end[0], 0, start[2]],
+          end,
+          [start[0], 0, end[2]],
+        ];
+        const cutTarget = project.directSolids.find(
+          (solid) => solid.id === cutTargetRef.current,
         );
+        const cutValid =
+          activeTool !== "cutOpening" ||
+          (cutTarget !== undefined &&
+            Math.abs(end[0] - start[0]) >= 0.1 &&
+            Math.abs(end[2] - start[2]) >= 0.1 &&
+            normalizeCompoundProfile(cutTarget.profile, [
+              ...cutTarget.holes,
+              rectanglePoints,
+            ]) !== null);
+        const color = cutValid ? 0xe5a96a : 0xff625f;
+        const rectangle = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(
+            rectanglePoints.map(
+              (point) => new THREE.Vector3(point[0], y, point[2]),
+            ),
+          ),
+          new THREE.LineBasicMaterial({ color }),
+        );
+        (marker.material as THREE.MeshBasicMaterial).color.set(color);
         preview.add(rectangle, marker);
       } else preview.add(line, marker);
     };
@@ -805,7 +849,15 @@ export function Viewport({
             ? ([source[0] + delta[0], 0, source[2] + delta[2]] as Vec3)
             : source,
         );
-        const valid = normalizeProfile(profile) !== null;
+        const sourceHoles =
+          edit.kind === "direct"
+            ? (project.directSolids.find((solid) => solid.id === edit.id)
+                ?.holes ?? [])
+            : (project.componentDefinitions
+                .find((definition) => definition.id === edit.definitionId)
+                ?.solids.find((solid) => solid.id === edit.solidId)?.holes ??
+              []);
+        const valid = normalizeCompoundProfile(profile, sourceHoles) !== null;
         setProfilePreview({
           kind: edit.kind,
           id: edit.id,
@@ -899,11 +951,12 @@ export function Viewport({
           activeTool !== "beam" &&
           activeTool !== "line" &&
           activeTool !== "rectangle" &&
+          activeTool !== "cutOpening" &&
           activeTool !== "dimension" &&
           activeTool !== "section")
       )
         return;
-      const point = groundPoint(event);
+      const point = planePoint(event, drawPlaneYRef.current);
       if (!point) return;
       const result = snapPoint(
         [point.x, 0, point.z],
@@ -1148,6 +1201,97 @@ export function Viewport({
         }
         return;
       }
+      if (activeTool === "cutOpening") {
+        if (!drawStartRef.current) {
+          const componentId = modelHit?.object.userData.componentInstanceId as
+            string | undefined;
+          const solidId = modelHit?.object.userData.directSolidId as
+            string | undefined;
+          const solid = project.directSolids.find(
+            (item) => item.id === solidId,
+          );
+          const elevation = solid
+            ? (project.levels.find((level) => level.id === solid.levelId)
+                ?.elevation ?? 0)
+            : 0;
+          const topElevation = solid ? elevation + solid.height : 0;
+          const hitTopFace =
+            solid !== undefined &&
+            modelHit !== undefined &&
+            Math.abs(modelHit.point.y - topElevation) <= 0.02;
+          if (!solid || !modelHit || !hitTopFace) {
+            setHint(
+              componentId
+                ? "Cut Opening currently supports standalone solids only"
+                : solid
+                  ? "Click the solid's top face to begin an opening"
+                  : "Click the top face of a standalone solid to begin an opening",
+            );
+            return;
+          }
+          drawPlaneYRef.current = topElevation;
+          const point = planePoint(event, drawPlaneYRef.current);
+          if (!point) return;
+          const result = snapPoint(
+            [point.x, 0, point.z],
+            project.walls,
+            undefined,
+            0.28,
+            [],
+            [...solid.profile, ...solid.holes.flat()],
+          );
+          cutTargetRef.current = solid.id;
+          drawStartRef.current = result.point;
+          drawEndRef.current = result.point;
+          select(solid.id);
+          controlsRef.current!.enabled = false;
+          setSnapMode(result.mode);
+          setHint("Opening start set · click the opposite corner");
+          return;
+        }
+        const target = project.directSolids.find(
+          (solid) => solid.id === cutTargetRef.current,
+        );
+        const point = planePoint(event, drawPlaneYRef.current);
+        if (!target || !point) return;
+        const result = snapPoint(
+          [point.x, 0, point.z],
+          project.walls,
+          drawStartRef.current,
+          0.28,
+          [],
+          [...target.profile, ...target.holes.flat()],
+        );
+        const rectangle: Vec3[] = [
+          drawStartRef.current,
+          [result.point[0], 0, drawStartRef.current[2]],
+          result.point,
+          [drawStartRef.current[0], 0, result.point[2]],
+        ];
+        const valid =
+          Math.abs(result.point[0] - drawStartRef.current[0]) >= 0.1 &&
+          Math.abs(result.point[2] - drawStartRef.current[2]) >= 0.1 &&
+          normalizeCompoundProfile(target.profile, [
+            ...target.holes,
+            rectangle,
+          ]) !== null;
+        if (valid)
+          createRectangularHole(target.id, drawStartRef.current, result.point);
+        drawStartRef.current = null;
+        drawEndRef.current = null;
+        cutTargetRef.current = null;
+        drawPlaneYRef.current = 0;
+        previewGroupRef.current.clear();
+        setMeasurement("");
+        setSnapMode(null);
+        controlsRef.current!.enabled = true;
+        setHint(
+          valid
+            ? "Cut-through opening created"
+            : "Invalid opening rejected · keep it inside and clear of other openings",
+        );
+        return;
+      }
       if (
         activeTool === "wall" ||
         activeTool === "slab" ||
@@ -1344,6 +1488,7 @@ export function Viewport({
     createOpening,
     createProfile,
     createRectangle,
+    createRectangularHole,
     createSectionCallout,
     createSlab,
     createRoof,
@@ -1376,6 +1521,8 @@ export function Viewport({
   useEffect(() => {
     drawStartRef.current = null;
     drawEndRef.current = null;
+    drawPlaneYRef.current = 0;
+    cutTargetRef.current = null;
     profileRef.current = [];
     pushPullRef.current = null;
     transformRef.current = null;
@@ -1390,33 +1537,35 @@ export function Viewport({
     setHint(
       activeTool === "door" || activeTool === "window"
         ? `Click a wall to place a ${activeTool}`
-        : activeTool === "pushPull"
-          ? "Drag a generic solid face vertically to push / pull"
-          : activeTool === "profileEdit"
-            ? "Select a solid or component, then drag a profile vertex or edge"
-            : activeTool === "rotate" || activeTool === "scale"
-              ? `Drag a component instance horizontally to ${activeTool}`
-              : activeTool === "line"
-                ? "Click connected points and close on the first point"
-                : activeTool === "wall" ||
-                    activeTool === "slab" ||
-                    activeTool === "roof" ||
-                    activeTool === "stair" ||
-                    activeTool === "grid" ||
-                    activeTool === "beam" ||
-                    activeTool === "rectangle" ||
-                    activeTool === "dimension" ||
-                    activeTool === "section"
-                  ? `Click on the grid to begin a ${activeTool}`
-                  : activeTool === "column"
-                    ? "Click a grid intersection or point to place a column"
-                    : activeTool === "text"
-                      ? "Click in Plan view to place a text annotation"
-                      : viewMode === "plan"
-                        ? "Plan editing · drag selected geometry to move"
-                        : viewMode === "section"
-                          ? "Orthographic section · adjust the X cut plane"
-                          : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+        : activeTool === "cutOpening"
+          ? "Click a standalone solid top face, then draw a rectangular opening"
+          : activeTool === "pushPull"
+            ? "Drag a generic solid face vertically to push / pull"
+            : activeTool === "profileEdit"
+              ? "Select a solid or component, then drag a profile vertex or edge"
+              : activeTool === "rotate" || activeTool === "scale"
+                ? `Drag a component instance horizontally to ${activeTool}`
+                : activeTool === "line"
+                  ? "Click connected points and close on the first point"
+                  : activeTool === "wall" ||
+                      activeTool === "slab" ||
+                      activeTool === "roof" ||
+                      activeTool === "stair" ||
+                      activeTool === "grid" ||
+                      activeTool === "beam" ||
+                      activeTool === "rectangle" ||
+                      activeTool === "dimension" ||
+                      activeTool === "section"
+                    ? `Click on the grid to begin a ${activeTool}`
+                    : activeTool === "column"
+                      ? "Click a grid intersection or point to place a column"
+                      : activeTool === "text"
+                        ? "Click in Plan view to place a text annotation"
+                        : viewMode === "plan"
+                          ? "Plan editing · drag selected geometry to move"
+                          : viewMode === "section"
+                            ? "Orthographic section · adjust the X cut plane"
+                            : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
     );
   }, [activeTool, viewMode]);
   useEffect(() => {
@@ -1429,15 +1578,17 @@ export function Viewport({
       const cosine = Math.cos(instance.rotation);
       const sine = Math.sin(instance.rotation);
       return definition.solids.flatMap((solid) =>
-        solid.profile.map((point) => {
-          const x = point[0] * instance.scale[0];
-          const z = point[2] * instance.scale[2];
-          return [
-            instance.position[0] + x * cosine + z * sine,
-            instance.position[1],
-            instance.position[2] - x * sine + z * cosine,
-          ] as Vec3;
-        }),
+        [solid.profile, ...solid.holes].flatMap((loop) =>
+          loop.map((point) => {
+            const x = point[0] * instance.scale[0];
+            const z = point[2] * instance.scale[2];
+            return [
+              instance.position[0] + x * cosine + z * sine,
+              instance.position[1],
+              instance.position[2] - x * sine + z * cosine,
+            ] as Vec3;
+          }),
+        ),
       );
     });
     const points = [
@@ -1448,7 +1599,9 @@ export function Viewport({
       ...project.grids.flatMap((grid) => [grid.start, grid.end]),
       ...project.columns.map((column) => column.position),
       ...project.beams.flatMap((beam) => [beam.start, beam.end]),
-      ...project.directSolids.flatMap((solid) => solid.profile),
+      ...project.directSolids.flatMap((solid) =>
+        [solid.profile, ...solid.holes].flat(),
+      ),
       ...componentPoints,
     ];
     if (!points.length) return;
@@ -1499,23 +1652,28 @@ export function Viewport({
       0,
       start[2] + (dz / currentLength) * length,
     ];
-    activeTool === "wall"
-      ? createWall(start, end)
-      : activeTool === "slab"
-        ? createSlab(start, end)
-        : activeTool === "roof"
-          ? createRoof(start, end)
-          : activeTool === "stair"
-            ? createStair(start, end)
-            : activeTool === "grid"
-              ? createGrid(start, end)
-              : activeTool === "beam"
-                ? createBeam(start, end)
-                : activeTool === "rectangle"
-                  ? createRectangle(start, end)
-                  : activeTool === "dimension"
-                    ? createDimension(start, end)
-                    : createSectionCallout(start, end);
+    if (activeTool === "cutOpening" && cutTargetRef.current) {
+      createRectangularHole(cutTargetRef.current, start, end);
+      cutTargetRef.current = null;
+      drawPlaneYRef.current = 0;
+    } else
+      activeTool === "wall"
+        ? createWall(start, end)
+        : activeTool === "slab"
+          ? createSlab(start, end)
+          : activeTool === "roof"
+            ? createRoof(start, end)
+            : activeTool === "stair"
+              ? createStair(start, end)
+              : activeTool === "grid"
+                ? createGrid(start, end)
+                : activeTool === "beam"
+                  ? createBeam(start, end)
+                  : activeTool === "rectangle"
+                    ? createRectangle(start, end)
+                    : activeTool === "dimension"
+                      ? createDimension(start, end)
+                      : createSectionCallout(start, end);
     drawStartRef.current = null;
     drawEndRef.current = null;
     previewGroupRef.current.clear();

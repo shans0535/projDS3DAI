@@ -110,6 +110,7 @@ export type DirectSolid = {
   id: string;
   name: string;
   profile: Vec3[];
+  holes: Vec3[][];
   height: number;
   material: Material;
   levelId: string;
@@ -117,7 +118,7 @@ export type DirectSolid = {
 
 export type ComponentSolid = Pick<
   DirectSolid,
-  "id" | "name" | "profile" | "height" | "material"
+  "id" | "name" | "profile" | "holes" | "height" | "material"
 >;
 
 export type ComponentDefinition = {
@@ -233,6 +234,7 @@ export type EditorTool =
   | "rectangle"
   | "pushPull"
   | "profileEdit"
+  | "cutOpening"
   | "rotate"
   | "scale"
   | "dimension"
@@ -286,8 +288,19 @@ export const normalizeProject = (project: Project): Project => {
     grids: withLevel(project.grids),
     columns: withLevel(project.columns),
     beams: withLevel(project.beams),
-    directSolids: withLevel(project.directSolids),
-    componentDefinitions: project.componentDefinitions ?? [],
+    directSolids: withLevel(project.directSolids).map((solid) => ({
+      ...solid,
+      holes: solid.holes ?? [],
+    })),
+    componentDefinitions: (project.componentDefinitions ?? []).map(
+      (definition) => ({
+        ...definition,
+        solids: definition.solids.map((solid) => ({
+          ...solid,
+          holes: solid.holes ?? [],
+        })),
+      }),
+    ),
     componentInstances: withLevel(project.componentInstances).filter(
       (instance) =>
         (project.componentDefinitions ?? []).some(

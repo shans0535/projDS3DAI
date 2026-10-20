@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { constrainOpenings, detectRooms, normalizeProfile } from "./geometry";
+import {
+  constrainOpenings,
+  detectRooms,
+  normalizeCompoundProfile,
+  normalizeProfile,
+} from "./geometry";
 import type {
   AlignedDimension,
   Beam,
@@ -173,6 +178,7 @@ type EditorState = {
   createBeam: (start: Vec3, end: Vec3) => void;
   createProfile: (profile: Vec3[]) => void;
   createRectangle: (start: Vec3, end: Vec3) => void;
+  createRectangularHole: (id: string, start: Vec3, end: Vec3) => void;
   createDimension: (start: Vec3, end: Vec3) => void;
   createAnnotation: (position: Vec3) => void;
   createSectionCallout: (start: Vec3, end: Vec3) => void;
@@ -385,6 +391,9 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
         ? {
             ...item,
             profile: item.profile.map((point) => translated(point, delta)),
+            holes: item.holes.map((hole) =>
+              hole.map((point) => translated(point, delta)),
+            ),
           }
         : item,
     ),
@@ -529,6 +538,9 @@ function duplicateIds(project: Project, ids: Set<string>) {
         id: crypto.randomUUID(),
         name: `${solid.name} copy`,
         profile: solid.profile.map((point) => translated(point, delta)),
+        holes: solid.holes.map((hole) =>
+          hole.map((point) => translated(point, delta)),
+        ),
       };
       directSolids.push(copy);
       created.push(copy.id);
@@ -1039,6 +1051,7 @@ export const useEditorStore = create<EditorState>((set) => ({
         id: crypto.randomUUID(),
         name: `Direct solid ${state.project.directSolids.length + 1}`,
         profile,
+        holes: [],
         height: 0.2,
         material: "concrete",
         levelId: state.project.activeLevelId,
@@ -1064,6 +1077,35 @@ export const useEditorStore = create<EditorState>((set) => ({
       [x0, 0, z1],
     ]);
   },
+  createRectangularHole: (id, start, end) =>
+    set((state) => {
+      const solid = state.project.directSolids.find((item) => item.id === id);
+      const x0 = Math.min(start[0], end[0]);
+      const x1 = Math.max(start[0], end[0]);
+      const z0 = Math.min(start[2], end[2]);
+      const z1 = Math.max(start[2], end[2]);
+      if (!solid || x1 - x0 < 0.1 || z1 - z0 < 0.1) return state;
+      const compound = normalizeCompoundProfile(solid.profile, [
+        ...solid.holes,
+        [
+          [x0, 0, z0],
+          [x1, 0, z0],
+          [x1, 0, z1],
+          [x0, 0, z1],
+        ],
+      ]);
+      if (!compound) return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: state.project.directSolids.map((item) =>
+            item.id === id ? { ...item, ...compound } : item,
+          ),
+        }),
+        selectedId: id,
+        selectedIds: [id],
+      };
+    }),
   createDimension: (start, end) =>
     set((state) => {
       if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 0.01) return state;
@@ -1319,17 +1361,26 @@ export const useEditorStore = create<EditorState>((set) => ({
       const definition: ComponentDefinition = {
         id: crypto.randomUUID(),
         name: `Component ${state.project.componentDefinitions.length + 1}`,
-        solids: solids.map(({ id, name, profile, height, material }) => ({
-          id,
-          name,
-          profile: profile.map((point) => [
-            point[0] - origin[0],
-            point[1],
-            point[2] - origin[2],
-          ]),
-          height,
-          material,
-        })),
+        solids: solids.map(
+          ({ id, name, profile, holes, height, material }) => ({
+            id,
+            name,
+            profile: profile.map((point) => [
+              point[0] - origin[0],
+              point[1],
+              point[2] - origin[2],
+            ]),
+            holes: holes.map((hole) =>
+              hole.map((point) => [
+                point[0] - origin[0],
+                point[1],
+                point[2] - origin[2],
+              ]),
+            ),
+            height,
+            material,
+          }),
+        ),
       };
       const instance: ComponentInstance = {
         id: crypto.randomUUID(),
@@ -1402,6 +1453,17 @@ export const useEditorStore = create<EditorState>((set) => ({
             instance.position[2] - x * sine + z * cosine,
           ];
         }),
+        holes: solid.holes.map((hole) =>
+          hole.map((point) => {
+            const x = point[0] * instance.scale[0];
+            const z = point[2] * instance.scale[2];
+            return [
+              instance.position[0] + x * cosine + z * sine,
+              0,
+              instance.position[2] - x * sine + z * cosine,
+            ];
+          }),
+        ),
         height: solid.height * instance.scale[1],
         levelId: instance.levelId,
       }));
@@ -1439,18 +1501,18 @@ export const useEditorStore = create<EditorState>((set) => ({
   updateDirectSolidProfile: (id, points) =>
     set((state) => {
       const source = state.project.directSolids.find((item) => item.id === id);
-      const profile = normalizeProfile(points);
+      if (!source) return state;
+      const compound = normalizeCompoundProfile(points, source.holes);
       if (
-        !source ||
-        !profile ||
-        JSON.stringify(profile) === JSON.stringify(source.profile)
+        !compound ||
+        JSON.stringify(compound.profile) === JSON.stringify(source.profile)
       )
         return state;
       return {
         ...commit(state, {
           ...state.project,
           directSolids: state.project.directSolids.map((item) =>
-            item.id === id ? { ...item, profile } : item,
+            item.id === id ? { ...item, ...compound } : item,
           ),
         }),
         selectedId: id,
@@ -1463,11 +1525,11 @@ export const useEditorStore = create<EditorState>((set) => ({
         (item) => item.id === definitionId,
       );
       const source = definition?.solids.find((item) => item.id === solidId);
-      const profile = normalizeProfile(points);
+      if (!source) return state;
+      const compound = normalizeCompoundProfile(points, source.holes);
       if (
-        !source ||
-        !profile ||
-        JSON.stringify(profile) === JSON.stringify(source.profile)
+        !compound ||
+        JSON.stringify(compound.profile) === JSON.stringify(source.profile)
       )
         return state;
       return {
@@ -1479,7 +1541,7 @@ export const useEditorStore = create<EditorState>((set) => ({
                 ? {
                     ...item,
                     solids: item.solids.map((solid) =>
-                      solid.id === solidId ? { ...solid, profile } : solid,
+                      solid.id === solidId ? { ...solid, ...compound } : solid,
                     ),
                   }
                 : item,

@@ -78,6 +78,7 @@ const tools: {
   { id: "beam", label: "Beam", icon: BrickWall, key: "B" },
   { id: "line", label: "Line / Face", icon: ScanLine, key: "L" },
   { id: "rectangle", label: "Rectangle", icon: Box, key: "Q" },
+  { id: "cutOpening", label: "Cut opening", icon: SquareStack, key: "H" },
   { id: "pushPull", label: "Push / Pull", icon: Layers3, key: "P" },
   { id: "profileEdit", label: "Edit profile", icon: ScanLine, key: "E" },
   { id: "rotate", label: "Rotate component", icon: RotateCw, key: "O" },
@@ -318,29 +319,31 @@ function App() {
   const toolInstruction =
     activeTool === "door" || activeTool === "window"
       ? `Click a wall to host a ${activeTool}`
-      : activeTool === "pushPull"
-        ? "Drag a generic solid face vertically to extrude"
-        : activeTool === "profileEdit"
-          ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
-          : activeTool === "rotate" || activeTool === "scale"
-            ? `Drag a component instance horizontally to ${activeTool}`
-            : activeTool === "line"
-              ? "Click connected points and close on the first point to create a face"
-              : activeTool === "wall" ||
-                  activeTool === "slab" ||
-                  activeTool === "roof" ||
-                  activeTool === "stair" ||
-                  activeTool === "grid" ||
-                  activeTool === "beam" ||
-                  activeTool === "rectangle" ||
-                  activeTool === "dimension" ||
-                  activeTool === "section"
-                ? `Click two points to create a ${activeTool}`
-                : activeTool === "column"
-                  ? "Click a grid intersection or point to place a column"
-                  : activeTool === "text"
-                    ? "Click in Plan view to place an annotation"
-                    : "Select an element or choose a modeling tool";
+      : activeTool === "cutOpening"
+        ? "Click a standalone solid top face, then draw a rectangular cut-through opening"
+        : activeTool === "pushPull"
+          ? "Drag a generic solid face vertically to extrude"
+          : activeTool === "profileEdit"
+            ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
+            : activeTool === "rotate" || activeTool === "scale"
+              ? `Drag a component instance horizontally to ${activeTool}`
+              : activeTool === "line"
+                ? "Click connected points and close on the first point to create a face"
+                : activeTool === "wall" ||
+                    activeTool === "slab" ||
+                    activeTool === "roof" ||
+                    activeTool === "stair" ||
+                    activeTool === "grid" ||
+                    activeTool === "beam" ||
+                    activeTool === "rectangle" ||
+                    activeTool === "dimension" ||
+                    activeTool === "section"
+                  ? `Click two points to create a ${activeTool}`
+                  : activeTool === "column"
+                    ? "Click a grid intersection or point to place a column"
+                    : activeTool === "text"
+                      ? "Click in Plan view to place an annotation"
+                      : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">
@@ -572,7 +575,7 @@ function App() {
                   key={item.id}
                   id={item.id}
                   name={item.name}
-                  detail={`Generic · ${item.height.toFixed(2)}m`}
+                  detail={`Generic · ${item.height.toFixed(2)}m · ${item.holes.length} openings`}
                   selectedIds={selectedIds}
                   icon={<Box size={14} />}
                   onSelect={select}
@@ -1152,7 +1155,14 @@ function EntityInspector({
             <h3>Linked definition</h3>
             <div className="readonly">
               {componentDefinition.name}
-              <span>{componentDefinition.solids.length} solids</span>
+              <span>
+                {componentDefinition.solids.length} solids ·{" "}
+                {componentDefinition.solids.reduce(
+                  (count, solid) => count + solid.holes.length,
+                  0,
+                )}{" "}
+                openings
+              </span>
             </div>
             <small>
               Profile Edit changes this definition and every linked instance.
@@ -1211,6 +1221,16 @@ function EntityInspector({
             </div>
           </section>
         )}
+      {kind === "directSolid" && "holes" in entity && (
+        <section className="property-section">
+          <h3>Profile</h3>
+          <div className="readonly">
+            Cut-through openings
+            <span>{entity.holes.length}</span>
+          </div>
+          <small>Use Cut Opening (H) on this solid's top face.</small>
+        </section>
+      )}
       <section className="property-section">
         <h3>Dimensions</h3>
         <div className="property-grid">

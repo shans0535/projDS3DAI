@@ -39,6 +39,43 @@ const segmentsIntersect = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => {
   );
 };
 
+export type CompoundProfile = { profile: Vec3[]; holes: Vec3[][] };
+
+const loopsIntersect = (first: Vec3[], second: Vec3[]) =>
+  first.some((point, index) => {
+    const next = first[(index + 1) % first.length];
+    return second.some((other, otherIndex) =>
+      segmentsIntersect(
+        point,
+        next,
+        other,
+        second[(otherIndex + 1) % second.length],
+      ),
+    );
+  });
+
+const pointInProfile = (point: Vec3, profile: Vec3[]) => {
+  let inside = false;
+  for (
+    let index = 0, previous = profile.length - 1;
+    index < profile.length;
+    previous = index++
+  ) {
+    const current = profile[index];
+    const prior = profile[previous];
+    if (pointOnSegment(point, prior, current)) return false;
+    if (
+      current[2] > point[2] !== prior[2] > point[2] &&
+      point[0] <
+        ((prior[0] - current[0]) * (point[2] - current[2])) /
+          (prior[2] - current[2]) +
+          current[0]
+    )
+      inside = !inside;
+  }
+  return inside;
+};
+
 export function normalizeProfile(points: Vec3[]): Vec3[] | null {
   const profile = points.reduce<Vec3[]>((result, point) => {
     const normalized: Vec3 = [point[0], 0, point[2]];
@@ -79,6 +116,31 @@ export function normalizeProfile(points: Vec3[]): Vec3[] | null {
     }
   }
   return signedArea(profile) < 0 ? [...profile].reverse() : profile;
+}
+
+export function normalizeCompoundProfile(
+  points: Vec3[],
+  holePoints: Vec3[][] = [],
+): CompoundProfile | null {
+  const profile = normalizeProfile(points);
+  if (!profile) return null;
+  const holes: Vec3[][] = [];
+  for (const points of holePoints) {
+    const hole = normalizeProfile(points);
+    if (!hole || loopsIntersect(profile, hole)) return null;
+    if (!hole.every((point) => pointInProfile(point, profile))) return null;
+    if (
+      holes.some(
+        (existing) =>
+          loopsIntersect(existing, hole) ||
+          pointInProfile(hole[0], existing) ||
+          pointInProfile(existing[0], hole),
+      )
+    )
+      return null;
+    holes.push([...hole].reverse());
+  }
+  return { profile, holes };
 }
 
 export function snapPoint(

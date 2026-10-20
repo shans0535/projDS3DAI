@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   constrainOpenings,
   detectRooms,
+  normalizeCompoundProfile,
   normalizeProfile,
   snapPoint,
 } from "./geometry";
@@ -112,6 +113,51 @@ describe("architectural geometry", () => {
         [4, 0, 3],
         [0, 0, 3],
         [4, 0, 0],
+      ]),
+    ).toBeNull();
+  });
+
+  it("validates holes strictly inside a compound profile", () => {
+    const outer = [
+      [0, 0, 0],
+      [6, 0, 0],
+      [6, 0, 5],
+      [0, 0, 5],
+    ] as [number, number, number][];
+    const valid = normalizeCompoundProfile(outer, [
+      [
+        [1, 0, 1],
+        [2, 0, 1],
+        [2, 0, 2],
+        [1, 0, 2],
+      ],
+    ]);
+    expect(valid?.holes).toHaveLength(1);
+    expect(valid?.holes[0][0]).toEqual([1, 0, 2]);
+    expect(
+      normalizeCompoundProfile(outer, [
+        [
+          [-1, 0, 1],
+          [2, 0, 1],
+          [2, 0, 2],
+          [-1, 0, 2],
+        ],
+      ]),
+    ).toBeNull();
+    expect(
+      normalizeCompoundProfile(outer, [
+        [
+          [1, 0, 1],
+          [3, 0, 1],
+          [3, 0, 3],
+          [1, 0, 3],
+        ],
+        [
+          [2, 0, 2],
+          [4, 0, 2],
+          [4, 0, 4],
+          [2, 0, 4],
+        ],
       ]),
     ).toBeNull();
   });

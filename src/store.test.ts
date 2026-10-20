@@ -424,6 +424,45 @@ describe("editor command history", () => {
     expect(useEditorStore.getState().history).toHaveLength(historyLength);
   });
 
+  it("creates only valid rectangular cut openings with undo support", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [6, 0, 5]);
+    const solid = useEditorStore.getState().project.directSolids[0];
+    const historyLength = useEditorStore.getState().history.length;
+    state.createRectangularHole(solid.id, [1, 0, 1], [2, 0, 2]);
+    expect(
+      useEditorStore.getState().project.directSolids[0].holes,
+    ).toHaveLength(1);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    state.createRectangularHole(solid.id, [1.5, 0, 1.5], [3, 0, 3]);
+    expect(
+      useEditorStore.getState().project.directSolids[0].holes,
+    ).toHaveLength(1);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    state.createRectangularHole(solid.id, [-1, 0, 1], [1, 0, 2]);
+    expect(
+      useEditorStore.getState().project.directSolids[0].holes,
+    ).toHaveLength(1);
+    state.undo();
+    expect(useEditorStore.getState().project.directSolids[0].holes).toEqual([]);
+  });
+
+  it("preserves cut openings through movement, components, and explosion", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [6, 0, 5]);
+    let solid = useEditorStore.getState().project.directSolids[0];
+    state.createRectangularHole(solid.id, [1, 0, 1], [2, 0, 2]);
+    state.moveEntity(solid.id, [3, 0, 4]);
+    solid = useEditorStore.getState().project.directSolids[0];
+    expect(solid.holes[0][0]).toEqual([4, 0, 6]);
+    state.createComponentFromSelection();
+    let project = useEditorStore.getState().project;
+    expect(project.componentDefinitions[0].solids[0].holes).toHaveLength(1);
+    state.explodeComponentInstance(project.componentInstances[0].id);
+    project = useEditorStore.getState().project;
+    expect(project.directSolids[0].holes).toHaveLength(1);
+  });
+
   it("updates direct profiles only when valid and undoes in one step", () => {
     const state = useEditorStore.getState();
     state.createRectangle([0, 0, 0], [2, 0, 2]);
