@@ -26,6 +26,8 @@ import {
   Undo2,
   Redo2,
   Copy,
+  RotateCw,
+  Scaling,
   Trash2,
   Home,
   Warehouse,
@@ -40,6 +42,8 @@ import type {
   AlignedDimension,
   Beam,
   Column,
+  ComponentDefinition,
+  ComponentInstance,
   DirectSolid,
   EditorTool,
   GridAxis,
@@ -75,6 +79,8 @@ const tools: {
   { id: "line", label: "Line / Face", icon: ScanLine, key: "L" },
   { id: "rectangle", label: "Rectangle", icon: Box, key: "Q" },
   { id: "pushPull", label: "Push / Pull", icon: Layers3, key: "P" },
+  { id: "rotate", label: "Rotate component", icon: RotateCw, key: "O" },
+  { id: "scale", label: "Scale component", icon: Scaling, key: "X" },
   { id: "dimension", label: "Dimension", icon: Ruler, key: "M" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
@@ -89,6 +95,7 @@ type Entity =
   | Column
   | Beam
   | DirectSolid
+  | ComponentInstance
   | HostedOpening
   | Room
   | AlignedDimension
@@ -118,6 +125,9 @@ function App() {
     deleteSelection,
     duplicateSelection,
     moveSelection,
+    createComponentFromSelection,
+    explodeComponentInstance,
+    transformComponentInstances,
     selectAll,
     undo,
     redo,
@@ -139,6 +149,7 @@ function App() {
     project.columns.find((item) => item.id === selectedId) ??
     project.beams.find((item) => item.id === selectedId) ??
     project.directSolids.find((item) => item.id === selectedId) ??
+    project.componentInstances.find((item) => item.id === selectedId) ??
     project.openings.find((item) => item.id === selectedId) ??
     project.rooms.find((item) => item.id === selectedId) ??
     project.dimensions.find((item) => item.id === selectedId) ??
@@ -154,27 +165,31 @@ function App() {
           ? "beam"
           : project.directSolids.some((item) => item.id === selectedEntity.id)
             ? "directSolid"
-            : "text" in selectedEntity
-              ? "annotation"
-              : "offset" in selectedEntity &&
-                  "start" in selectedEntity &&
-                  !("hostWallId" in selectedEntity)
-                ? "dimension"
-                : "type" in selectedEntity
-                  ? selectedEntity.type
-                  : "boundary" in selectedEntity
-                    ? "room"
-                    : "targetLevelId" in selectedEntity
-                      ? "stair"
-                      : "baseElevation" in selectedEntity
-                        ? "roof"
-                        : "start" in selectedEntity &&
-                            !("height" in selectedEntity)
-                          ? "section"
+            : project.componentInstances.some(
+                  (item) => item.id === selectedEntity.id,
+                )
+              ? "componentInstance"
+              : "text" in selectedEntity
+                ? "annotation"
+                : "offset" in selectedEntity &&
+                    "start" in selectedEntity &&
+                    !("hostWallId" in selectedEntity)
+                  ? "dimension"
+                  : "type" in selectedEntity
+                    ? selectedEntity.type
+                    : "boundary" in selectedEntity
+                      ? "room"
+                      : "targetLevelId" in selectedEntity
+                        ? "stair"
+                        : "baseElevation" in selectedEntity
+                          ? "roof"
                           : "start" in selectedEntity &&
-                              "height" in selectedEntity
-                            ? "wall"
-                            : "slab"
+                              !("height" in selectedEntity)
+                            ? "section"
+                            : "start" in selectedEntity &&
+                                "height" in selectedEntity
+                              ? "wall"
+                              : "slab"
     : null;
 
   useEffect(() => {
@@ -293,6 +308,7 @@ function App() {
     project.columns.length +
     project.beams.length +
     project.directSolids.length +
+    project.componentInstances.length +
     project.openings.length +
     project.rooms.length +
     project.dimensions.length +
@@ -303,23 +319,25 @@ function App() {
       ? `Click a wall to host a ${activeTool}`
       : activeTool === "pushPull"
         ? "Drag a generic solid face vertically to extrude"
-        : activeTool === "line"
-          ? "Click connected points and close on the first point to create a face"
-          : activeTool === "wall" ||
-              activeTool === "slab" ||
-              activeTool === "roof" ||
-              activeTool === "stair" ||
-              activeTool === "grid" ||
-              activeTool === "beam" ||
-              activeTool === "rectangle" ||
-              activeTool === "dimension" ||
-              activeTool === "section"
-            ? `Click two points to create a ${activeTool}`
-            : activeTool === "column"
-              ? "Click a grid intersection or point to place a column"
-              : activeTool === "text"
-                ? "Click in Plan view to place an annotation"
-                : "Select an element or choose a modeling tool";
+        : activeTool === "rotate" || activeTool === "scale"
+          ? `Drag a component instance horizontally to ${activeTool}`
+          : activeTool === "line"
+            ? "Click connected points and close on the first point to create a face"
+            : activeTool === "wall" ||
+                activeTool === "slab" ||
+                activeTool === "roof" ||
+                activeTool === "stair" ||
+                activeTool === "grid" ||
+                activeTool === "beam" ||
+                activeTool === "rectangle" ||
+                activeTool === "dimension" ||
+                activeTool === "section"
+              ? `Click two points to create a ${activeTool}`
+              : activeTool === "column"
+                ? "Click a grid intersection or point to place a column"
+                : activeTool === "text"
+                  ? "Click in Plan view to place an annotation"
+                  : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">
@@ -557,6 +575,24 @@ function App() {
                   onSelect={select}
                 />
               ))}
+            {project.componentInstances
+              .filter((item) => item.levelId === project.activeLevelId)
+              .map((item) => {
+                const definition = project.componentDefinitions.find(
+                  (definition) => definition.id === item.definitionId,
+                );
+                return (
+                  <TreeItem
+                    key={item.id}
+                    id={item.id}
+                    name={item.name}
+                    detail={`Component · ${definition?.solids.length ?? 0} solids`}
+                    selectedIds={selectedIds}
+                    icon={<Layers3 size={14} />}
+                    onSelect={select}
+                  />
+                );
+              })}
             {project.rooms
               .filter((item) => item.levelId === project.activeLevelId)
               .map((item) => (
@@ -727,8 +763,29 @@ function App() {
             <Command size={15} />
             <span>{activeTool} tool</span>
             <strong>{toolInstruction}</strong>
+            {selectedIds.length > 0 &&
+              selectedIds.every((id) =>
+                project.directSolids.some((item) => item.id === id),
+              ) && (
+                <button
+                  onClick={createComponentFromSelection}
+                  title="Make linked component"
+                >
+                  <Layers3 size={13} /> Component
+                </button>
+              )}
             {selectedId && (
               <>
+                {project.componentInstances.some(
+                  (item) => item.id === selectedId,
+                ) && (
+                  <button
+                    onClick={() => explodeComponentInstance(selectedId)}
+                    title="Explode into editable solids"
+                  >
+                    Explode
+                  </button>
+                )}
                 <button onClick={duplicateSelection} title="Duplicate (Ctrl+D)">
                   <Copy size={13} />
                 </button>
@@ -757,6 +814,16 @@ function App() {
               kind={selectedKind!}
               update={updateEntity}
               levels={project.levels}
+              transformComponentInstances={transformComponentInstances}
+              componentDefinition={
+                selectedKind === "componentInstance"
+                  ? project.componentDefinitions.find(
+                      (item) =>
+                        item.id ===
+                        (selectedEntity as ComponentInstance).definitionId,
+                    )
+                  : undefined
+              }
             />
           ) : (
             <div className="empty-inspector">
@@ -991,11 +1058,18 @@ function EntityInspector({
   kind,
   update,
   levels,
+  transformComponentInstances,
+  componentDefinition,
 }: {
   entity: Entity;
   kind: string;
   update: (id: string, patch: Record<string, string | number>) => void;
   levels: Project["levels"];
+  transformComponentInstances: (
+    ids: string[],
+    patch: Partial<Pick<ComponentInstance, "position" | "rotation" | "scale">>,
+  ) => void;
+  componentDefinition?: ComponentDefinition;
 }) {
   const hasHeight = "height" in entity;
   const hasWidth = "width" in entity;
@@ -1006,25 +1080,27 @@ function EntityInspector({
       ? "Documentation"
       : kind === "directSolid"
         ? "Generic geometry"
-        : kind === "wall"
-          ? "IfcWall"
-          : kind === "slab"
-            ? "IfcSlab"
-            : kind === "roof"
-              ? "IfcRoof"
-              : kind === "stair"
-                ? "IfcStair"
-                : kind === "grid"
-                  ? "IfcGridAxis"
-                  : kind === "column"
-                    ? "IfcColumn"
-                    : kind === "beam"
-                      ? "IfcBeam"
-                      : kind === "room"
-                        ? "IfcSpace"
-                        : kind === "door"
-                          ? "IfcDoor"
-                          : "IfcWindow";
+        : kind === "componentInstance"
+          ? "Linked component"
+          : kind === "wall"
+            ? "IfcWall"
+            : kind === "slab"
+              ? "IfcSlab"
+              : kind === "roof"
+                ? "IfcRoof"
+                : kind === "stair"
+                  ? "IfcStair"
+                  : kind === "grid"
+                    ? "IfcGridAxis"
+                    : kind === "column"
+                      ? "IfcColumn"
+                      : kind === "beam"
+                        ? "IfcBeam"
+                        : kind === "room"
+                          ? "IfcSpace"
+                          : kind === "door"
+                            ? "IfcDoor"
+                            : "IfcWindow";
   return (
     <div className="property-content">
       <section className="property-section">
@@ -1066,6 +1142,69 @@ function EntityInspector({
           />
         </section>
       )}
+      {kind === "componentInstance" &&
+        "definitionId" in entity &&
+        componentDefinition && (
+          <section className="property-section">
+            <h3>Linked definition</h3>
+            <div className="readonly">
+              {componentDefinition.name}
+              <span>{componentDefinition.solids.length} solids</span>
+            </div>
+          </section>
+        )}
+      {kind === "componentInstance" &&
+        "position" in entity &&
+        "rotation" in entity &&
+        "scale" in entity && (
+          <section className="property-section">
+            <h3>Transform</h3>
+            <div className="property-grid">
+              {["X", "Y", "Z"].map((axis, index) => (
+                <NumberField
+                  key={`position-${axis}`}
+                  label={`Position ${axis}`}
+                  value={entity.position[index]}
+                  min={-1000}
+                  update={(value) => {
+                    const position = [...entity.position] as [
+                      number,
+                      number,
+                      number,
+                    ];
+                    position[index] = value;
+                    transformComponentInstances([entity.id], { position });
+                  }}
+                />
+              ))}
+              <NumberField
+                label="Rotation"
+                value={(entity.rotation * 180) / Math.PI}
+                min={-360}
+                unit="°"
+                update={(value) =>
+                  transformComponentInstances([entity.id], {
+                    rotation: (value * Math.PI) / 180,
+                  })
+                }
+              />
+              {["X", "Y", "Z"].map((axis, index) => (
+                <NumberField
+                  key={`scale-${axis}`}
+                  label={`Scale ${axis}`}
+                  value={entity.scale[index]}
+                  min={0.1}
+                  unit="×"
+                  update={(value) => {
+                    const scale = [...entity.scale] as [number, number, number];
+                    scale[index] = Math.max(0.1, value);
+                    transformComponentInstances([entity.id], { scale });
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )}
       <section className="property-section">
         <h3>Dimensions</h3>
         <div className="property-grid">
@@ -1269,11 +1408,13 @@ function NumberField({
   label,
   value,
   min,
+  unit = "m",
   update,
 }: {
   label: string;
   value: number;
   min: number;
+  unit?: string;
   update: (value: number) => void;
 }) {
   return (
@@ -1287,7 +1428,7 @@ function NumberField({
           value={value}
           onChange={(event) => update(Number(event.target.value))}
         />
-        <em>m</em>
+        <em>{unit}</em>
       </div>
     </label>
   );

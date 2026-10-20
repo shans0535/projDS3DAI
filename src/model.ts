@@ -115,6 +115,27 @@ export type DirectSolid = {
   levelId: string;
 };
 
+export type ComponentSolid = Pick<
+  DirectSolid,
+  "id" | "name" | "profile" | "height" | "material"
+>;
+
+export type ComponentDefinition = {
+  id: string;
+  name: string;
+  solids: ComponentSolid[];
+};
+
+export type ComponentInstance = {
+  id: string;
+  name: string;
+  definitionId: string;
+  position: Vec3;
+  rotation: number;
+  scale: Vec3;
+  levelId: string;
+};
+
 export type AlignedDimension = {
   id: string;
   name: string;
@@ -187,6 +208,8 @@ export type Project = {
   columns: Column[];
   beams: Beam[];
   directSolids: DirectSolid[];
+  componentDefinitions: ComponentDefinition[];
+  componentInstances: ComponentInstance[];
   dimensions: AlignedDimension[];
   annotations: TextAnnotation[];
   roomTags: RoomTag[];
@@ -209,6 +232,8 @@ export type EditorTool =
   | "line"
   | "rectangle"
   | "pushPull"
+  | "rotate"
+  | "scale"
   | "dimension"
   | "text"
   | "section";
@@ -261,6 +286,13 @@ export const normalizeProject = (project: Project): Project => {
     columns: withLevel(project.columns),
     beams: withLevel(project.beams),
     directSolids: withLevel(project.directSolids),
+    componentDefinitions: project.componentDefinitions ?? [],
+    componentInstances: withLevel(project.componentInstances).filter(
+      (instance) =>
+        (project.componentDefinitions ?? []).some(
+          (definition) => definition.id === instance.definitionId,
+        ),
+    ),
     dimensions: withLevel(project.dimensions),
     annotations: withLevel(project.annotations),
     roomTags,

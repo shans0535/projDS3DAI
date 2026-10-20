@@ -158,6 +158,8 @@ describe("editor command history", () => {
       columns: undefined,
       beams: undefined,
       directSolids: undefined,
+      componentDefinitions: undefined,
+      componentInstances: undefined,
       walls: baseline.walls.map(({ levelId: _levelId, ...wall }) => wall),
     };
     useEditorStore
@@ -169,6 +171,8 @@ describe("editor command history", () => {
     expect(project.columns).toEqual([]);
     expect(project.beams).toEqual([]);
     expect(project.directSolids).toEqual([]);
+    expect(project.componentDefinitions).toEqual([]);
+    expect(project.componentInstances).toEqual([]);
     expect(project.dimensions).toEqual([]);
     expect(project.annotations).toEqual([]);
     expect(project.sectionCallouts).toEqual([]);
@@ -338,6 +342,86 @@ describe("editor command history", () => {
     expect(
       useEditorStore.getState().project.directSolids[0].profile[0],
     ).toEqual([-2, 0, -1]);
+  });
+
+  it("creates linked components, transforms instances, and explodes them", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 1]);
+    state.createRectangle([2, 0, 0], [3, 0, 1]);
+    const solidIds = useEditorStore
+      .getState()
+      .project.directSolids.map((item) => item.id);
+    state.select(solidIds[0]);
+    state.select(solidIds[1], true);
+    state.createComponentFromSelection();
+
+    let project = useEditorStore.getState().project;
+    expect(project.directSolids).toHaveLength(0);
+    expect(project.componentDefinitions[0].solids).toHaveLength(2);
+    expect(project.componentInstances).toHaveLength(1);
+    const first = project.componentInstances[0];
+    expect(first.position).toEqual([1.5, 0, 0.5]);
+
+    state.select(first.id);
+    state.duplicateSelection();
+    project = useEditorStore.getState().project;
+    const copy = project.componentInstances[1];
+    expect(copy.definitionId).toBe(first.definitionId);
+    expect(copy.position).toEqual([2, 0, 1]);
+    state.transformComponentInstances([copy.id], {
+      rotation: Math.PI / 2,
+      scale: [2, 1.5, 0.5],
+    });
+    project = useEditorStore.getState().project;
+    expect(project.componentInstances[1]).toMatchObject({
+      rotation: Math.PI / 2,
+      scale: [2, 1.5, 0.5],
+    });
+
+    state.explodeComponentInstance(copy.id);
+    project = useEditorStore.getState().project;
+    expect(project.componentInstances).toHaveLength(1);
+    expect(project.componentDefinitions).toHaveLength(1);
+    expect(project.directSolids).toHaveLength(2);
+    expect(project.directSolids[0].height).toBeCloseTo(0.3);
+    state.undo();
+    expect(useEditorStore.getState().project.componentInstances).toHaveLength(
+      2,
+    );
+  });
+
+  it("removes orphan definitions and carries instances through levels", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    state.createComponentFromSelection();
+    const original = useEditorStore.getState().project.componentInstances[0];
+    state.duplicateLevel(baseline.activeLevelId);
+    let project = useEditorStore.getState().project;
+    const copiedLevel = project.activeLevelId;
+    expect(
+      project.componentInstances.filter((item) => item.levelId === copiedLevel),
+    ).toHaveLength(1);
+    state.deleteLevel(copiedLevel);
+    project = useEditorStore.getState().project;
+    expect(project.componentInstances).toHaveLength(1);
+    state.deleteEntity(original.id);
+    project = useEditorStore.getState().project;
+    expect(project.componentInstances).toHaveLength(0);
+    expect(project.componentDefinitions).toHaveLength(0);
+  });
+
+  it("creates no component from unsupported or mixed selection", () => {
+    const state = useEditorStore.getState();
+    state.createRectangle([0, 0, 0], [2, 0, 2]);
+    const solidId = useEditorStore.getState().project.directSolids[0].id;
+    const historyLength = useEditorStore.getState().history.length;
+    state.select(solidId);
+    state.select("wall-north", true);
+    state.createComponentFromSelection();
+    expect(useEditorStore.getState().project.componentDefinitions).toHaveLength(
+      0,
+    );
+    expect(useEditorStore.getState().history).toHaveLength(historyLength);
   });
 
   it("duplicates and removes direct solids with their level", () => {

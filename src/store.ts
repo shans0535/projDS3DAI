@@ -4,6 +4,8 @@ import type {
   AlignedDimension,
   Beam,
   Column,
+  ComponentDefinition,
+  ComponentInstance,
   DirectSolid,
   DrawingSheet,
   EditorTool,
@@ -91,6 +93,8 @@ const initialProject: Project = {
   columns: [],
   beams: [],
   directSolids: [],
+  componentDefinitions: [],
+  componentInstances: [],
   dimensions: [],
   annotations: [],
   roomTags: [],
@@ -137,6 +141,9 @@ type EntityPatch = {
   fontSize?: number;
   depth?: number;
   elevation?: number;
+  position?: Vec3;
+  rotation?: number;
+  scale?: Vec3;
 };
 type EditorState = {
   project: Project;
@@ -186,6 +193,13 @@ type EditorState = {
   deleteSelection: () => void;
   duplicateSelection: () => void;
   moveSelection: (delta: Vec3) => void;
+  createComponentFromSelection: () => void;
+  duplicateComponentInstance: (id: string) => void;
+  explodeComponentInstance: (id: string) => void;
+  transformComponentInstances: (
+    ids: string[],
+    patch: Partial<Pick<ComponentInstance, "position" | "rotation" | "scale">>,
+  ) => void;
   undo: () => void;
   redo: () => void;
 };
@@ -249,16 +263,28 @@ const allIds = (project: Project) =>
     ...project.columns,
     ...project.beams,
     ...project.directSolids,
+    ...project.componentInstances,
     ...project.dimensions,
     ...project.annotations,
     ...project.roomTags,
     ...project.sectionCallouts,
   ].map((item) => item.id);
+function pruneDefinitions(project: Project): Project {
+  const used = new Set(
+    project.componentInstances.map((item) => item.definitionId),
+  );
+  return {
+    ...project,
+    componentDefinitions: project.componentDefinitions.filter((item) =>
+      used.has(item.id),
+    ),
+  };
+}
 function removeIds(project: Project, ids: Set<string>) {
   const removedWalls = new Set(
     project.walls.filter((item) => ids.has(item.id)).map((item) => item.id),
   );
-  return {
+  return pruneDefinitions({
     ...project,
     walls: project.walls.filter((item) => !ids.has(item.id)),
     slabs: project.slabs.filter((item) => !ids.has(item.id)),
@@ -272,13 +298,16 @@ function removeIds(project: Project, ids: Set<string>) {
     columns: project.columns.filter((item) => !ids.has(item.id)),
     beams: project.beams.filter((item) => !ids.has(item.id)),
     directSolids: project.directSolids.filter((item) => !ids.has(item.id)),
+    componentInstances: project.componentInstances.filter(
+      (item) => !ids.has(item.id),
+    ),
     dimensions: project.dimensions.filter((item) => !ids.has(item.id)),
     annotations: project.annotations.filter((item) => !ids.has(item.id)),
     roomTags: project.roomTags.filter((item) => !ids.has(item.id)),
     sectionCallouts: project.sectionCallouts.filter(
       (item) => !ids.has(item.id),
     ),
-  };
+  });
 }
 function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
   return {
@@ -353,6 +382,11 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
           }
         : item,
     ),
+    componentInstances: project.componentInstances.map((item) =>
+      ids.has(item.id)
+        ? { ...item, position: translated(item.position, delta) }
+        : item,
+    ),
     dimensions: project.dimensions.map((item) =>
       ids.has(item.id)
         ? {
@@ -394,6 +428,7 @@ function duplicateIds(project: Project, ids: Set<string>) {
     columns = [...project.columns],
     beams = [...project.beams],
     directSolids = [...project.directSolids],
+    componentInstances = [...project.componentInstances],
     dimensions = [...project.dimensions],
     annotations = [...project.annotations],
     sectionCallouts = [...project.sectionCallouts],
@@ -492,6 +527,17 @@ function duplicateIds(project: Project, ids: Set<string>) {
       directSolids.push(copy);
       created.push(copy.id);
     }
+  for (const instance of project.componentInstances)
+    if (ids.has(instance.id)) {
+      const copy = {
+        ...instance,
+        id: crypto.randomUUID(),
+        name: `${instance.name} copy`,
+        position: translated(instance.position, delta),
+      };
+      componentInstances.push(copy);
+      created.push(copy.id);
+    }
   for (const dimension of project.dimensions)
     if (ids.has(dimension.id)) {
       const copy = {
@@ -551,6 +597,7 @@ function duplicateIds(project: Project, ids: Set<string>) {
       columns,
       beams,
       directSolids,
+      componentInstances,
       dimensions,
       annotations,
       sectionCallouts,
@@ -567,6 +614,7 @@ function duplicateIds(project: Project, ids: Set<string>) {
         columns.some((item) => item.id === id) ||
         beams.some((item) => item.id === id) ||
         directSolids.some((item) => item.id === id) ||
+        componentInstances.some((item) => item.id === id) ||
         dimensions.some((item) => item.id === id) ||
         annotations.some((item) => item.id === id) ||
         sectionCallouts.some((item) => item.id === id),
@@ -708,6 +756,10 @@ export const useEditorStore = create<EditorState>((set) => ({
             ...state.project.directSolids,
             ...copy(state.project.directSolids),
           ],
+          componentInstances: [
+            ...state.project.componentInstances,
+            ...copy(state.project.componentInstances),
+          ],
           dimensions: [
             ...state.project.dimensions,
             ...copy(state.project.dimensions),
@@ -766,6 +818,17 @@ export const useEditorStore = create<EditorState>((set) => ({
           beams: state.project.beams.filter((item) => item.levelId !== id),
           directSolids: state.project.directSolids.filter(
             (item) => item.levelId !== id,
+          ),
+          componentInstances: state.project.componentInstances.filter(
+            (item) => item.levelId !== id,
+          ),
+          componentDefinitions: state.project.componentDefinitions.filter(
+            (definition) =>
+              state.project.componentInstances.some(
+                (instance) =>
+                  instance.levelId !== id &&
+                  instance.definitionId === definition.id,
+              ),
           ),
           dimensions: state.project.dimensions.filter(
             (item) => item.levelId !== id,
@@ -1148,6 +1211,9 @@ export const useEditorStore = create<EditorState>((set) => ({
         directSolids: state.project.directSolids.map((item) =>
           item.id === id ? ({ ...item, ...patch } as DirectSolid) : item,
         ),
+        componentInstances: state.project.componentInstances.map((item) =>
+          item.id === id ? ({ ...item, ...patch } as ComponentInstance) : item,
+        ),
         dimensions: state.project.dimensions.map((item) =>
           item.id === id ? ({ ...item, ...patch } as AlignedDimension) : item,
         ),
@@ -1223,6 +1289,147 @@ export const useEditorStore = create<EditorState>((set) => ({
           }
         : state,
     ),
+  createComponentFromSelection: () =>
+    set((state) => {
+      const solids = state.project.directSolids.filter((item) =>
+        state.selectedIds.includes(item.id),
+      );
+      if (
+        !solids.length ||
+        solids.length !== state.selectedIds.length ||
+        new Set(solids.map((item) => item.levelId)).size !== 1
+      )
+        return state;
+      const points = solids.flatMap((item) => item.profile);
+      const origin: Vec3 = [
+        (Math.min(...points.map((point) => point[0])) +
+          Math.max(...points.map((point) => point[0]))) /
+          2,
+        0,
+        (Math.min(...points.map((point) => point[2])) +
+          Math.max(...points.map((point) => point[2]))) /
+          2,
+      ];
+      const definition: ComponentDefinition = {
+        id: crypto.randomUUID(),
+        name: `Component ${state.project.componentDefinitions.length + 1}`,
+        solids: solids.map(({ id, name, profile, height, material }) => ({
+          id,
+          name,
+          profile: profile.map((point) => [
+            point[0] - origin[0],
+            point[1],
+            point[2] - origin[2],
+          ]),
+          height,
+          material,
+        })),
+      };
+      const instance: ComponentInstance = {
+        id: crypto.randomUUID(),
+        name: `${definition.name} instance`,
+        definitionId: definition.id,
+        position: origin,
+        rotation: 0,
+        scale: [1, 1, 1],
+        levelId: solids[0].levelId,
+      };
+      const removed = new Set(solids.map((item) => item.id));
+      return {
+        ...commit(state, {
+          ...state.project,
+          directSolids: state.project.directSolids.filter(
+            (item) => !removed.has(item.id),
+          ),
+          componentDefinitions: [
+            ...state.project.componentDefinitions,
+            definition,
+          ],
+          componentInstances: [...state.project.componentInstances, instance],
+        }),
+        selectedId: instance.id,
+        selectedIds: [instance.id],
+      };
+    }),
+  duplicateComponentInstance: (id) =>
+    set((state) => {
+      const source = state.project.componentInstances.find(
+        (item) => item.id === id,
+      );
+      if (!source) return state;
+      const instance: ComponentInstance = {
+        ...source,
+        id: crypto.randomUUID(),
+        name: `${source.name} copy`,
+        position: translated(source.position, [0.5, 0, 0.5]),
+      };
+      return {
+        ...commit(state, {
+          ...state.project,
+          componentInstances: [...state.project.componentInstances, instance],
+        }),
+        selectedId: instance.id,
+        selectedIds: [instance.id],
+      };
+    }),
+  explodeComponentInstance: (id) =>
+    set((state) => {
+      const instance = state.project.componentInstances.find(
+        (item) => item.id === id,
+      );
+      const definition = state.project.componentDefinitions.find(
+        (item) => item.id === instance?.definitionId,
+      );
+      if (!instance || !definition) return state;
+      const cosine = Math.cos(instance.rotation);
+      const sine = Math.sin(instance.rotation);
+      const solids: DirectSolid[] = definition.solids.map((solid) => ({
+        ...solid,
+        id: crypto.randomUUID(),
+        name: `${solid.name} exploded`,
+        profile: solid.profile.map((point) => {
+          const x = point[0] * instance.scale[0];
+          const z = point[2] * instance.scale[2];
+          return [
+            instance.position[0] + x * cosine + z * sine,
+            0,
+            instance.position[2] - x * sine + z * cosine,
+          ];
+        }),
+        height: solid.height * instance.scale[1],
+        levelId: instance.levelId,
+      }));
+      const project = pruneDefinitions({
+        ...state.project,
+        directSolids: [...state.project.directSolids, ...solids],
+        componentInstances: state.project.componentInstances.filter(
+          (item) => item.id !== id,
+        ),
+      });
+      return {
+        ...commit(state, project),
+        selectedId: solids[solids.length - 1]?.id ?? null,
+        selectedIds: solids.map((item) => item.id),
+      };
+    }),
+  transformComponentInstances: (ids, patch) =>
+    set((state) => {
+      const targets = new Set(ids);
+      if (
+        !state.project.componentInstances.some((item) => targets.has(item.id))
+      )
+        return state;
+      return {
+        ...commit(state, {
+          ...state.project,
+          componentInstances: state.project.componentInstances.map((item) =>
+            targets.has(item.id) ? { ...item, ...patch } : item,
+          ),
+        }),
+        selectedId: state.selectedId,
+        selectedIds: state.selectedIds,
+      };
+    }),
   undo: () =>
     set((state) => {
       const previous = state.history[state.history.length - 1];
