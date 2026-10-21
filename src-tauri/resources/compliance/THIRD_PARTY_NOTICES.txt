@@ -1,0 +1,39 @@
+FORM/AI Studio — Third-Party Software Register
+
+This development build uses the following core projects. Final release packaging must include complete license texts and notices for exact shipped versions.
+
+Tauri — Apache-2.0 OR MIT
+React — MIT
+Three.js — MIT
+Zustand — MIT
+Lucide — ISC
+IfcOpenShell — LGPL-3.0-or-later (separate Python service)
+Open CASCADE Technology (OCCT) 8.0.1 — LGPL-2.1-only with Open CASCADE exception 1.0
+oneTBB 2021.13.0 runtime — Apache-2.0
+jemalloc 5.3.0, vcpkg port revision 1 — BSD-2-Clause
+nlohmann/json 3.12.0 — MIT (vendored native worker header)
+Blender — GPL-2.0-or-later (optional external worker; not currently bundled)
+Cycles — Apache-2.0 (accessed through Blender)
+llama.cpp — MIT (optional replaceable local AI runtime; not currently bundled)
+LuxCoreRender — Apache-2.0 (optional replaceable rendering runtime; not currently bundled)
+Intel Open Image Denoise — Apache-2.0 (optional replaceable denoising runtime; not currently bundled)
+
+Exact npm, Cargo, and staged-runtime versions are recorded by scripts/generate-sbom.ps1 in a CycloneDX SBOM. AI model weights are never silently bundled: staging requires source and license provenance plus a SHA-256 hash.
+
+OCCT NOTICE
+FORM/AI Studio uses facilities provided by Open CASCADE Technology 8.0.1. OCCT is dynamically linked only inside the separately replaceable formai-geometry-occt worker. The application communicates with that worker through a documented data protocol and does not statically link OCCT into the Rust application.
+
+Exact upstream release:
+https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8.0.1
+Official Windows combined archive:
+https://github.com/Open-Cascade-SAS/OCCT/releases/download/V8.0.1/occt-combined-release-no-pch.zip
+SHA-256: afe36b6abcc7964d0f8b0404ccb16e7c1f6ddd8e43b450c865f7e7f092440e9d
+
+The packaged geometry-occt directory includes the OCCT LGPL text, Open CASCADE exception, third-party runtime licenses, provenance records, this software register, and a checksum manifest. Corresponding OCCT source is available from the exact upstream release above. Users may replace the OCCT and third-party DLLs in that directory with ABI-compatible builds. Rebuild the worker from native/geometry-occt using scripts/setup-geometry-occt.ps1 and scripts/build-geometry-occt.ps1 when relinking against a modified OCCT build.
+
+The Open CASCADE exception permits object code to incorporate OCCT header material under terms of the distributor's choice when supporting documentation prominently notices OCCT use. Commercial distribution still requires a release-specific legal and third-party-runtime review.
+
+JEMALLOC NOTICE
+The official OCCT 8.0.1 combined archive includes a dynamically linked jemalloc 5.3.0 x64-windows runtime built from vcpkg port revision 1. Its packaged SPDX record identifies upstream source commit 54eaed1d8b56b1aa528be3bdd1877e59c56fa90c and concludes BSD-2-Clause. The exact SDK-supplied license, package metadata, and SPDX record are included in the packaged geometry-occt directory. The shipped jemalloc.dll SHA-256 is ea0cfcf6a12bb3863961074547c958fd978aa3f800244cc4fe2847b127c4df5e.
+
+Assets, fonts, HDRIs, material textures, AI models, and generated content require separate provenance and commercial-use review before distribution.

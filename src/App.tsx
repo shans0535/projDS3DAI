@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Box,
   BrickWall,
@@ -57,9 +58,17 @@ import type {
   TextAnnotation,
   Wall,
 } from "./model";
-import { createBooleanSolid, normalizeProject } from "./model";
+import {
+  createBooleanSolid,
+  createEmptyProject,
+  normalizeProject,
+} from "./model";
 import { evaluateGeometry } from "./geometry-client";
 import type { ViewMode } from "./Viewport";
+import { MATERIAL_CATALOG } from "./materials";
+import { createRenderScene } from "./render-scene";
+import { createAiProjectContext } from "./ai-context";
+import type { ModelTransaction } from "./model-command";
 
 const tools: {
   id: EditorTool;
@@ -127,7 +136,6 @@ function App() {
     duplicateLevel,
     updateLevel,
     deleteLevel,
-    createWall,
     updateEntity,
     updateSheet,
     addSheetView,
@@ -138,6 +146,7 @@ function App() {
     explodeComponentInstance,
     transformComponentInstances,
     commitBooleanResult,
+    applyTransaction,
     selectAll,
     undo,
     redo,
@@ -150,6 +159,18 @@ function App() {
   const [showSheet, setShowSheet] = useState(false);
   const [sectionX, setSectionX] = useState(0);
   const [fitToken, setFitToken] = useState(0);
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [savedRevision, setSavedRevision] = useState(project.updatedAt);
+  const [startupComplete, setStartupComplete] = useState(false);
+  const [rendererAvailable, setRendererAvailable] = useState(false);
+  const [rendererMessage, setRendererMessage] = useState("Checking renderer…");
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [aiMessage, setAiMessage] = useState("Checking local AI…");
+  const [aiPrompt, setAiPrompt] = useState(
+    "Add a 4m wall north of the building",
+  );
+  const [aiProposal, setAiProposal] = useState<ModelTransaction | null>(null);
+  const dirty = project.updatedAt !== savedRevision;
   const selectedEntity: Entity | null =
     project.walls.find((item) => item.id === selectedId) ??
     project.slabs.find((item) => item.id === selectedId) ??
@@ -203,14 +224,126 @@ function App() {
     : null;
 
   useEffect(() => {
-    invoke<string | null>("load_project")
-      .then((saved) => {
-        if (!saved) return;
-        const restored = normalizeProject(JSON.parse(saved) as Project);
+    Promise.all([
+      invoke<string | null>("load_project", { path: null }),
+      invoke<string | null>("load_recovery"),
+    ])
+      .then(([saved, recovery]) => {
+        const selected = recovery ?? saved;
+        if (!selected) return;
+        const restored = normalizeProject(JSON.parse(selected) as Project);
         replaceProject(restored);
+        setSavedRevision(recovery ? "" : restored.updatedAt);
+        setOperation({
+          tone: recovery ? "success" : "idle",
+          message: recovery
+            ? "Recovered autosaved project · save to keep it"
+            : "Project loaded",
+        });
       })
-      .catch(() => undefined);
+      .catch((error) =>
+        setOperation({
+          tone: "error",
+          message: `Project load failed · ${String(error)}`,
+        }),
+      )
+      .finally(() => setStartupComplete(true));
   }, [replaceProject]);
+
+  useEffect(() => {
+    if (!startupComplete || !dirty) return;
+    const timer = window.setTimeout(() => {
+      invoke("autosave_project", {
+        projectJson: JSON.stringify(project, null, 2),
+      }).catch((error) =>
+        setOperation({
+          tone: "error",
+          message: `Autosave failed · ${String(error)}`,
+        }),
+      );
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [dirty, project, startupComplete]);
+
+  const saveProject = async (saveAs = false) => {
+    let path = projectPath;
+    if (saveAs || !path) {
+      path = await save({
+        title: "Save FORM/AI project",
+        defaultPath: `${project.name}.formai.json`,
+        filters: [
+          { name: "FORM/AI project", extensions: ["formai.json", "json"] },
+        ],
+      });
+      if (!path) return;
+    }
+    setOperation({ tone: "busy", message: "Saving project…" });
+    try {
+      const savedPath = await invoke<string>("save_project", {
+        projectJson: JSON.stringify(project, null, 2),
+        path,
+      });
+      setProjectPath(savedPath);
+      setSavedRevision(project.updatedAt);
+      setOperation({ tone: "success", message: `Saved · ${savedPath}` });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Save failed · ${String(error)}`,
+      });
+    }
+  };
+
+  const openProject = async () => {
+    const path = await open({
+      title: "Open FORM/AI project",
+      multiple: false,
+      directory: false,
+      filters: [
+        { name: "FORM/AI project", extensions: ["formai.json", "json"] },
+      ],
+    });
+    if (!path) return;
+    try {
+      const contents = await invoke<string | null>("load_project", { path });
+      if (!contents) return;
+      const restored = normalizeProject(JSON.parse(contents) as Project);
+      replaceProject(restored);
+      setProjectPath(path);
+      setSavedRevision(restored.updatedAt);
+      await invoke("discard_recovery");
+      setOperation({ tone: "success", message: `Opened · ${path}` });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Open failed · ${String(error)}`,
+      });
+    }
+  };
+
+  const newProject = async () => {
+    const blank = createEmptyProject();
+    replaceProject(blank);
+    setProjectPath(null);
+    setSavedRevision("");
+    await invoke("discard_recovery").catch(() => undefined);
+    setOperation({ tone: "idle", message: "New project" });
+  };
+
+  useEffect(() => {
+    invoke<{ available: boolean; message: string }>("render_capabilities")
+      .then((capabilities) => {
+        setRendererAvailable(capabilities.available);
+        setRendererMessage(capabilities.message);
+      })
+      .catch((error) => setRendererMessage(String(error)));
+    invoke<{ available: boolean; message: string }>("ai_capabilities")
+      .then((capabilities) => {
+        setAiAvailable(capabilities.available);
+        setAiMessage(capabilities.message);
+      })
+      .catch((error) => setAiMessage(String(error)));
+  }, []);
 
   const runOperation = async (
     label: string,
@@ -275,19 +408,68 @@ function App() {
       });
     }
   };
-  const runAiDemo = () => {
-    const offset = project.walls.length - 3;
-    createWall([-2, 0, 4 + offset], [2, 0, 4 + offset]);
-    setOperation({
-      tone: "success",
-      message: "AI command committed · 4m wall created",
-    });
-  };
-  const previewRender = () =>
+  const requestAiProposal = async () => {
+    if (!aiAvailable) {
+      setOperation({ tone: "error", message: aiMessage });
+      return;
+    }
     setOperation({
       tone: "busy",
-      message: "Render manifest ready · configure Blender to start Cycles",
+      message: "Local AI is preparing a command proposal…",
     });
+    try {
+      const proposal = await invoke<ModelTransaction>(
+        "propose_ai_transaction",
+        {
+          prompt: aiPrompt,
+          contextJson: JSON.stringify(createAiProjectContext(project)),
+        },
+      );
+      setAiProposal({ ...proposal, source: "ai" });
+      setOperation({
+        tone: "success",
+        message: `AI proposal ready · review ${proposal.commands.length} command${proposal.commands.length === 1 ? "" : "s"}`,
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `AI proposal failed · ${String(error)}`,
+      });
+    }
+  };
+  const confirmAiProposal = () => {
+    if (!aiProposal) return;
+    const result = applyTransaction(aiProposal);
+    if (result.ok) setAiProposal(null);
+    setOperation({
+      tone: result.ok ? "success" : "error",
+      message: result.ok
+        ? "AI transaction committed · undo reverses the complete proposal"
+        : `AI proposal rejected · ${result.error}`,
+    });
+  };
+  const previewRender = async () => {
+    if (!rendererAvailable) {
+      setOperation({ tone: "error", message: rendererMessage });
+      return;
+    }
+    setOperation({ tone: "busy", message: "Rendering photoreal preview…" });
+    try {
+      const result = await invoke<{ outputPath: string; jobPath: string }>(
+        "render_scene",
+        { sceneJson: JSON.stringify(createRenderScene(project, "preview")) },
+      );
+      setOperation({
+        tone: "success",
+        message: `Render complete · ${result.outputPath}`,
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Render failed · ${String(error)}`,
+      });
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -416,12 +598,20 @@ function App() {
           </div>
         </div>
         <div className="project-identity">
-          <button className="project-switcher">
+          <button
+            className="project-switcher"
+            onClick={openProject}
+            title="Open project"
+          >
             <span>{project.name}</span>
             <ChevronDown size={14} />
           </button>
-          <div className="save-state">
-            <span className="status-dot" /> Saved locally
+          <div
+            className="save-state"
+            title={projectPath ?? "Not saved to a project file"}
+          >
+            <span className={`status-dot ${dirty ? "busy" : "success"}`} />{" "}
+            {dirty ? "Unsaved changes" : "Saved locally"}
           </div>
         </div>
         <div className="header-actions">
@@ -444,11 +634,30 @@ function App() {
           <span className="divider" />
           <button
             className="quiet-button"
-            onClick={() => runOperation("Save", "save_project")}
+            onClick={() => void newProject()}
+            title="New project"
+          >
+            <Plus size={15} /> New
+          </button>
+          <button
+            className="quiet-button"
+            onClick={() => void saveProject()}
+            title="Save (use project name to open)"
           >
             <Save size={15} /> Save
           </button>
-          <button className="render-button" onClick={previewRender}>
+          <button
+            className="quiet-button"
+            onClick={() => void saveProject(true)}
+            title="Save As"
+          >
+            Save As
+          </button>
+          <button
+            className="render-button"
+            onClick={() => void previewRender()}
+            title={rendererMessage}
+          >
             <Sun size={15} /> Render <span>Preview</span>
           </button>
           <button className="icon-button">
@@ -941,12 +1150,34 @@ function App() {
             <div className="ai-heading">
               <WandSparkles size={16} />
               <strong>Design assistant</strong>
-              <span>Local preview</span>
+              <span>{aiAvailable ? "Local" : "Not installed"}</span>
             </div>
-            <p>Structured changes use the same undoable commands.</p>
-            <button onClick={runAiDemo}>
-              <Sparkles size={14} /> Try “Add a 4m wall”
-            </button>
+            <p title={aiMessage}>
+              AI proposes validated commands; you confirm before execution.
+            </p>
+            <input
+              value={aiPrompt}
+              onChange={(event) => setAiPrompt(event.target.value)}
+              aria-label="AI design request"
+            />
+            {aiProposal ? (
+              <div className="ai-proposal">
+                <small>
+                  {aiProposal.commands
+                    .map((command) => command.type)
+                    .join(" · ")}
+                </small>
+                <button onClick={confirmAiProposal}>
+                  <Sparkles size={14} /> Confirm {aiProposal.commands.length}{" "}
+                  command{aiProposal.commands.length === 1 ? "" : "s"}
+                </button>
+                <button onClick={() => setAiProposal(null)}>Discard</button>
+              </div>
+            ) : (
+              <button onClick={() => void requestAiProposal()}>
+                <Sparkles size={14} /> Propose changes
+              </button>
+            )}
           </div>
         </aside>
       </section>
@@ -1306,6 +1537,26 @@ function EntityInspector({
             loops. Edit Profile (E) changes vertices and edges; Delete removes
             the selected opening.
           </small>
+        </section>
+      )}
+      {hasMaterial && (
+        <section className="property-section">
+          <h3>Material</h3>
+          <label>
+            <span>PBR finish</span>
+            <select
+              value={entity.material}
+              onChange={(event) =>
+                update(entity.id, { material: event.target.value })
+              }
+            >
+              {Object.values(MATERIAL_CATALOG).map((material) => (
+                <option key={material.id} value={material.id}>
+                  {material.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </section>
       )}
       <section className="property-section">

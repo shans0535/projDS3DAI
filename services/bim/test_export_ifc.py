@@ -11,7 +11,7 @@ from export_ifc import export_project
 class ExportIfcTest(unittest.TestCase):
     def test_exports_architectural_elements_and_relationships(self):
         project = {
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "id": "test",
             "name": "Test House",
             "units": "metric",

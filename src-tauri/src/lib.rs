@@ -1,11 +1,17 @@
+mod ai;
 mod geometry;
+mod render;
 
 use printpdf::{
     BuiltinFont, Line, LinePoint, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions,
     Point, Pt, TextItem,
 };
 use serde_json::Value;
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 use tauri::{AppHandle, Manager};
 
 fn projects_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -22,32 +28,122 @@ fn project_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(projects_dir(app)?.join("active.formai.json"))
 }
 
+fn recovery_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(projects_dir(app)?.join("recovery.formai.json"))
+}
+
+fn validate_project_json(project_json: &str) -> Result<Value, String> {
+    let project: Value = serde_json::from_str(project_json).map_err(|error| error.to_string())?;
+    if !matches!(
+        project.get("schemaVersion").and_then(Value::as_u64),
+        Some(1 | 2)
+    ) {
+        return Err("Unsupported project schema version".into());
+    }
+    if project.get("id").and_then(Value::as_str).is_none()
+        || project.get("name").and_then(Value::as_str).is_none()
+    {
+        return Err("Project must contain string id and name fields".into());
+    }
+    Ok(project)
+}
+
+fn backup_path(path: &Path, index: usize) -> PathBuf {
+    PathBuf::from(format!("{}.bak{index}", path.to_string_lossy()))
+}
+
+fn rotate_backups(path: &Path) -> Result<(), String> {
+    for index in (1..=3).rev() {
+        let destination = backup_path(path, index);
+        let source = if index == 1 {
+            path.to_path_buf()
+        } else {
+            backup_path(path, index - 1)
+        };
+        if source.exists() {
+            if destination.exists() {
+                fs::remove_file(&destination).map_err(|error| error.to_string())?;
+            }
+            fs::copy(source, destination).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn atomic_write(path: &Path, contents: &str, keep_backups: bool) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    if keep_backups && path.exists() {
+        rotate_backups(path)?;
+    }
+    let temporary = PathBuf::from(format!("{}.tmp", path.to_string_lossy()));
+    fs::write(&temporary, contents).map_err(|error| error.to_string())?;
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
+    }
+    fs::rename(&temporary, path).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
-fn save_project(app: AppHandle, project_json: String) -> Result<String, String> {
-    let _: serde_json::Value =
-        serde_json::from_str(&project_json).map_err(|error| error.to_string())?;
-    let path = project_path(&app)?;
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, project_json).map_err(|error| error.to_string())?;
-    fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
+fn save_project(
+    app: AppHandle,
+    project_json: String,
+    path: Option<String>,
+) -> Result<String, String> {
+    validate_project_json(&project_json)?;
+    let path = path.map(PathBuf::from).unwrap_or(project_path(&app)?);
+    atomic_write(&path, &project_json, true)?;
+    let recovery = recovery_path(&app)?;
+    if recovery.exists() {
+        fs::remove_file(recovery).map_err(|error| error.to_string())?;
+    }
     Ok(path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
-fn load_project(app: AppHandle) -> Result<Option<String>, String> {
-    let path = project_path(&app)?;
+fn autosave_project(app: AppHandle, project_json: String) -> Result<String, String> {
+    validate_project_json(&project_json)?;
+    let path = recovery_path(&app)?;
+    atomic_write(&path, &project_json, false)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn load_project(app: AppHandle, path: Option<String>) -> Result<Option<String>, String> {
+    let path = path.map(PathBuf::from).unwrap_or(project_path(&app)?);
     if !path.exists() {
         return Ok(None);
     }
-    fs::read_to_string(path)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    validate_project_json(&contents)?;
+    Ok(Some(contents))
+}
+
+#[tauri::command]
+fn load_recovery(app: AppHandle) -> Result<Option<String>, String> {
+    let path = recovery_path(&app)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    validate_project_json(&contents)?;
+    Ok(Some(contents))
+}
+
+#[tauri::command]
+fn discard_recovery(app: AppHandle) -> Result<(), String> {
+    let path = recovery_path(&app)?;
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
 fn export_ifc(app: AppHandle, project_json: String) -> Result<String, String> {
     let source = project_path(&app)?;
-    save_project(app.clone(), project_json)?;
+    save_project(app.clone(), project_json, None)?;
     let output = source.with_extension("ifc");
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -429,7 +525,7 @@ fn create_pdf(project: &Value) -> Result<Vec<u8>, String> {
 fn export_pdf(app: AppHandle, project_json: String) -> Result<String, String> {
     let project: Value = serde_json::from_str(&project_json).map_err(|error| error.to_string())?;
     let source = project_path(&app)?;
-    save_project(app, project_json)?;
+    save_project(app, project_json, None)?;
     let output = source.with_extension("pdf");
     fs::write(&output, create_pdf(&project)?).map_err(|error| error.to_string())?;
     Ok(output.to_string_lossy().into_owned())
@@ -439,6 +535,7 @@ fn export_pdf(app: AppHandle, project_json: String) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let worker = geometry::resolve_worker(app.handle()).map_err(std::io::Error::other)?;
             app.manage(geometry::GeometryService::new(worker));
@@ -446,10 +543,17 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             save_project,
+            autosave_project,
             load_project,
+            load_recovery,
+            discard_recovery,
             export_ifc,
             export_pdf,
-            geometry::geometry_request
+            geometry::geometry_request,
+            render::render_capabilities,
+            render::render_scene,
+            ai::ai_capabilities,
+            ai::propose_ai_transaction
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

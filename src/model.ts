@@ -251,6 +251,61 @@ export type Project = {
   updatedAt: string;
 };
 
+export const createEmptyProject = (name = "Untitled project"): Project => {
+  const level: Level = {
+    id: crypto.randomUUID(),
+    name: "Ground floor",
+    elevation: 0,
+  };
+  const projectId = crypto.randomUUID();
+  return {
+    schemaVersion: 2,
+    id: projectId,
+    name,
+    units: "metric",
+    level,
+    levels: [level],
+    activeLevelId: level.id,
+    walls: [],
+    slabs: [],
+    roofs: [],
+    openings: [],
+    rooms: [],
+    stairs: [],
+    grids: [],
+    columns: [],
+    beams: [],
+    directSolids: [],
+    componentDefinitions: [],
+    componentInstances: [],
+    dimensions: [],
+    annotations: [],
+    roomTags: [],
+    sectionCallouts: [],
+    sheets: [
+      {
+        id: crypto.randomUUID(),
+        number: "A-101",
+        name: "Plans and sections",
+        paper: "A3",
+        revision: "00",
+        views: [
+          {
+            id: crypto.randomUUID(),
+            name: "Ground floor plan",
+            kind: "plan",
+            levelId: level.id,
+            scale: 100,
+            position: [20, 20],
+            size: [270, 220],
+          },
+        ],
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+};
+
 export type EditorTool =
   | "select"
   | "wall"

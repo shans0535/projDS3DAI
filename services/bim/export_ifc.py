@@ -37,7 +37,7 @@ def assign_body(model, product, representation, matrix, storey=None) -> None:
 
 def export_project(input_path: Path, output_path: Path) -> None:
     data = json.loads(input_path.read_text(encoding="utf-8"))
-    if data.get("schemaVersion") != 1:
+    if data.get("schemaVersion") not in (1, 2):
         raise ValueError("Unsupported project schema version")
     data.setdefault("slabs", [])
     data.setdefault("roofs", [])

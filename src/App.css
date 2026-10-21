@@ -588,6 +588,8 @@ button {
 }
 .viewport canvas {
   display: block;
+  width: 100% !important;
+  height: 100% !important;
 }
 .viewport.is-drawing canvas {
   cursor: crosshair;
@@ -951,6 +953,29 @@ button {
 .ai-panel p {
   font-size: 8px;
   color: #777;
+}
+.ai-panel > input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 7px;
+  border: 1px solid #42382f;
+  border-radius: 3px;
+  background: #191a1b;
+  color: #c9c3ba;
+  padding: 7px 8px;
+  font: 400 8px "DM Mono";
+}
+.ai-panel > input:focus {
+  outline: 1px solid #785538;
+}
+.ai-proposal {
+  display: grid;
+  gap: 6px;
+}
+.ai-proposal small {
+  color: #a39a91;
+  font: 400 7px "DM Mono";
+  overflow-wrap: anywhere;
 }
 .ai-panel button {
   width: 100%;

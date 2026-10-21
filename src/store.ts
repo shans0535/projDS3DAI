@@ -36,6 +36,11 @@ import {
   normalizeProject,
   synchronizeExtrusionGeometry,
 } from "./model";
+import {
+  applyModelTransaction,
+  type ModelTransaction,
+  type TransactionResult,
+} from "./model-command";
 
 const now = () => new Date().toISOString();
 const translated = (point: Vec3, delta: Vec3): Vec3 => [
@@ -265,6 +270,7 @@ type EditorState = {
     operandHashes: [string, string],
     result: DirectSolid,
   ) => boolean;
+  applyTransaction: (transaction: ModelTransaction) => TransactionResult;
   undo: () => void;
   redo: () => void;
 };
@@ -1748,6 +1754,24 @@ export const useEditorStore = create<EditorState>((set) => ({
       };
     });
     return committed;
+  },
+  applyTransaction: (transaction) => {
+    let outcome: TransactionResult = {
+      ok: false,
+      error: "Transaction was not evaluated",
+    };
+    set((state) => {
+      outcome = applyModelTransaction(state.project, transaction);
+      if (!outcome.ok) return state;
+      return {
+        ...commit(state, outcome.project),
+        selectedId: outcome.affectedIds[outcome.affectedIds.length - 1] ?? null,
+        selectedIds: outcome.affectedIds.filter((id) =>
+          allIds(outcome.ok ? outcome.project : state.project).includes(id),
+        ),
+      };
+    });
+    return outcome;
   },
   undo: () =>
     set((state) => {

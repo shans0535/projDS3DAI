@@ -1,0 +1,132 @@
+﻿[
+    {
+        "path":  "ai/README.txt",
+        "bytes":  306,
+        "sha256":  "901197b7d3c4ee53daa66608cc61c656e4538462cc6c91439fa8f8b54a4ee707"
+    },
+    {
+        "path":  "geometry-occt/formai-geometry-occt.exe",
+        "bytes":  274944,
+        "sha256":  "232f86f710ebb220975b684b5e212b162685b9067d2f48acd25a3bd244088de0"
+    },
+    {
+        "path":  "geometry-occt/jemalloc.dll",
+        "bytes":  498176,
+        "sha256":  "ea0cfcf6a12bb3863961074547c958fd978aa3f800244cc4fe2847b127c4df5e"
+    },
+    {
+        "path":  "geometry-occt/JEMALLOC-LICENSE.txt",
+        "bytes":  1736,
+        "sha256":  "e1812a56f610d7d2fb42527fef8f7857927bc732a3476e8e1999c1f677f69518"
+    },
+    {
+        "path":  "geometry-occt/JEMALLOC-PACKAGE.txt",
+        "bytes":  310,
+        "sha256":  "053ff5624f6f592ac43fe4f785acd3c3dba546e9b304eb8a249962fa10e5c62c"
+    },
+    {
+        "path":  "geometry-occt/JEMALLOC-SPDX.json",
+        "bytes":  5183,
+        "sha256":  "50e2477d72f1a556eb67ca4c0eaf964ceaaf8dfad078b0942e6e74fec36bb77d"
+    },
+    {
+        "path":  "geometry-occt/manifest.json",
+        "bytes":  3805,
+        "sha256":  "099ede80347645ad4a8b5e75f30ed14855cd99e09a7970a455dbf4a7e1c96715"
+    },
+    {
+        "path":  "geometry-occt/OCCT-LGPL-2.1.txt",
+        "bytes":  26434,
+        "sha256":  "e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c"
+    },
+    {
+        "path":  "geometry-occt/OCCT-LGPL-EXCEPTION-1.0.txt",
+        "bytes":  663,
+        "sha256":  "04580a884ea6cea294402649ff7b5cbb167d47462d1340a4ed33e550db10a81b"
+    },
+    {
+        "path":  "geometry-occt/tbb12.dll",
+        "bytes":  322048,
+        "sha256":  "887888a0c2ffe7f64718d4eea2a10ce41c68dec1a954db3a62646adeee66c0ad"
+    },
+    {
+        "path":  "geometry-occt/TBB-LICENSE.txt",
+        "bytes":  11357,
+        "sha256":  "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+        "path":  "geometry-occt/THIRD_PARTY_NOTICES.txt",
+        "bytes":  2846,
+        "sha256":  "62a1bf4403647304195bcffc07c6290287781f98e7bb67fc07fcb0df869d7f37"
+    },
+    {
+        "path":  "geometry-occt/TKBO.dll",
+        "bytes":  1927168,
+        "sha256":  "a2dcebc485f6bf96bef090c9b6831f3dfa97a34f3e66ae3580b2e54d545122c3"
+    },
+    {
+        "path":  "geometry-occt/TKBool.dll",
+        "bytes":  3514880,
+        "sha256":  "1834a0f8e4189563e6ed66ed8a0b50c12a2a673be729d309e6ede287b9fc4480"
+    },
+    {
+        "path":  "geometry-occt/TKBRep.dll",
+        "bytes":  2081280,
+        "sha256":  "2c83d3d7189db21cdd40390061312c7fe42cdee6d2b5af8e2dced849ff1960e9"
+    },
+    {
+        "path":  "geometry-occt/TKernel.dll",
+        "bytes":  1712640,
+        "sha256":  "b2ff9d190e21c5bbbc4e57a9415740953603c4ab62f02f4f48f906c1cae1e734"
+    },
+    {
+        "path":  "geometry-occt/TKG2d.dll",
+        "bytes":  417792,
+        "sha256":  "4c29d2953b0b95add3c609358883dae1d0451771f7887650eea917c8428bf1c6"
+    },
+    {
+        "path":  "geometry-occt/TKG3d.dll",
+        "bytes":  1308160,
+        "sha256":  "47138ffdd809a19ce465a839a7122edb5ec067486d33e2e4772189faf3ea501b"
+    },
+    {
+        "path":  "geometry-occt/TKGeomAlgo.dll",
+        "bytes":  4057088,
+        "sha256":  "9dfc95df94b11ed2a766e859031cf688ccf33fdab6bbb30a1e56b8121023897d"
+    },
+    {
+        "path":  "geometry-occt/TKGeomBase.dll",
+        "bytes":  4221952,
+        "sha256":  "54f756adb73bb0cc7678a476cfa3d3680e1b8e5f8c3f7754ef601ab7f764881d"
+    },
+    {
+        "path":  "geometry-occt/TKMath.dll",
+        "bytes":  1408512,
+        "sha256":  "e626d935894d59eae402c68f57a472767f368731f57f0f17f2042b8510f90134"
+    },
+    {
+        "path":  "geometry-occt/TKMesh.dll",
+        "bytes":  617984,
+        "sha256":  "81cb7ec0d401abcf86eb5090c02205f67e2471f6c30b62e262e73fbd0bb21ce5"
+    },
+    {
+        "path":  "geometry-occt/TKPrim.dll",
+        "bytes":  309248,
+        "sha256":  "2fb615caf7efe8c7285263e3b6104c64683ac90c2a4fb3db1f8c437a77eb08f3"
+    },
+    {
+        "path":  "geometry-occt/TKShHealing.dll",
+        "bytes":  2443776,
+        "sha256":  "b8e16f7a04a494232e9d3ba639d2cac466a44fbf8f6fefedfc1714ff4be5f309"
+    },
+    {
+        "path":  "geometry-occt/TKTopAlgo.dll",
+        "bytes":  2346496,
+        "sha256":  "19a39d9573ae32ed16f52f0ae2802d450863569ca306064ca2cf10fa368a44e1"
+    },
+    {
+        "path":  "render/README.txt",
+        "bytes":  236,
+        "sha256":  "ec8cf7a4f3968264ca1d05aedc1b04ce01aeccce9da6b8f302e735c3e39d34ba"
+    }
+]

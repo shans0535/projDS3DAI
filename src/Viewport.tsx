@@ -9,6 +9,7 @@ import {
   type GeometryMesh,
 } from "./geometry-client";
 import type { HostedOpening, Roof, Stair, Vec3, Wall } from "./model";
+import { materialDefinition } from "./materials";
 const disposeObjectResources = (root: THREE.Object3D) => {
   const materials = new Set<THREE.Material>();
   root.traverse((object) => {
@@ -31,18 +32,15 @@ const clearAndDispose = (group: THREE.Group) => {
   group.clear();
 };
 
-const materialFor = (kind: string, selected: boolean) =>
-  new THREE.MeshStandardMaterial({
-    color: selected
-      ? 0xe5a96a
-      : kind === "concrete"
-        ? 0x77736d
-        : kind === "timber"
-          ? 0x927052
-          : 0xd8d1c4,
-    roughness: selected ? 0.5 : 0.82,
+const materialFor = (kind: string, selected: boolean) => {
+  const definition = materialDefinition(kind);
+  return new THREE.MeshStandardMaterial({
+    color: selected ? 0xe5a96a : new THREE.Color(...definition.baseColor),
+    roughness: selected ? 0.5 : definition.roughness,
+    metalness: selected ? 0 : definition.metallic,
     emissive: selected ? 0x39200d : 0x000000,
   });
+};
 
 export type ViewMode = "perspective" | "plan" | "section";
 const geometryFromOcct = (mesh: GeometryMesh) => {
@@ -266,7 +264,7 @@ export function Viewport({
         camera.bottom = -10;
       }
       camera.updateProjectionMatrix();
-      renderer.setSize(host.clientWidth, host.clientHeight, false);
+      renderer.setSize(host.clientWidth, host.clientHeight);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
