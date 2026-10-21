@@ -1,0 +1,9 @@
+﻿LuxCoreRender 2.11.2 (Apache-2.0)
+Source commit: b872186d2fe995a762f73708c606847eed55843e
+Intel Embree 4.4.1 (Apache-2.0)
+Intel Open Image Denoise 2.5.0 (Apache-2.0)
+oneTBB 2023.0.0 (Apache-2.0)
+Dependency source: https://github.com/LuxCoreRender/LuxCoreDeps/releases/tag/v2.2.3
+Release asset: https://github.com/LuxCoreRender/LuxCore/releases/download/samples-v2.11.2/LuxCore-Samples-Windows-X64.zip
+Published archive SHA-256: 507569ec86cb75a9a3301c8cf5eac0c5ed6db483b9792fea183a0b55c9897797
+See COPYING.txt for the Apache License 2.0 text.

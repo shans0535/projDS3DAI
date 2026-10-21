@@ -15,10 +15,23 @@ nlohmann/json 3.12.0 — MIT (vendored native worker header)
 Blender — GPL-2.0-or-later (optional external worker; not currently bundled)
 Cycles — Apache-2.0 (accessed through Blender)
 llama.cpp — MIT (optional replaceable local AI runtime; not currently bundled)
-LuxCoreRender — Apache-2.0 (optional replaceable rendering runtime; not currently bundled)
-Intel Open Image Denoise — Apache-2.0 (optional replaceable denoising runtime; not currently bundled)
+LuxCoreRender 2.11.2 — Apache-2.0 (separately replaceable rendering runtime)
+Intel Embree 4.4.1 — Apache-2.0 (LuxCore CPU ray-tracing runtime)
+Intel Open Image Denoise 2.5.0 — Apache-2.0 (LuxCore integrated denoising runtime)
+oneTBB 2023.0.0 — Apache-2.0 (LuxCore task runtime)
 
-Exact npm, Cargo, and staged-runtime versions are recorded by scripts/generate-sbom.ps1 in a CycloneDX SBOM. AI model weights are never silently bundled: staging requires source and license provenance plus a SHA-256 hash.
+Exact npm, Cargo, and staged-runtime versions are recorded by scripts/generate-sbom.mjs in a CycloneDX SBOM. AI model weights are never silently bundled: staging requires source and license provenance plus a SHA-256 hash.
+
+LUXCORE RENDER NOTICE
+FORM/AI Studio distributes LuxCoreRender as a separately replaceable native worker runtime. The packaged render directory includes LuxCoreRender 2.11.2, Embree 4.4.1, Intel Open Image Denoise 2.5.0, and oneTBB 2023.0.0 binaries under Apache-2.0, plus the full Apache license, this notice, per-file SHA-256 provenance, and the runtime checksum manifest.
+
+Exact upstream release:
+https://github.com/LuxCoreRender/LuxCore/releases/tag/samples-v2.11.2
+Official Windows samples archive:
+https://github.com/LuxCoreRender/LuxCore/releases/download/samples-v2.11.2/LuxCore-Samples-Windows-X64.zip
+SHA-256: 507569ec86cb75a9a3301c8cf5eac0c5ed6db483b9792fea183a0b55c9897797
+LuxCore source commit: b872186d2fe995a762f73708c606847eed55843e
+LuxCoreDeps release: https://github.com/LuxCoreRender/LuxCoreDeps/releases/tag/v2.2.3
 
 OCCT NOTICE
 FORM/AI Studio uses facilities provided by Open CASCADE Technology 8.0.1. OCCT is dynamically linked only inside the separately replaceable formai-geometry-occt worker. The application communicates with that worker through a documented data protocol and does not statically link OCCT into the Rust application.

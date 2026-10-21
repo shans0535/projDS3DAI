@@ -7,8 +7,12 @@ param(
   [string]$ModelSource,
   [string]$RuntimeLicense,
   [string]$RuntimeSource,
-  [string]$RenderLicense,
-  [string]$RenderSource,
+  [string]$RenderWorkerLicense,
+  [string]$RenderWorkerSource,
+  [string]$LuxCoreLicense,
+  [string]$LuxCoreSource,
+  [string]$LuxCoreVersion,
+  [string]$LuxCoreArchiveSha256,
   [string]$ResourceRoot
 )
 
@@ -52,27 +56,62 @@ if ($AiModel) {
     sha256 = (Get-FileHash (Join-Path $ModelStage 'assistant.gguf') -Algorithm SHA256).Hash.ToLowerInvariant()
   } | ConvertTo-Json | Set-Content (Join-Path $ModelStage 'provenance.json') -Encoding UTF8
 }
+$RenderComponents = @()
 if ($RenderWorker) {
-  if (-not $RenderLicense -or -not $RenderSource) {
-    throw 'Staging the render worker requires -RenderLicense and -RenderSource provenance.'
+  if (-not $RenderWorkerLicense -or -not $RenderWorkerSource) {
+    throw 'Staging the render worker requires -RenderWorkerLicense and -RenderWorkerSource provenance.'
   }
-  $RenderStage = Join-Path $ResourceRoot 'render\formai-render-worker.exe'
-  Copy-VerifiedFile $RenderWorker $RenderStage
-  [ordered]@{
-    source = $RenderSource
-    license = $RenderLicense
-    file = 'formai-render-worker.exe'
-    sha256 = (Get-FileHash $RenderStage -Algorithm SHA256).Hash.ToLowerInvariant()
-  } | ConvertTo-Json | Set-Content (Join-Path $ResourceRoot 'render\provenance.json') -Encoding UTF8
+  $RenderWorkerStage = Join-Path $ResourceRoot 'render\formai-render-worker.exe'
+  Copy-VerifiedFile $RenderWorker $RenderWorkerStage
+  $RenderComponents += [ordered]@{
+    name = 'FORM AI render worker'
+    source = $RenderWorkerSource
+    license = $RenderWorkerLicense
+    files = @([ordered]@{
+      file = 'formai-render-worker.exe'
+      sha256 = (Get-FileHash $RenderWorkerStage -Algorithm SHA256).Hash.ToLowerInvariant()
+    })
+  }
 }
 if ($RenderRuntimeDirectory) {
+  if (-not $LuxCoreLicense -or -not $LuxCoreSource -or -not $LuxCoreVersion -or -not $LuxCoreArchiveSha256) {
+    throw 'Staging LuxCore requires -LuxCoreLicense, -LuxCoreSource, -LuxCoreVersion, and -LuxCoreArchiveSha256 provenance.'
+  }
+  if ($LuxCoreArchiveSha256 -notmatch '^[a-fA-F0-9]{64}$') {
+    throw 'LuxCore archive SHA-256 must contain exactly 64 hexadecimal characters.'
+  }
   if (-not (Test-Path $RenderRuntimeDirectory -PathType Container)) {
     throw "Render runtime directory does not exist: $RenderRuntimeDirectory"
   }
+  $RenderRuntimeDirectory = (Resolve-Path $RenderRuntimeDirectory).Path.TrimEnd('\', '/')
   $RenderStage = Join-Path $ResourceRoot 'render'
-  Get-ChildItem $RenderRuntimeDirectory -File | ForEach-Object {
-    Copy-Item $_.FullName (Join-Path $RenderStage $_.Name) -Force
+  New-Item -ItemType Directory -Force $RenderStage | Out-Null
+  $RuntimeFiles = @()
+  Get-ChildItem $RenderRuntimeDirectory -File -Recurse | ForEach-Object {
+    $RelativePath = $_.FullName.Substring($RenderRuntimeDirectory.Length).TrimStart('\', '/').Replace('\', '/')
+    $Destination = Join-Path $RenderStage ($RelativePath.Replace('/', '\'))
+    New-Item -ItemType Directory -Force (Split-Path -Parent $Destination) | Out-Null
+    Copy-Item $_.FullName $Destination -Force
+    $RuntimeFiles += [ordered]@{
+      file = $RelativePath
+      sha256 = (Get-FileHash $Destination -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
   }
+  if ($RuntimeFiles.Count -eq 0) { throw 'Render runtime directory is empty.' }
+  $RenderComponents += [ordered]@{
+    name = 'LuxCoreRender runtime'
+    source = $LuxCoreSource
+    version = $LuxCoreVersion
+    license = $LuxCoreLicense
+    archiveSha256 = $LuxCoreArchiveSha256.ToLowerInvariant()
+    files = $RuntimeFiles
+  }
+}
+if ($RenderComponents.Count -gt 0) {
+  [ordered]@{
+    schemaVersion = 1
+    components = $RenderComponents
+  } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $ResourceRoot 'render\provenance.json') -Encoding UTF8
 }
 
 $Manifest = Get-ChildItem $ResourceRoot -File -Recurse |

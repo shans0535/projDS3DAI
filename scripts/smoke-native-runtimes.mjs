@@ -65,8 +65,26 @@ try {
         sunIntensity: 3,
         skyIntensity: 0.75,
       },
-      materials: {},
-      primitives: [],
+      materials: {
+        plaster: {
+          id: "plaster",
+          label: "Warm plaster",
+          baseColor: [0.69, 0.64, 0.56],
+          roughness: 0.84,
+          metallic: 0,
+          densityKgM3: 900,
+        },
+      },
+      primitives: [
+        {
+          id: "wall-1",
+          kind: "box",
+          size: [4, 3, 0.2],
+          position: [0, 1.5, 0],
+          rotationY: 0,
+          material: "plaster",
+        },
+      ],
     }),
   );
 
@@ -89,8 +107,20 @@ try {
   );
   const png = readFileSync(outputPath);
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  if (png.length <= signature.length || !png.subarray(0, 8).equals(signature)) {
+  if (png.length <= 24 || !png.subarray(0, 8).equals(signature)) {
     throw new Error("Render adapter did not produce a valid PNG signature");
+  }
+  if (realRender) {
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    if (width !== 320 || height !== 240) {
+      throw new Error(`Real render dimensions were ${width}x${height}, expected 320x240`);
+    }
+    const config = readFileSync(join(workspace, "luxcore-job", "render.cfg"), "utf8");
+    const scene = readFileSync(join(workspace, "luxcore-job", "scene.scn"), "utf8");
+    if (!config.includes("INTEL_OIDN") || !scene.includes("inlinedmesh")) {
+      throw new Error("Real render did not preserve the expected LuxCore adapter files");
+    }
   }
 
   let aiCommand = realLlama;

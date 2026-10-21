@@ -1,0 +1,65 @@
+﻿{
+    "schemaVersion":  1,
+    "components":  [
+                       {
+                           "name":  "FORM AI render worker",
+                           "source":  "native/render-worker at the current repository revision",
+                           "license":  "FORM AI Studio commercial distribution terms",
+                           "files":  [
+                                         {
+                                             "file":  "formai-render-worker.exe",
+                                             "sha256":  "804e36be3679566df5e2b90f40fb9a3862c871063cda5d462b0a1b4a06901a33"
+                                         }
+                                     ]
+                       },
+                       {
+                           "name":  "LuxCoreRender runtime",
+                           "source":  "https://github.com/LuxCoreRender/LuxCore/releases/tag/samples-v2.11.2; source commit b872186d2fe995a762f73708c606847eed55843e",
+                           "version":  "2.11.2 (LuxCoreDeps 2.2.3)",
+                           "license":  "Apache-2.0; bundled COPYING.txt and THIRD_PARTY_NOTICES.txt",
+                           "archiveSha256":  "507569ec86cb75a9a3301c8cf5eac0c5ed6db483b9792fea183a0b55c9897797",
+                           "files":  [
+                                         {
+                                             "file":  "COPYING.txt",
+                                             "sha256":  "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+                                         },
+                                         {
+                                             "file":  "embree4.dll",
+                                             "sha256":  "f477315fe0c2e6cf05dffb90ee45bfc24959d8f15714aa2cadd3c2931bd53c86"
+                                         },
+                                         {
+                                             "file":  "luxcore.dll",
+                                             "sha256":  "2d49100e749c5a256322cb4635cb34bb054f0595ee7e957c7bbe4d4645dfae99"
+                                         },
+                                         {
+                                             "file":  "luxcoreconsole.exe",
+                                             "sha256":  "137d3be23a32fef9d40c48f6f9bf36c40d5fbb1f09efa7c6b1daaaacdfaffa71"
+                                         },
+                                         {
+                                             "file":  "LuxOpenImageDenoise.dll",
+                                             "sha256":  "3251dcdb742493a7d86b2daf6dd6fb02c7aa2279b688a041d3b65733d0641270"
+                                         },
+                                         {
+                                             "file":  "LuxOpenImageDenoise_core.dll",
+                                             "sha256":  "de4668a98e437ea27dd599c028fd1b270335320ce3c2b6c7d184718bac2da9b7"
+                                         },
+                                         {
+                                             "file":  "LuxOpenImageDenoise_device_cpu.dll",
+                                             "sha256":  "f4630884ee83a18f4fa2818153361e5caa4a130e5ccfcedd0e9a648e72954fca"
+                                         },
+                                         {
+                                             "file":  "tbb12.dll",
+                                             "sha256":  "992b9b0d049d6ec37a5dafade96d838d5aea123b510fdeee140ae358e436665f"
+                                         },
+                                         {
+                                             "file":  "tbbmalloc.dll",
+                                             "sha256":  "a31901f7c544ba3168d8897966b3e4f029157611ec80fb990fd4193bce1a67a9"
+                                         },
+                                         {
+                                             "file":  "THIRD_PARTY_NOTICES.txt",
+                                             "sha256":  "e8cc753f9066ed4ab7db48d351d1e07811e0cc6b1c06db3309810bcd242dcce9"
+                                         }
+                                     ]
+                       }
+                   ]
+}

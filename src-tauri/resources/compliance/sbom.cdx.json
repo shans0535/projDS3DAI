@@ -262,11 +262,131 @@
     },
     {
       "type": "file",
+      "name": "render/COPYING.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/embree4.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f477315fe0c2e6cf05dffb90ee45bfc24959d8f15714aa2cadd3c2931bd53c86"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/formai-render-worker.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "804e36be3679566df5e2b90f40fb9a3862c871063cda5d462b0a1b4a06901a33"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/luxcore.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d49100e749c5a256322cb4635cb34bb054f0595ee7e957c7bbe4d4645dfae99"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/luxcoreconsole.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "137d3be23a32fef9d40c48f6f9bf36c40d5fbb1f09efa7c6b1daaaacdfaffa71"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/LuxOpenImageDenoise_core.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de4668a98e437ea27dd599c028fd1b270335320ce3c2b6c7d184718bac2da9b7"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/LuxOpenImageDenoise_device_cpu.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f4630884ee83a18f4fa2818153361e5caa4a130e5ccfcedd0e9a648e72954fca"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/LuxOpenImageDenoise.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3251dcdb742493a7d86b2daf6dd6fb02c7aa2279b688a041d3b65733d0641270"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/provenance.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "43c1a8aa793b71342e18840d8fb1aa83202ff86710cd57fffa969a5d3896dfe7"
+        }
+      ]
+    },
+    {
+      "type": "file",
       "name": "render/README.txt",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "61866dbd384c839640731d0fae730c2c3a56feedff39cf8d76e2e08eee8523e7"
+          "content": "eadc29f08f1f3fdaa7db3fff7319797c9cf0ea735a3a9bfa8182c7d95188c48b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/tbb12.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "992b9b0d049d6ec37a5dafade96d838d5aea123b510fdeee140ae358e436665f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/tbbmalloc.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a31901f7c544ba3168d8897966b3e4f029157611ec80fb990fd4193bce1a67a9"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "render/THIRD_PARTY_NOTICES.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8cc753f9066ed4ab7db48d351d1e07811e0cc6b1c06db3309810bcd242dcce9"
         }
       ]
     },

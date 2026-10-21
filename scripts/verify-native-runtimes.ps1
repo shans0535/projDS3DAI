@@ -67,9 +67,46 @@ if ($RequireAi) {
 }
 
 if ($RequireRender) {
-  $Worker = Join-Path $ResourceRoot 'render\formai-render-worker.exe'
-  Assert-File $Worker 'LuxCore/OIDN render worker'
-  Read-Provenance (Join-Path $ResourceRoot 'render\provenance.json') $Worker 'Render worker'
+  $RenderRoot = Join-Path $ResourceRoot 'render'
+  Assert-File (Join-Path $RenderRoot 'formai-render-worker.exe') 'LuxCore/OIDN render worker'
+  Assert-File (Join-Path $RenderRoot 'luxcoreconsole.exe') 'LuxCore console'
+  $RenderFiles = @(Get-ChildItem $RenderRoot -File -Recurse)
+  if (-not ($RenderFiles.Name -match '^luxcore.*\.dll$')) { throw 'LuxCore runtime library is missing' }
+  if (-not ($RenderFiles.Name -match '^(LuxOpenImageDenoise|OpenImageDenoise|oidn).*\.dll$')) { throw 'Open Image Denoise runtime library is missing' }
+  if (-not ($RenderFiles.Name -match '^(COPYING|LICENSE)(\..+)?$')) { throw 'LuxCore/OIDN license text is missing' }
+
+  $ProvenancePath = Join-Path $RenderRoot 'provenance.json'
+  Assert-File $ProvenancePath 'Render bundle provenance'
+  $Provenance = Get-Content $ProvenancePath -Raw | ConvertFrom-Json
+  if ($Provenance.schemaVersion -ne 1 -or @($Provenance.components).Count -lt 2) {
+    throw 'Render bundle provenance must describe the worker and LuxCore runtime'
+  }
+  foreach ($Component in $Provenance.components) {
+    if (-not $Component.name -or -not $Component.source -or -not $Component.license -or @($Component.files).Count -eq 0) {
+      throw 'Render component provenance is incomplete'
+    }
+    if ($Component.name -eq 'LuxCoreRender runtime' -and (
+      -not $Component.version -or $Component.archiveSha256 -notmatch '^[a-fA-F0-9]{64}$'
+    )) {
+      throw 'LuxCore runtime provenance must include version and archive SHA-256'
+    }
+    foreach ($File in $Component.files) {
+      if (-not $File.file -or $File.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+        throw 'Render artifact provenance is incomplete'
+      }
+      $Artifact = Join-Path $RenderRoot ($File.file.Replace('/', '\'))
+      Assert-File $Artifact "Render provenance artifact $($File.file)"
+      $ActualHash = (Get-FileHash $Artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($ActualHash -ne $File.sha256.ToLowerInvariant()) {
+        throw "Render provenance hash does not match $($File.file)"
+      }
+    }
+  }
+  $ProvenanceFiles = @($Provenance.components.files.file)
+  foreach ($File in $RenderFiles | Where-Object { $_.Name -notin @('README.txt', 'provenance.json') }) {
+    $RelativePath = $File.FullName.Substring($RenderRoot.Length + 1).Replace('\', '/')
+    if ($RelativePath -notin $ProvenanceFiles) { throw "Render runtime file lacks provenance: $RelativePath" }
+  }
 }
 
 Write-Host "Verified $(@($Manifest).Count) native runtime files."

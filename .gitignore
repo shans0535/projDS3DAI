@@ -21,7 +21,10 @@ src-tauri/target/
 render-output/
 .cache/
 native/geometry-occt/build/
+native/render-worker/build/
 src-tauri/resources/geometry-occt/
+src-tauri/resources/render/*.exe
+src-tauri/resources/render/*.dll
 
 # Editor directories and files
 .vscode/*
