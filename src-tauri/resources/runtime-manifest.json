@@ -1,8 +1,8 @@
 ﻿[
     {
         "path":  "ai/README.txt",
-        "bytes":  306,
-        "sha256":  "901197b7d3c4ee53daa66608cc61c656e4538462cc6c91439fa8f8b54a4ee707"
+        "bytes":  379,
+        "sha256":  "03095960cdd4f4ee49020abffc940715264030ed65c592216a3ddc6a56f34fd2"
     },
     {
         "path":  "geometry-occt/formai-geometry-occt.exe",
@@ -126,7 +126,7 @@
     },
     {
         "path":  "render/README.txt",
-        "bytes":  236,
-        "sha256":  "ec8cf7a4f3968264ca1d05aedc1b04ce01aeccce9da6b8f302e735c3e39d34ba"
+        "bytes":  355,
+        "sha256":  "61866dbd384c839640731d0fae730c2c3a56feedff39cf8d76e2e08eee8523e7"
     }
 ]

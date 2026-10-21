@@ -4,12 +4,20 @@ param(
   [string]$RenderWorker,
   [string]$RenderRuntimeDirectory,
   [string]$ModelLicense,
-  [string]$ModelSource
+  [string]$ModelSource,
+  [string]$RuntimeLicense,
+  [string]$RuntimeSource,
+  [string]$RenderLicense,
+  [string]$RenderSource,
+  [string]$ResourceRoot
 )
 
 $ErrorActionPreference = 'Stop'
 $Repository = Split-Path -Parent $PSScriptRoot
-$ResourceRoot = Join-Path $Repository 'src-tauri\resources'
+if (-not $ResourceRoot) {
+  $ResourceRoot = Join-Path $Repository 'src-tauri\resources'
+}
+$ResourceRoot = [IO.Path]::GetFullPath($ResourceRoot)
 
 function Copy-VerifiedFile {
   param([string]$Source, [string]$Destination)
@@ -19,7 +27,17 @@ function Copy-VerifiedFile {
 }
 
 if ($LlamaCli) {
-  Copy-VerifiedFile $LlamaCli (Join-Path $ResourceRoot 'ai\llama-cli.exe')
+  if (-not $RuntimeLicense -or -not $RuntimeSource) {
+    throw 'Staging llama.cpp requires -RuntimeLicense and -RuntimeSource provenance.'
+  }
+  $RuntimeStage = Join-Path $ResourceRoot 'ai\llama-cli.exe'
+  Copy-VerifiedFile $LlamaCli $RuntimeStage
+  [ordered]@{
+    source = $RuntimeSource
+    license = $RuntimeLicense
+    file = 'llama-cli.exe'
+    sha256 = (Get-FileHash $RuntimeStage -Algorithm SHA256).Hash.ToLowerInvariant()
+  } | ConvertTo-Json | Set-Content (Join-Path $ResourceRoot 'ai\runtime-provenance.json') -Encoding UTF8
 }
 if ($AiModel) {
   if (-not $ModelLicense -or -not $ModelSource) {
@@ -35,7 +53,17 @@ if ($AiModel) {
   } | ConvertTo-Json | Set-Content (Join-Path $ModelStage 'provenance.json') -Encoding UTF8
 }
 if ($RenderWorker) {
-  Copy-VerifiedFile $RenderWorker (Join-Path $ResourceRoot 'render\formai-render-worker.exe')
+  if (-not $RenderLicense -or -not $RenderSource) {
+    throw 'Staging the render worker requires -RenderLicense and -RenderSource provenance.'
+  }
+  $RenderStage = Join-Path $ResourceRoot 'render\formai-render-worker.exe'
+  Copy-VerifiedFile $RenderWorker $RenderStage
+  [ordered]@{
+    source = $RenderSource
+    license = $RenderLicense
+    file = 'formai-render-worker.exe'
+    sha256 = (Get-FileHash $RenderStage -Algorithm SHA256).Hash.ToLowerInvariant()
+  } | ConvertTo-Json | Set-Content (Join-Path $ResourceRoot 'render\provenance.json') -Encoding UTF8
 }
 if ($RenderRuntimeDirectory) {
   if (-not (Test-Path $RenderRuntimeDirectory -PathType Container)) {

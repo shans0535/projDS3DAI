@@ -17,9 +17,12 @@ Desktop-first architectural modeling, BIM documentation, local AI proposals, and
 The OCCT geometry worker, llama.cpp AI runtime/model, and LuxCore/OIDN renderer are replaceable sidecars. Missing optional runtimes are reported as unavailable rather than emulated.
 
 - `scripts/stage-geometry-occt.ps1` stages the geometry runtime and licenses.
-- `npm run stage:runtimes -- <arguments>` stages optional AI/render files and writes SHA-256 checksums. Model staging requires `-ModelLicense` and `-ModelSource`.
+- `npm run stage:runtimes -- <arguments>` stages optional AI/render files and writes SHA-256 checksums. AI, model, and render artifacts each require explicit source and license provenance.
+- `npm run verify:runtimes -- -RequireGeometry -RequireAi -RequireRender` is the strict production preflight. It verifies every manifest size/hash plus AI and renderer provenance.
+- `npm run test:runtime-tools` validates staging, provenance, checksum verification, and tamper rejection in an isolated temporary directory.
+- `npm run smoke:runtimes` checks both adapter contracts with disposable fixtures. Add `-- --require-real --llama-cli <path> --ai-model <path> --render-worker <path>` to smoke-test explicit production binaries.
 - Environment overrides: `FORMAI_LLAMA_CLI`, `FORMAI_AI_MODEL`, and `FORMAI_RENDER_WORKER`.
 
 ## Commercial distribution
 
-Run `npm run compliance` before packaging. It generates `src-tauri/resources/compliance/sbom.cdx.json` and bundles the third-party register. Optional runtime and asset licenses must be reviewed for the exact release; no model weights, textures, or HDRIs are bundled by default.
+Before a production package, run the strict runtime preflight, real-binary smoke test, `npm run compliance`, and `npm run tauri -- build`. Compliance generates `src-tauri/resources/compliance/sbom.cdx.json` and bundles the third-party register. Optional runtime and asset licenses must be reviewed for the exact release; no model weights, textures, or HDRIs are bundled by default.

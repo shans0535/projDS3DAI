@@ -11,6 +11,9 @@
     "test": "vitest run",
     "compliance": "node scripts/generate-sbom.mjs",
     "stage:runtimes": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stage-native-runtimes.ps1",
+    "verify:runtimes": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-native-runtimes.ps1",
+    "test:runtime-tools": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-native-runtime-tools.ps1",
+    "smoke:runtimes": "node scripts/smoke-native-runtimes.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },
