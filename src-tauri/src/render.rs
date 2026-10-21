@@ -5,14 +5,25 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 use wait_timeout::ChildExt;
 
 const MAX_SCENE_BYTES: usize = 16 * 1024 * 1024;
 const RENDER_TIMEOUT: Duration = Duration::from_secs(180);
+const RENDER_POLL: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Default)]
+pub struct RenderService {
+    cancelled: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,8 +36,10 @@ pub struct RenderCapabilities {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderResult {
+    job_id: String,
     output_path: String,
     job_path: String,
+    elapsed_ms: u128,
 }
 
 fn candidate_paths(app: &AppHandle) -> Vec<PathBuf> {
@@ -84,6 +97,20 @@ fn is_png(path: &Path) -> Result<bool, String> {
     Ok(bytes.len() > 8 && bytes[..8] == [137, 80, 78, 71, 13, 10, 26, 10])
 }
 
+fn drain_bounded(mut reader: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut captured = Vec::with_capacity(limit);
+    let mut buffer = [0_u8; 8192];
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        let remaining = limit.saturating_sub(captured.len());
+        captured.extend_from_slice(&buffer[..read.min(remaining)]);
+    }
+    Ok(captured)
+}
+
 #[tauri::command]
 pub fn render_capabilities(app: AppHandle) -> RenderCapabilities {
     match resolve_worker(&app) {
@@ -101,7 +128,39 @@ pub fn render_capabilities(app: AppHandle) -> RenderCapabilities {
 }
 
 #[tauri::command]
-pub fn render_scene(app: AppHandle, scene_json: String) -> Result<RenderResult, String> {
+pub fn cancel_render(service: State<'_, RenderService>) -> bool {
+    if !service.running.load(Ordering::SeqCst) {
+        return false;
+    }
+    service.cancelled.store(true, Ordering::SeqCst);
+    true
+}
+
+#[tauri::command]
+pub async fn render_scene(
+    app: AppHandle,
+    service: State<'_, RenderService>,
+    scene_json: String,
+) -> Result<RenderResult, String> {
+    if service.running.swap(true, Ordering::SeqCst) {
+        return Err("A render job is already running".into());
+    }
+    service.cancelled.store(false, Ordering::SeqCst);
+    let worker_service = service.inner().clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        render_scene_inner(&app, &worker_service, scene_json)
+    })
+    .await
+    .map_err(|error| format!("Render task failed: {error}"));
+    service.running.store(false, Ordering::SeqCst);
+    outcome?
+}
+
+fn render_scene_inner(
+    app: &AppHandle,
+    service: &RenderService,
+    scene_json: String,
+) -> Result<RenderResult, String> {
     let scene = validate_scene(&scene_json)?;
     let worker = resolve_worker(&app).ok_or(
         "Photoreal renderer unavailable. Stage formai-render-worker.exe with LuxCoreRender and OIDN.",
@@ -124,7 +183,8 @@ pub fn render_scene(app: AppHandle, scene_json: String) -> Result<RenderResult, 
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_millis();
-    let job = root.join(format!("{project_id}-{stamp}"));
+    let job_id = format!("{project_id}-{stamp}");
+    let job = root.join(&job_id);
     fs::create_dir_all(&job).map_err(|error| error.to_string())?;
     let scene_path = job.join("scene.json");
     let output_path = job.join("render.png");
@@ -147,31 +207,29 @@ pub fn render_scene(app: AppHandle, scene_json: String) -> Result<RenderResult, 
         .stderr
         .take()
         .ok_or("Unable to capture render errors")?;
-    let stdout_reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout
-            .take(64 * 1024)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let stderr_reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stderr
-            .take(64 * 1024)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let status = match child
-        .wait_timeout(RENDER_TIMEOUT)
-        .map_err(|error| error.to_string())?
-    {
-        Some(status) => status,
-        None => {
+    let stdout_reader = thread::spawn(move || drain_bounded(stdout, 64 * 1024));
+    let stderr_reader = thread::spawn(move || drain_bounded(stderr, 64 * 1024));
+    let started = Instant::now();
+    let status = loop {
+        if service.cancelled.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err("Render cancelled".into());
+        }
+        if started.elapsed() >= RENDER_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
             let _ = stdout_reader.join();
             let _ = stderr_reader.join();
             return Err("Render timed out after 180 seconds".into());
+        }
+        if let Some(status) = child
+            .wait_timeout(RENDER_POLL)
+            .map_err(|error| error.to_string())?
+        {
+            break status;
         }
     };
     let _ = stdout_reader.join();
@@ -189,14 +247,16 @@ pub fn render_scene(app: AppHandle, scene_json: String) -> Result<RenderResult, 
         return Err("Render adapter did not produce a valid PNG image".into());
     }
     Ok(RenderResult {
+        job_id,
         output_path: output_path.to_string_lossy().into_owned(),
         job_path: job.to_string_lossy().into_owned(),
+        elapsed_ms: started.elapsed().as_millis(),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_scene;
+    use super::{drain_bounded, validate_scene};
 
     #[test]
     fn validates_render_bounds() {
@@ -208,5 +268,12 @@ mod tests {
             validate_scene(r#"{"schemaVersion":1,"width":100,"height":100,"primitives":[]}"#)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn drains_output_while_bounding_capture() {
+        let source = vec![b'x'; 128 * 1024];
+        let captured = drain_bounded(source.as_slice(), 64 * 1024).expect("output should drain");
+        assert_eq!(captured.len(), 64 * 1024);
     }
 }

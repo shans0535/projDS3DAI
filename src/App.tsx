@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Box,
@@ -68,6 +68,8 @@ import type { ViewMode } from "./Viewport";
 import { MATERIAL_CATALOG } from "./materials";
 import { createRenderScene } from "./render-scene";
 import { createAiProjectContext } from "./ai-context";
+import { analyzeProposal } from "./ai-proposal";
+import { createQuantitySchedule } from "./quantities";
 import type { ModelTransaction } from "./model-command";
 
 const tools: {
@@ -164,12 +166,21 @@ function App() {
   const [startupComplete, setStartupComplete] = useState(false);
   const [rendererAvailable, setRendererAvailable] = useState(false);
   const [rendererMessage, setRendererMessage] = useState("Checking renderer…");
+  const [rendering, setRendering] = useState(false);
+  const [renderResult, setRenderResult] = useState<{
+    jobId: string;
+    outputPath: string;
+    jobPath: string;
+    elapsedMs: number;
+    quality: "preview" | "final";
+  } | null>(null);
   const [aiAvailable, setAiAvailable] = useState(false);
   const [aiMessage, setAiMessage] = useState("Checking local AI…");
   const [aiPrompt, setAiPrompt] = useState(
     "Add a 4m wall north of the building",
   );
   const [aiProposal, setAiProposal] = useState<ModelTransaction | null>(null);
+  const aiImpact = aiProposal ? analyzeProposal(project, aiProposal) : null;
   const dirty = project.updatedAt !== savedRevision;
   const selectedEntity: Entity | null =
     project.walls.find((item) => item.id === selectedId) ??
@@ -448,27 +459,43 @@ function App() {
         : `AI proposal rejected · ${result.error}`,
     });
   };
-  const previewRender = async () => {
+  const startRender = async (quality: "preview" | "final") => {
     if (!rendererAvailable) {
       setOperation({ tone: "error", message: rendererMessage });
       return;
     }
-    setOperation({ tone: "busy", message: "Rendering photoreal preview…" });
+    setRendering(true);
+    setOperation({ tone: "busy", message: `Rendering ${quality} image…` });
     try {
-      const result = await invoke<{ outputPath: string; jobPath: string }>(
-        "render_scene",
-        { sceneJson: JSON.stringify(createRenderScene(project, "preview")) },
-      );
+      const result = await invoke<{
+        jobId: string;
+        outputPath: string;
+        jobPath: string;
+        elapsedMs: number;
+      }>("render_scene", {
+        sceneJson: JSON.stringify(createRenderScene(project, quality)),
+      });
+      setRenderResult({ ...result, quality });
       setOperation({
         tone: "success",
-        message: `Render complete · ${result.outputPath}`,
+        message: `${quality === "final" ? "Final" : "Preview"} render complete · ${(result.elapsedMs / 1000).toFixed(1)}s`,
       });
     } catch (error) {
+      const message = String(error);
       setOperation({
-        tone: "error",
-        message: `Render failed · ${String(error)}`,
+        tone: message.toLowerCase().includes("cancel") ? "idle" : "error",
+        message: message.toLowerCase().includes("cancel")
+          ? "Render cancelled"
+          : `Render failed · ${message}`,
       });
+    } finally {
+      setRendering(false);
     }
+  };
+  const cancelRender = async () => {
+    const cancelled = await invoke<boolean>("cancel_render").catch(() => false);
+    if (cancelled)
+      setOperation({ tone: "busy", message: "Cancelling render…" });
   };
 
   useEffect(() => {
@@ -653,13 +680,31 @@ function App() {
           >
             Save As
           </button>
-          <button
-            className="render-button"
-            onClick={() => void previewRender()}
-            title={rendererMessage}
-          >
-            <Sun size={15} /> Render <span>Preview</span>
-          </button>
+          {rendering ? (
+            <button
+              className="render-button cancel"
+              onClick={() => void cancelRender()}
+            >
+              Cancel render
+            </button>
+          ) : (
+            <>
+              <button
+                className="render-button"
+                onClick={() => void startRender("preview")}
+                title={rendererMessage}
+              >
+                <Sun size={15} /> Render <span>Preview</span>
+              </button>
+              <button
+                className="render-final-button"
+                onClick={() => void startRender("final")}
+                title="1920 × 1080 final render"
+              >
+                Final
+              </button>
+            </>
+          )}
           <button className="icon-button">
             <CircleHelp size={17} />
           </button>
@@ -1160,16 +1205,55 @@ function App() {
               onChange={(event) => setAiPrompt(event.target.value)}
               aria-label="AI design request"
             />
-            {aiProposal ? (
+            {aiProposal && aiImpact ? (
               <div className="ai-proposal">
                 <small>
-                  {aiProposal.commands
-                    .map((command) => command.type)
-                    .join(" · ")}
+                  {aiProposal.label ?? "Proposed model transaction"}
                 </small>
-                <button onClick={confirmAiProposal}>
-                  <Sparkles size={14} /> Confirm {aiProposal.commands.length}{" "}
-                  command{aiProposal.commands.length === 1 ? "" : "s"}
+                <div className="ai-impact-grid">
+                  <span>
+                    <strong>{aiImpact.created.length}</strong> create
+                  </span>
+                  <span>
+                    <strong>{aiImpact.changed.length}</strong> change
+                  </span>
+                  <span>
+                    <strong>{aiImpact.deleted.length}</strong> delete
+                  </span>
+                </div>
+                {[...aiImpact.created, ...aiImpact.changed, ...aiImpact.deleted]
+                  .length > 0 && (
+                  <small>
+                    {[
+                      ...aiImpact.created,
+                      ...aiImpact.changed,
+                      ...aiImpact.deleted,
+                    ]
+                      .slice(0, 5)
+                      .join(" · ")}
+                  </small>
+                )}
+                {aiImpact.warnings.map((warning) => (
+                  <small className="ai-warning" key={warning}>
+                    {warning}
+                  </small>
+                ))}
+                {!aiImpact.valid && (
+                  <small className="ai-warning">{aiImpact.error}</small>
+                )}
+                <details>
+                  <summary>
+                    {aiProposal.commands.length} validated command
+                    {aiProposal.commands.length === 1 ? "" : "s"}
+                  </summary>
+                  <small>
+                    {aiProposal.commands
+                      .map((command) => command.type)
+                      .join(" · ")}
+                  </small>
+                </details>
+                <button disabled={!aiImpact.valid} onClick={confirmAiProposal}>
+                  <Sparkles size={14} /> Confirm complete proposal
                 </button>
                 <button onClick={() => setAiProposal(null)}>Discard</button>
               </div>
@@ -1182,6 +1266,25 @@ function App() {
         </aside>
       </section>
 
+      {renderResult && (
+        <div className="render-result" role="dialog" aria-label="Render result">
+          <div className="render-result-header">
+            <div>
+              <strong>{renderResult.quality} render</strong>
+              <span>
+                {(renderResult.elapsedMs / 1000).toFixed(1)}s ·{" "}
+                {renderResult.jobId}
+              </span>
+            </div>
+            <button onClick={() => setRenderResult(null)}>Close</button>
+          </div>
+          <img
+            src={convertFileSrc(renderResult.outputPath)}
+            alt={`${renderResult.quality} architectural render`}
+          />
+          <small title={renderResult.jobPath}>{renderResult.outputPath}</small>
+        </div>
+      )}
       <footer className="status-bar">
         <div title={operation.message}>
           <span className={`status-dot ${operation.tone}`} />{" "}
@@ -1203,6 +1306,45 @@ function App() {
         </div>
       </footer>
     </main>
+  );
+}
+
+function QuantitySchedule({ project }: { project: Project }) {
+  const rows = createQuantitySchedule(project);
+  return (
+    <div className="quantity-schedule">
+      <div className="quantity-heading">
+        <strong>Quantity takeoff</strong>
+        <span>{rows.length} grouped items</span>
+      </div>
+      <div className="quantity-table">
+        <div className="quantity-row quantity-header">
+          <span>Level / category</span>
+          <span>Qty</span>
+          <span>Length</span>
+          <span>Area</span>
+          <span>Volume</span>
+          <span>Mass</span>
+        </div>
+        {rows.map((row) => (
+          <div
+            className="quantity-row"
+            key={`${row.levelId}-${row.category}-${row.material ?? "none"}`}
+          >
+            <span>
+              <strong>{row.levelName}</strong>
+              {row.category}
+              {row.material ? ` · ${row.material}` : ""}
+            </span>
+            <span>{row.count}</span>
+            <span>{row.lengthM.toFixed(2)} m</span>
+            <span>{row.areaM2.toFixed(2)} m²</span>
+            <span>{row.volumeM3.toFixed(2)} m³</span>
+            <span>{row.massKg.toFixed(0)} kg</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -1329,6 +1471,7 @@ function SheetWorkspace({
           </div>
         </div>
       </div>
+      <QuantitySchedule project={project} />
     </div>
   );
 }

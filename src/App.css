@@ -191,6 +191,21 @@ button {
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+.render-button.cancel {
+  background: #5c302b;
+  color: #f0c5bc;
+}
+.render-final-button {
+  height: 32px;
+  border: 1px solid #7b5738;
+  border-radius: 4px;
+  background: #2b241e;
+  color: #d8ad83;
+  padding: 0 10px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .workspace {
   min-height: 0;
   display: grid;
@@ -977,6 +992,38 @@ button {
   font: 400 7px "DM Mono";
   overflow-wrap: anywhere;
 }
+.ai-impact-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.ai-impact-grid span {
+  border: 1px solid #42382f;
+  padding: 5px 3px;
+  color: #8e8981;
+  font: 400 6px "DM Mono";
+  text-align: center;
+}
+.ai-impact-grid strong {
+  display: block;
+  color: #d7a06c;
+  font-size: 10px;
+}
+.ai-warning {
+  color: #d88c75 !important;
+}
+.ai-proposal details {
+  color: #8e8981;
+  font: 400 7px "DM Mono";
+}
+.ai-proposal summary {
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+.ai-panel button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 .ai-panel button {
   width: 100%;
   border: 1px solid #42382f;
@@ -994,6 +1041,99 @@ button {
 .ai-panel button:hover {
   border-color: #785538;
   color: #ddb07c;
+}
+.quantity-schedule {
+  width: min(920px, 92vw);
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid #bbb4a8;
+  background: #e8e3d9;
+  color: #292724;
+}
+.quantity-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid #bbb4a8;
+  font-size: 10px;
+}
+.quantity-heading span {
+  color: #726d65;
+}
+.quantity-table {
+  display: grid;
+}
+.quantity-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(65px, 1fr));
+  border-bottom: 1px solid #d0c9bc;
+  font: 400 8px "DM Mono";
+}
+.quantity-row span {
+  padding: 5px 7px;
+  border-right: 1px solid #d0c9bc;
+}
+.quantity-row span:first-child {
+  display: grid;
+}
+.quantity-row span:first-child strong {
+  font-family: "Manrope", sans-serif;
+  font-size: 8px;
+}
+.quantity-header {
+  position: sticky;
+  top: 0;
+  background: #d9d2c6;
+  font-weight: 600;
+}
+.render-result {
+  position: fixed;
+  inset: 78px 72px 48px;
+  z-index: 20;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #514a42;
+  border-radius: 5px;
+  background: #171819;
+  box-shadow: 0 24px 80px #000b;
+}
+.render-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.render-result-header div {
+  display: grid;
+  gap: 3px;
+}
+.render-result-header strong {
+  text-transform: capitalize;
+  font-size: 12px;
+}
+.render-result-header span,
+.render-result > small {
+  color: #77756f;
+  font: 400 8px "DM Mono";
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.render-result-header button {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #252627;
+  color: #bbb6ad;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.render-result img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  background: #0f1010;
 }
 .status-bar {
   display: flex;

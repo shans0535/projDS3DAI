@@ -539,6 +539,7 @@ pub fn run() {
         .setup(|app| {
             let worker = geometry::resolve_worker(app.handle()).map_err(std::io::Error::other)?;
             app.manage(geometry::GeometryService::new(worker));
+            app.manage(render::RenderService::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -552,6 +553,7 @@ pub fn run() {
             geometry::geometry_request,
             render::render_capabilities,
             render::render_scene,
+            render::cancel_render,
             ai::ai_capabilities,
             ai::propose_ai_transaction
         ])
