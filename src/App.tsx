@@ -67,7 +67,11 @@ import { evaluateGeometry } from "./geometry-client";
 import type { ViewMode } from "./Viewport";
 import { MATERIAL_CATALOG } from "./materials";
 import { createRenderScene } from "./render-scene";
-import { createAiProjectContext } from "./ai-context";
+import {
+  createAiProjectContext,
+  describeAiContext,
+  type AiContextScope,
+} from "./ai-context";
 import { analyzeProposal } from "./ai-proposal";
 import { createQuantitySchedule } from "./quantities";
 import type { ModelTransaction } from "./model-command";
@@ -105,6 +109,41 @@ const tools: {
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
 ];
+
+type AiProviderId = "local" | "openai_compatible" | "anthropic";
+type AiSettings = {
+  schemaVersion: 1;
+  provider: AiProviderId;
+  contextScope: AiContextScope;
+  openaiModel: string;
+  openaiBaseUrl: string;
+  anthropicModel: string;
+};
+type AiCapabilities = {
+  activeProvider: AiProviderId;
+  cloudAllowed: boolean;
+  providers: Array<{
+    id: AiProviderId;
+    available: boolean;
+    credentialConfigured: boolean;
+    message: string;
+  }>;
+};
+
+const DEFAULT_AI_SETTINGS: AiSettings = {
+  schemaVersion: 1,
+  provider: "local",
+  contextScope: "active_level",
+  openaiModel: "gpt-4o-mini",
+  openaiBaseUrl: "https://api.openai.com/v1",
+  anthropicModel: "claude-haiku-4-5",
+};
+
+const AI_PROVIDER_LABELS: Record<AiProviderId, string> = {
+  local: "Local llama.cpp",
+  openai_compatible: "OpenAI compatible",
+  anthropic: "Anthropic",
+};
 
 type Entity =
   | Wall
@@ -174,13 +213,29 @@ function App() {
     elapsedMs: number;
     quality: "preview" | "final";
   } | null>(null);
-  const [aiAvailable, setAiAvailable] = useState(false);
-  const [aiMessage, setAiMessage] = useState("Checking local AI…");
+  const [aiCapabilities, setAiCapabilities] = useState<AiCapabilities | null>(
+    null,
+  );
+  const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
+  const [aiMessage, setAiMessage] = useState("Checking AI providers…");
+  const [aiConfigOpen, setAiConfigOpen] = useState(false);
+  const [aiCredential, setAiCredential] = useState("");
+  const [aiRunning, setAiRunning] = useState(false);
   const [aiPrompt, setAiPrompt] = useState(
     "Add a 4m wall north of the building",
   );
   const [aiProposal, setAiProposal] = useState<ModelTransaction | null>(null);
   const aiImpact = aiProposal ? analyzeProposal(project, aiProposal) : null;
+  const aiContext = createAiProjectContext(
+    project,
+    aiSettings.contextScope,
+    selectedIds,
+  );
+  const aiDisclosure = describeAiContext(aiContext);
+  const activeAiCapability = aiCapabilities?.providers.find(
+    (provider) => provider.id === aiSettings.provider,
+  );
+  const aiAvailable = activeAiCapability?.available ?? false;
   const dirty = project.updatedAt !== savedRevision;
   const selectedEntity: Entity | null =
     project.walls.find((item) => item.id === selectedId) ??
@@ -348,10 +403,17 @@ function App() {
         setRendererMessage(capabilities.message);
       })
       .catch((error) => setRendererMessage(String(error)));
-    invoke<{ available: boolean; message: string }>("ai_capabilities")
-      .then((capabilities) => {
-        setAiAvailable(capabilities.available);
-        setAiMessage(capabilities.message);
+    Promise.all([
+      invoke<AiSettings>("load_ai_settings"),
+      invoke<AiCapabilities>("ai_capabilities"),
+    ])
+      .then(([settings, capabilities]) => {
+        setAiSettings(settings);
+        setAiCapabilities(capabilities);
+        const active = capabilities.providers.find(
+          (provider) => provider.id === settings.provider,
+        );
+        setAiMessage(active?.message ?? "AI provider unavailable");
       })
       .catch((error) => setAiMessage(String(error)));
   }, []);
@@ -419,21 +481,75 @@ function App() {
       });
     }
   };
+  const refreshAiCapabilities = async () => {
+    const capabilities = await invoke<AiCapabilities>("ai_capabilities");
+    setAiCapabilities(capabilities);
+    const active = capabilities.providers.find(
+      (provider) => provider.id === aiSettings.provider,
+    );
+    setAiMessage(active?.message ?? "AI provider unavailable");
+  };
+  const persistAiSettings = async (settings: AiSettings) => {
+    const saved = await invoke<AiSettings>("save_ai_settings", { settings });
+    setAiSettings(saved);
+    const capabilities = await invoke<AiCapabilities>("ai_capabilities");
+    setAiCapabilities(capabilities);
+    setAiMessage(
+      capabilities.providers.find((provider) => provider.id === saved.provider)
+        ?.message ?? "AI provider unavailable",
+    );
+  };
+  const saveAiCredential = async () => {
+    if (aiSettings.provider === "local") return;
+    try {
+      await invoke("set_ai_credential", {
+        provider: aiSettings.provider,
+        secret: aiCredential,
+      });
+      setAiCredential("");
+      await refreshAiCapabilities();
+      setOperation({
+        tone: "success",
+        message: "AI credential stored securely",
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Credential update failed · ${String(error)}`,
+      });
+    }
+  };
+  const deleteAiCredential = async () => {
+    if (aiSettings.provider === "local") return;
+    await invoke("delete_ai_credential", { provider: aiSettings.provider });
+    setAiCredential("");
+    await refreshAiCapabilities();
+  };
   const requestAiProposal = async () => {
     if (!aiAvailable) {
       setOperation({ tone: "error", message: aiMessage });
       return;
     }
+    if (aiSettings.contextScope === "selected" && selectedIds.length === 0) {
+      setOperation({
+        tone: "error",
+        message: "Select at least one object for the selected-object AI scope",
+      });
+      return;
+    }
+    setAiRunning(true);
     setOperation({
       tone: "busy",
-      message: "Local AI is preparing a command proposal…",
+      message: `${AI_PROVIDER_LABELS[aiSettings.provider]} is preparing a command proposal…`,
     });
     try {
       const proposal = await invoke<ModelTransaction>(
         "propose_ai_transaction",
         {
-          prompt: aiPrompt,
-          contextJson: JSON.stringify(createAiProjectContext(project)),
+          request: {
+            prompt: aiPrompt,
+            contextJson: JSON.stringify(aiContext),
+          },
         },
       );
       setAiProposal({ ...proposal, source: "ai" });
@@ -442,11 +558,23 @@ function App() {
         message: `AI proposal ready · review ${proposal.commands.length} command${proposal.commands.length === 1 ? "" : "s"}`,
       });
     } catch (error) {
+      const message = String(error);
       setOperation({
-        tone: "error",
-        message: `AI proposal failed · ${String(error)}`,
+        tone: message.toLowerCase().includes("cancel") ? "idle" : "error",
+        message: message.toLowerCase().includes("cancel")
+          ? "AI request cancelled"
+          : `AI proposal failed · ${message}`,
       });
+    } finally {
+      setAiRunning(false);
     }
+  };
+  const cancelAiRequest = async () => {
+    const cancelled = await invoke<boolean>("cancel_ai_request").catch(
+      () => false,
+    );
+    if (cancelled)
+      setOperation({ tone: "busy", message: "Cancelling AI request…" });
   };
   const confirmAiProposal = () => {
     if (!aiProposal) return;
@@ -1195,13 +1323,146 @@ function App() {
             <div className="ai-heading">
               <WandSparkles size={16} />
               <strong>Design assistant</strong>
-              <span>{aiAvailable ? "Local" : "Not installed"}</span>
+              <span>{AI_PROVIDER_LABELS[aiSettings.provider]}</span>
+              <button
+                className="ai-config-toggle"
+                onClick={() => setAiConfigOpen((open) => !open)}
+                title="Configure AI provider"
+              >
+                <Settings2 size={13} />
+              </button>
             </div>
             <p title={aiMessage}>
               AI proposes validated commands; you confirm before execution.
             </p>
+            {aiConfigOpen && (
+              <div className="ai-config">
+                <label>
+                  Provider
+                  <select
+                    value={aiSettings.provider}
+                    disabled={aiRunning}
+                    onChange={(event) =>
+                      void persistAiSettings({
+                        ...aiSettings,
+                        provider: event.target.value as AiProviderId,
+                      }).catch((error) =>
+                        setOperation({ tone: "error", message: String(error) }),
+                      )
+                    }
+                  >
+                    <option value="local">Local llama.cpp</option>
+                    {aiCapabilities?.cloudAllowed !== false && (
+                      <>
+                        <option value="openai_compatible">
+                          OpenAI compatible
+                        </option>
+                        <option value="anthropic">Anthropic</option>
+                      </>
+                    )}
+                  </select>
+                </label>
+                <label>
+                  Context sent
+                  <select
+                    value={aiSettings.contextScope}
+                    disabled={aiRunning}
+                    onChange={(event) =>
+                      void persistAiSettings({
+                        ...aiSettings,
+                        contextScope: event.target.value as AiContextScope,
+                      }).catch((error) =>
+                        setOperation({ tone: "error", message: String(error) }),
+                      )
+                    }
+                  >
+                    <option value="selected">Selected objects</option>
+                    <option value="active_level">Current level</option>
+                    <option value="summary">Sanitized summary</option>
+                    <option value="whole_project">Entire project</option>
+                  </select>
+                </label>
+                {aiSettings.provider === "openai_compatible" && (
+                  <>
+                    <label>
+                      Model
+                      <input
+                        value={aiSettings.openaiModel}
+                        onChange={(event) =>
+                          setAiSettings({
+                            ...aiSettings,
+                            openaiModel: event.target.value,
+                          })
+                        }
+                        onBlur={() => void persistAiSettings(aiSettings)}
+                      />
+                    </label>
+                    <label>
+                      Base URL
+                      <input
+                        value={aiSettings.openaiBaseUrl}
+                        onChange={(event) =>
+                          setAiSettings({
+                            ...aiSettings,
+                            openaiBaseUrl: event.target.value,
+                          })
+                        }
+                        onBlur={() => void persistAiSettings(aiSettings)}
+                      />
+                    </label>
+                  </>
+                )}
+                {aiSettings.provider === "anthropic" && (
+                  <label>
+                    Model
+                    <input
+                      value={aiSettings.anthropicModel}
+                      onChange={(event) =>
+                        setAiSettings({
+                          ...aiSettings,
+                          anthropicModel: event.target.value,
+                        })
+                      }
+                      onBlur={() => void persistAiSettings(aiSettings)}
+                    />
+                  </label>
+                )}
+                {aiSettings.provider !== "local" && (
+                  <div className="ai-credential">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      placeholder="API key (stored by the OS)"
+                      value={aiCredential}
+                      onChange={(event) => setAiCredential(event.target.value)}
+                    />
+                    <button
+                      disabled={!aiCredential}
+                      onClick={() => void saveAiCredential()}
+                    >
+                      Save key
+                    </button>
+                    {activeAiCapability?.credentialConfigured && (
+                      <button onClick={() => void deleteAiCredential()}>
+                        Remove key
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <small
+              className={
+                aiSettings.provider === "local" ? "" : "ai-cloud-notice"
+              }
+            >
+              {aiSettings.provider === "local"
+                ? `${aiDisclosure.label} stays on this device.`
+                : `${aiDisclosure.label} · ${aiDisclosure.entityCount} supported objects · ${aiDisclosure.categories.join(", ")} · ${(aiDisclosure.serializedBytes / 1024).toFixed(1)} KiB will leave this device.`}
+            </small>
             <input
               value={aiPrompt}
+              disabled={aiRunning}
               onChange={(event) => setAiPrompt(event.target.value)}
               aria-label="AI design request"
             />
@@ -1257,9 +1518,19 @@ function App() {
                 </button>
                 <button onClick={() => setAiProposal(null)}>Discard</button>
               </div>
+            ) : aiRunning ? (
+              <button onClick={() => void cancelAiRequest()}>
+                Cancel request
+              </button>
             ) : (
-              <button onClick={() => void requestAiProposal()}>
-                <Sparkles size={14} /> Propose changes
+              <button
+                disabled={!aiAvailable}
+                onClick={() => void requestAiProposal()}
+              >
+                <Sparkles size={14} />
+                {aiSettings.provider === "local"
+                  ? "Propose changes"
+                  : "Send context and propose"}
               </button>
             )}
           </div>

@@ -540,6 +540,7 @@ pub fn run() {
             let worker = geometry::resolve_worker(app.handle()).map_err(std::io::Error::other)?;
             app.manage(geometry::GeometryService::new(worker));
             app.manage(render::RenderService::default());
+            app.manage(ai::AiService::new().map_err(std::io::Error::other)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -555,7 +556,12 @@ pub fn run() {
             render::render_scene,
             render::cancel_render,
             ai::ai_capabilities,
-            ai::propose_ai_transaction
+            ai::load_ai_settings,
+            ai::save_ai_settings,
+            ai::set_ai_credential,
+            ai::delete_ai_credential,
+            ai::propose_ai_transaction,
+            ai::cancel_ai_request
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -965,9 +965,62 @@ button {
   border: 1px solid #5c4430;
   padding: 3px;
 }
+.ai-heading .ai-config-toggle {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+.ai-config {
+  display: grid;
+  gap: 7px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid #42382f;
+  background: #191a1b;
+}
+.ai-config label {
+  display: grid;
+  gap: 4px;
+  color: #8e8981;
+  font: 500 7px "DM Mono";
+  text-transform: uppercase;
+}
+.ai-config input,
+.ai-config select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #42382f;
+  border-radius: 3px;
+  background: #222324;
+  color: #c9c3ba;
+  padding: 6px;
+  font: 400 8px "DM Mono";
+  text-transform: none;
+}
+.ai-credential {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+}
+.ai-credential input {
+  grid-column: 1 / -1;
+}
+.ai-cloud-notice {
+  display: block;
+  margin: 0 0 8px;
+  color: #d8a36d;
+  font: 500 7px/1.5 "DM Mono";
+}
 .ai-panel p {
   font-size: 8px;
   color: #777;
+}
+.ai-panel > small:not(.ai-warning) {
+  display: block;
+  margin-bottom: 7px;
+  color: #817c75;
+  font: 400 7px/1.45 "DM Mono";
 }
 .ai-panel > input {
   box-sizing: border-box;
