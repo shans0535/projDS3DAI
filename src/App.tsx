@@ -79,6 +79,7 @@ import { createAiProjectContext, describeAiContext } from "./ai-context";
 import { analyzeProposal } from "./ai-proposal";
 import { createQuantitySchedule } from "./quantities";
 import type { ModelTransaction } from "./model-command";
+import { parseAiModelTransaction } from "./ai-tool-contract";
 import {
   AI_PROVIDER_LABELS,
   DesignAssistantPanel,
@@ -236,6 +237,7 @@ function App() {
     project,
     aiSettings.contextScope,
     selectedIds,
+    { mode: viewMode, sectionX, sheetOpen: showSheet },
   );
   const aiDisclosure = describeAiContext(aiContext);
   const aiAvailable =
@@ -678,14 +680,15 @@ function App() {
       message: `${AI_PROVIDER_LABELS[aiSettings.provider]} is preparing a command proposal…`,
     });
     try {
-      const proposal = await invoke<ModelTransaction>(
-        "propose_ai_transaction",
-        {
-          request: {
-            prompt: aiPrompt,
-            contextJson: JSON.stringify(aiContext),
-          },
+      const response = await invoke<unknown>("propose_ai_transaction", {
+        request: {
+          prompt: aiPrompt,
+          contextJson: JSON.stringify(aiContext),
         },
+      });
+      const proposal: ModelTransaction = parseAiModelTransaction(
+        response,
+        project.updatedAt,
       );
       setAiProposal({ ...proposal, source: "ai" });
       setOperation({

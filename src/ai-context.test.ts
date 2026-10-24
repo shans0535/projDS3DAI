@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createInitialProject } from "./initial-project";
 import { createEmptyProject } from "./model";
 import { createAiProjectContext, describeAiContext } from "./ai-context";
 
@@ -77,6 +78,11 @@ describe("AI context privacy scopes", () => {
     const context = createAiProjectContext(projectWithTwoLevels(), "summary");
     expect(context.project.summary).toMatchObject({ walls: 2, openings: 1 });
     expect(context.project.walls).toBeUndefined();
+    expect(context.readOnlyToolResults.map((tool) => tool.name)).toEqual([
+      "project_summary",
+      "selection_summary",
+      "view_summary",
+    ]);
     expect(JSON.stringify(context)).not.toContain("Ground wall");
   });
 
@@ -90,7 +96,30 @@ describe("AI context privacy scopes", () => {
     expect(disclosure).toMatchObject({
       label: "Entire project",
       entityCount: 3,
+      readOnlyTools: [
+        "project_summary",
+        "selection_summary",
+        "entity_properties",
+        "quantity_schedule",
+        "measurements",
+        "view_summary",
+      ],
     });
     expect(disclosure.serializedBytes).toBeGreaterThan(0);
+  });
+
+  it("scopes showcase BIM, direct, and reusable entities without recipes", () => {
+    const project = createInitialProject();
+    const active = createAiProjectContext(project, "active_level");
+    expect(active.project.stairs).toHaveLength(1);
+    expect(active.project.columns).toHaveLength(10);
+    expect(active.project.directSolids).toHaveLength(7);
+    expect(active.project.componentInstances).toHaveLength(2);
+    expect(JSON.stringify(active)).not.toContain("recipeHash");
+
+    const whole = createAiProjectContext(project, "whole_project");
+    expect(whole.project.beams).toHaveLength(6);
+    expect(whole.project.componentInstances).toHaveLength(3);
+    expect(describeAiContext(whole).categories).toContain("directSolids");
   });
 });

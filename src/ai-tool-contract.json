@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "transactionSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["schemaVersion", "expectedUpdatedAt", "commands"],
+    "properties": {
+      "schemaVersion": { "const": 1 },
+      "expectedUpdatedAt": { "type": "string", "minLength": 1 },
+      "label": { "type": "string", "maxLength": 200 },
+      "source": { "enum": ["ai"] },
+      "commands": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 50,
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "start", "end"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "create_wall" },
+                "id": { "type": "string", "minLength": 1 },
+                "start": { "$ref": "#/$defs/point" },
+                "end": { "$ref": "#/$defs/point" },
+                "height": { "$ref": "#/$defs/positive" },
+                "thickness": { "$ref": "#/$defs/positive" },
+                "material": { "$ref": "#/$defs/material" },
+                "levelId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "schemaVersion",
+                "type",
+                "openingType",
+                "hostWallId",
+                "offset"
+              ],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "place_opening" },
+                "id": { "type": "string", "minLength": 1 },
+                "openingType": { "enum": ["door", "window"] },
+                "hostWallId": { "type": "string", "minLength": 1 },
+                "offset": { "type": "number", "minimum": 0 },
+                "width": { "$ref": "#/$defs/positive" },
+                "height": { "$ref": "#/$defs/positive" },
+                "sillHeight": { "type": "number", "minimum": 0 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "start", "end"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "create_slab" },
+                "id": { "type": "string", "minLength": 1 },
+                "start": { "$ref": "#/$defs/point" },
+                "end": { "$ref": "#/$defs/point" },
+                "thickness": { "$ref": "#/$defs/positive" },
+                "material": { "$ref": "#/$defs/material" },
+                "levelId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "start", "end"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "create_roof" },
+                "id": { "type": "string", "minLength": 1 },
+                "start": { "$ref": "#/$defs/point" },
+                "end": { "$ref": "#/$defs/point" },
+                "baseElevation": { "type": "number" },
+                "thickness": { "$ref": "#/$defs/positive" },
+                "rise": { "$ref": "#/$defs/positive" },
+                "gableAxis": { "enum": ["x", "z"] },
+                "material": { "$ref": "#/$defs/material" },
+                "levelId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "entityId", "material"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "set_material" },
+                "entityId": { "type": "string", "minLength": 1 },
+                "material": { "$ref": "#/$defs/material" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "entityId", "patch"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "update_entity" },
+                "entityId": { "type": "string", "minLength": 1 },
+                "patch": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "minProperties": 1,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "height": { "$ref": "#/$defs/positive" },
+                    "width": { "$ref": "#/$defs/positive" },
+                    "thickness": { "$ref": "#/$defs/positive" },
+                    "sillHeight": { "type": "number", "minimum": 0 },
+                    "offset": { "type": "number", "minimum": 0 },
+                    "baseElevation": { "type": "number" },
+                    "rise": { "$ref": "#/$defs/positive" },
+                    "gableAxis": { "enum": ["x", "z"] }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "entityId"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "delete_entity" },
+                "entityId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schemaVersion", "type", "entityId", "delta"],
+              "properties": {
+                "schemaVersion": { "const": 1 },
+                "type": { "const": "move_entity" },
+                "entityId": { "type": "string", "minLength": 1 },
+                "delta": { "$ref": "#/$defs/point" }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "$defs": {
+      "point": {
+        "type": "array",
+        "prefixItems": [
+          { "type": "number" },
+          { "type": "number" },
+          { "type": "number" }
+        ],
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "positive": { "type": "number", "exclusiveMinimum": 0 },
+      "material": { "enum": ["plaster", "concrete", "timber"] }
+    }
+  },
+  "readOnlyTools": [
+    {
+      "name": "project_summary",
+      "description": "Counts and levels in the disclosed project scope."
+    },
+    {
+      "name": "selection_summary",
+      "description": "Selected IDs, resolved entity kinds, and missing IDs."
+    },
+    {
+      "name": "entity_properties",
+      "description": "Bounded BIM properties and type assignments for disclosed entities."
+    },
+    {
+      "name": "quantity_schedule",
+      "description": "Read-only metric length, area, volume, mass, and count totals."
+    },
+    {
+      "name": "measurements",
+      "description": "Metric project extents and authored dimensions in the disclosed scope."
+    },
+    {
+      "name": "view_summary",
+      "description": "Active level, current view, and bounded drawing-view metadata."
+    }
+  ]
+}
