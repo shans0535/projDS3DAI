@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   Box,
@@ -9,6 +10,7 @@ import {
   Cloud,
   Command,
   Download,
+  Upload,
   Eye,
   FileText,
   ScanLine,
@@ -65,16 +67,24 @@ import {
 } from "./model";
 import { evaluateGeometry } from "./geometry-client";
 import type { ViewMode } from "./Viewport";
+import { ExplorePanel } from "./ExplorePanel";
+import { createExploreStops } from "./explore";
 import { MATERIAL_CATALOG } from "./materials";
-import { createRenderScene } from "./render-scene";
 import {
-  createAiProjectContext,
-  describeAiContext,
-  type AiContextScope,
-} from "./ai-context";
+  createRenderScene,
+  createRenderSessionId,
+  type RenderQuality,
+} from "./render-scene";
+import { createAiProjectContext, describeAiContext } from "./ai-context";
 import { analyzeProposal } from "./ai-proposal";
 import { createQuantitySchedule } from "./quantities";
 import type { ModelTransaction } from "./model-command";
+import {
+  AI_PROVIDER_LABELS,
+  DesignAssistantPanel,
+  type AiCapabilities,
+  type AiSettings,
+} from "./DesignAssistantPanel";
 
 const tools: {
   id: EditorTool;
@@ -110,26 +120,6 @@ const tools: {
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
 ];
 
-type AiProviderId = "local" | "openai_compatible" | "anthropic";
-type AiSettings = {
-  schemaVersion: 1;
-  provider: AiProviderId;
-  contextScope: AiContextScope;
-  openaiModel: string;
-  openaiBaseUrl: string;
-  anthropicModel: string;
-};
-type AiCapabilities = {
-  activeProvider: AiProviderId;
-  cloudAllowed: boolean;
-  providers: Array<{
-    id: AiProviderId;
-    available: boolean;
-    credentialConfigured: boolean;
-    message: string;
-  }>;
-};
-
 const DEFAULT_AI_SETTINGS: AiSettings = {
   schemaVersion: 1,
   provider: "local",
@@ -137,12 +127,6 @@ const DEFAULT_AI_SETTINGS: AiSettings = {
   openaiModel: "gpt-4o-mini",
   openaiBaseUrl: "https://api.openai.com/v1",
   anthropicModel: "claude-haiku-4-5",
-};
-
-const AI_PROVIDER_LABELS: Record<AiProviderId, string> = {
-  local: "Local llama.cpp",
-  openai_compatible: "OpenAI compatible",
-  anthropic: "Anthropic",
 };
 
 type Entity =
@@ -200,18 +184,38 @@ function App() {
   const [showSheet, setShowSheet] = useState(false);
   const [sectionX, setSectionX] = useState(0);
   const [fitToken, setFitToken] = useState(0);
+  const [explore, setExplore] = useState(false);
+  const [exploreStopId, setExploreStopId] = useState("arrival");
+  const [exploreCameraToken, setExploreCameraToken] = useState(0);
+  const [touring, setTouring] = useState(false);
+  const [showRoofs, setShowRoofs] = useState(true);
+  const [isolateExploreLevel, setIsolateExploreLevel] = useState(false);
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [savedRevision, setSavedRevision] = useState(project.updatedAt);
   const [startupComplete, setStartupComplete] = useState(false);
   const [rendererAvailable, setRendererAvailable] = useState(false);
   const [rendererMessage, setRendererMessage] = useState("Checking renderer…");
+  const [bimAvailable, setBimAvailable] = useState(false);
+  const [bimMessage, setBimMessage] = useState("Checking IFC exporter…");
   const [rendering, setRendering] = useState(false);
+  const [activeRenderJob, setActiveRenderJob] = useState<string | null>(null);
+  const [renderProgress, setRenderProgress] = useState<{
+    jobId: string;
+    stage: string;
+    progress: number;
+    message: string;
+    imagePath: string | null;
+    sampleCount: number | null;
+  } | null>(null);
   const [renderResult, setRenderResult] = useState<{
     jobId: string;
     outputPath: string;
     jobPath: string;
     elapsedMs: number;
-    quality: "preview" | "final";
+    renderer: string;
+    preset: string;
+    aovs: string[];
+    quality: RenderQuality;
   } | null>(null);
   const [aiCapabilities, setAiCapabilities] = useState<AiCapabilities | null>(
     null,
@@ -220,6 +224,8 @@ function App() {
   const [aiMessage, setAiMessage] = useState("Checking AI providers…");
   const [aiConfigOpen, setAiConfigOpen] = useState(false);
   const [aiCredential, setAiCredential] = useState("");
+  const [aiModelLicenseAccepted, setAiModelLicenseAccepted] = useState(false);
+  const [aiModelBusy, setAiModelBusy] = useState(false);
   const [aiRunning, setAiRunning] = useState(false);
   const [aiPrompt, setAiPrompt] = useState(
     "Add a 4m wall north of the building",
@@ -232,11 +238,14 @@ function App() {
     selectedIds,
   );
   const aiDisclosure = describeAiContext(aiContext);
-  const activeAiCapability = aiCapabilities?.providers.find(
-    (provider) => provider.id === aiSettings.provider,
-  );
-  const aiAvailable = activeAiCapability?.available ?? false;
+  const aiAvailable =
+    aiCapabilities?.providers.find(
+      (provider) => provider.id === aiSettings.provider,
+    )?.available ?? false;
   const dirty = project.updatedAt !== savedRevision;
+  const exploreStops = useMemo(() => createExploreStops(project), [project]);
+  const exploreStop =
+    exploreStops.find((stop) => stop.id === exploreStopId) ?? exploreStops[0];
   const selectedEntity: Entity | null =
     project.walls.find((item) => item.id === selectedId) ??
     project.slabs.find((item) => item.id === selectedId) ??
@@ -396,6 +405,55 @@ function App() {
     setOperation({ tone: "idle", message: "New project" });
   };
 
+  const importIfc = async () => {
+    const path = await open({
+      title: "Import IFC4 project",
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Industry Foundation Classes", extensions: ["ifc"] }],
+    });
+    if (!path) return;
+    setOperation({ tone: "busy", message: "Importing IFC…" });
+    try {
+      const contents = await invoke<string>("import_ifc", { path });
+      const imported = normalizeProject(JSON.parse(contents) as Project);
+      replaceProject(imported);
+      setProjectPath(null);
+      setSavedRevision("");
+      await invoke("discard_recovery").catch(() => undefined);
+      setOperation({
+        tone: "success",
+        message: `IFC import complete · ${path}`,
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `IFC import failed · ${String(error)}`,
+      });
+    }
+  };
+
+  useEffect(() => {
+    let disposed = false;
+    const unlisten = listen<{
+      jobId: string;
+      stage: string;
+      progress: number;
+      message: string;
+      imagePath: string | null;
+      sampleCount: number | null;
+    }>("render-progress", ({ payload }) => {
+      if (!disposed)
+        setRenderProgress((current) =>
+          current?.jobId === payload.jobId ? payload : current,
+        );
+    });
+    return () => {
+      disposed = true;
+      void unlisten.then((dispose) => dispose());
+    };
+  }, []);
+
   useEffect(() => {
     invoke<{ available: boolean; message: string }>("render_capabilities")
       .then((capabilities) => {
@@ -403,6 +461,12 @@ function App() {
         setRendererMessage(capabilities.message);
       })
       .catch((error) => setRendererMessage(String(error)));
+    invoke<{ available: boolean; message: string }>("bim_capabilities")
+      .then((capabilities) => {
+        setBimAvailable(capabilities.available);
+        setBimMessage(capabilities.message);
+      })
+      .catch((error) => setBimMessage(String(error)));
     Promise.all([
       invoke<AiSettings>("load_ai_settings"),
       invoke<AiCapabilities>("ai_capabilities"),
@@ -525,6 +589,77 @@ function App() {
     setAiCredential("");
     await refreshAiCapabilities();
   };
+  const installAiModel = async () => {
+    setAiModelBusy(true);
+    setOperation({
+      tone: "busy",
+      message: "Downloading and verifying the local AI model…",
+    });
+    try {
+      await invoke("install_ai_model", {
+        acceptLicense: aiModelLicenseAccepted,
+      });
+      await refreshAiCapabilities();
+      setOperation({
+        tone: "success",
+        message: "Verified local AI model installed",
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Model installation failed · ${String(error)}`,
+      });
+    } finally {
+      setAiModelBusy(false);
+    }
+  };
+  const importAiModel = async () => {
+    const source = await open({
+      title: "Import verified local AI model",
+      multiple: false,
+      directory: false,
+      filters: [{ name: "GGUF model", extensions: ["gguf"] }],
+    });
+    if (!source) return;
+    setAiModelBusy(true);
+    setOperation({
+      tone: "busy",
+      message: "Verifying and importing local AI model…",
+    });
+    try {
+      await invoke("import_ai_model", {
+        source,
+        acceptLicense: aiModelLicenseAccepted,
+      });
+      await refreshAiCapabilities();
+      setOperation({
+        tone: "success",
+        message: "Verified local AI model imported",
+      });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Model import failed · ${String(error)}`,
+      });
+    } finally {
+      setAiModelBusy(false);
+    }
+  };
+  const removeAiModel = async () => {
+    setAiModelBusy(true);
+    try {
+      await invoke("remove_ai_model");
+      await refreshAiCapabilities();
+      setOperation({ tone: "success", message: "Local AI model removed" });
+    } catch (error) {
+      setOperation({
+        tone: "error",
+        message: `Model removal failed · ${String(error)}`,
+      });
+    } finally {
+      setAiModelBusy(false);
+    }
+  };
   const requestAiProposal = async () => {
     if (!aiAvailable) {
       setOperation({ tone: "error", message: aiMessage });
@@ -587,11 +722,21 @@ function App() {
         : `AI proposal rejected · ${result.error}`,
     });
   };
-  const startRender = async (quality: "preview" | "final") => {
+  const startRender = async (quality: RenderQuality) => {
     if (!rendererAvailable) {
       setOperation({ tone: "error", message: rendererMessage });
       return;
     }
+    const jobId = createRenderSessionId();
+    setActiveRenderJob(jobId);
+    setRenderProgress({
+      jobId,
+      stage: "packaging",
+      progress: 0,
+      message: "Packaging authoritative scene",
+      imagePath: null,
+      sampleCount: null,
+    });
     setRendering(true);
     setOperation({ tone: "busy", message: `Rendering ${quality} image…` });
     try {
@@ -600,8 +745,13 @@ function App() {
         outputPath: string;
         jobPath: string;
         elapsedMs: number;
+        renderer: string;
+        preset: string;
+        aovs: string[];
       }>("render_scene", {
-        sceneJson: JSON.stringify(createRenderScene(project, quality)),
+        sceneJson: JSON.stringify(
+          await createRenderScene(project, quality, undefined, jobId),
+        ),
       });
       setRenderResult({ ...result, quality });
       setOperation({
@@ -618,16 +768,43 @@ function App() {
       });
     } finally {
       setRendering(false);
+      setActiveRenderJob(null);
     }
   };
   const cancelRender = async () => {
-    const cancelled = await invoke<boolean>("cancel_render").catch(() => false);
+    if (!activeRenderJob) return;
+    const cancelled = await invoke<boolean>("cancel_render", {
+      jobId: activeRenderJob,
+    }).catch(() => false);
     if (cancelled)
       setOperation({ tone: "busy", message: "Cancelling render…" });
   };
 
   useEffect(() => {
+    if (!explore || !touring || exploreStops.length < 2) return;
+    const timer = window.setInterval(() => {
+      setExploreStopId((current) => {
+        const index = exploreStops.findIndex((stop) => stop.id === current);
+        const next = exploreStops[(index + 1) % exploreStops.length];
+        if (next.levelId) setActiveLevel(next.levelId);
+        setShowRoofs(next.showRoofs ?? true);
+        setIsolateExploreLevel(next.isolateLevel ?? false);
+        setExploreCameraToken((token) => token + 1);
+        return next.id;
+      });
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, [explore, exploreStops, setActiveLevel, touring]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (explore) {
+        if (event.key === "Escape") {
+          setExplore(false);
+          setTouring(false);
+        }
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         event.shiftKey ? redo() : undo();
@@ -683,6 +860,7 @@ function App() {
   }, [
     deleteSelection,
     duplicateSelection,
+    explore,
     moveSelection,
     redo,
     select,
@@ -813,7 +991,7 @@ function App() {
               className="render-button cancel"
               onClick={() => void cancelRender()}
             >
-              Cancel render
+              Cancel {Math.round((renderProgress?.progress ?? 0) * 100)}%
             </button>
           ) : (
             <>
@@ -1129,9 +1307,13 @@ function App() {
           <div className="view-toolbar">
             <button
               className={
-                !showSheet && viewMode === "perspective" ? "active" : ""
+                !showSheet && !explore && viewMode === "perspective"
+                  ? "active"
+                  : ""
               }
               onClick={() => {
+                setExplore(false);
+                setTouring(false);
                 setShowSheet(false);
                 setViewMode("perspective");
               }}
@@ -1141,6 +1323,8 @@ function App() {
             <button
               className={!showSheet && viewMode === "plan" ? "active" : ""}
               onClick={() => {
+                setExplore(false);
+                setTouring(false);
                 setShowSheet(false);
                 setViewMode("plan");
               }}
@@ -1150,6 +1334,8 @@ function App() {
             <button
               className={!showSheet && viewMode === "section" ? "active" : ""}
               onClick={() => {
+                setExplore(false);
+                setTouring(false);
                 setShowSheet(false);
                 setViewMode("section");
               }}
@@ -1158,9 +1344,26 @@ function App() {
             </button>
             <button
               className={showSheet ? "active" : ""}
-              onClick={() => setShowSheet(true)}
+              onClick={() => {
+                setExplore(false);
+                setTouring(false);
+                setShowSheet(true);
+              }}
             >
               <FileText size={15} /> Sheet
+            </button>
+            <button
+              className={explore ? "active" : ""}
+              onClick={() => {
+                setShowSheet(false);
+                setViewMode("perspective");
+                setTool("select");
+                select(null);
+                setExplore(true);
+                setExploreCameraToken((token) => token + 1);
+              }}
+            >
+              <Eye size={15} /> Explore
             </button>
             <span />
             <button
@@ -1200,62 +1403,111 @@ function App() {
                 viewMode={viewMode}
                 sectionX={sectionX}
                 fitToken={fitToken}
+                explore={explore}
+                cameraView={exploreStop}
+                cameraToken={exploreCameraToken}
+                showRoofs={showRoofs}
+                isolateActiveLevel={isolateExploreLevel}
               />
             </Suspense>
           )}
-          <div className="command-bar">
-            <Command size={15} />
-            <span>{activeTool} tool</span>
-            <strong>{toolInstruction}</strong>
-            {selectedIds.length > 0 &&
-              selectedIds.every((id) =>
-                project.directSolids.some((item) => item.id === id),
-              ) && (
-                <button
-                  onClick={createComponentFromSelection}
-                  title="Make linked component"
-                >
-                  <Layers3 size={13} /> Component
-                </button>
-              )}
-            {selectedIds.length === 2 &&
-              selectedIds.every((id) =>
-                project.directSolids.some((item) => item.id === id),
-              ) && (
+          {explore && (
+            <ExplorePanel
+              stops={exploreStops}
+              activeStopId={exploreStop?.id ?? "arrival"}
+              levels={project.levels}
+              activeLevelId={project.activeLevelId}
+              touring={touring}
+              showRoofs={showRoofs}
+              isolateLevel={isolateExploreLevel}
+              onSelectStop={(id) => {
+                const stop = exploreStops.find((item) => item.id === id);
+                setExploreStopId(id);
+                if (stop?.levelId) setActiveLevel(stop.levelId);
+                setShowRoofs(stop?.showRoofs ?? true);
+                setIsolateExploreLevel(stop?.isolateLevel ?? false);
+                setExploreCameraToken((token) => token + 1);
+              }}
+              onSelectLevel={(id) => {
+                setActiveLevel(id);
+                const roomStop = exploreStops.find(
+                  (stop) => stop.levelId === id,
+                );
+                if (roomStop) setExploreStopId(roomStop.id);
+                setIsolateExploreLevel(true);
+                setShowRoofs(false);
+                setExploreCameraToken((token) => token + 1);
+              }}
+              onToggleTour={() => setTouring((value) => !value)}
+              onToggleRoofs={() => setShowRoofs((value) => !value)}
+              onToggleIsolation={() =>
+                setIsolateExploreLevel((value) => !value)
+              }
+              onReset={() => setExploreCameraToken((token) => token + 1)}
+              onExit={() => {
+                setExplore(false);
+                setTouring(false);
+              }}
+            />
+          )}
+          {!explore && (
+            <div className="command-bar">
+              <Command size={15} />
+              <span>{activeTool} tool</span>
+              <strong>{toolInstruction}</strong>
+              {selectedIds.length > 0 &&
+                selectedIds.every((id) =>
+                  project.directSolids.some((item) => item.id === id),
+                ) && (
+                  <button
+                    onClick={createComponentFromSelection}
+                    title="Make linked component"
+                  >
+                    <Layers3 size={13} /> Component
+                  </button>
+                )}
+              {selectedIds.length === 2 &&
+                selectedIds.every((id) =>
+                  project.directSolids.some((item) => item.id === id),
+                ) && (
+                  <>
+                    <button onClick={() => void runBoolean("union")}>
+                      Union
+                    </button>
+                    <button onClick={() => void runBoolean("subtract")}>
+                      Subtract
+                    </button>
+                    <button onClick={() => void runBoolean("intersect")}>
+                      Intersect
+                    </button>
+                  </>
+                )}
+              {selectedId && (
                 <>
-                  <button onClick={() => void runBoolean("union")}>
-                    Union
+                  {project.componentInstances.some(
+                    (item) => item.id === selectedId,
+                  ) && (
+                    <button
+                      onClick={() => explodeComponentInstance(selectedId)}
+                      title="Explode into editable solids"
+                    >
+                      Explode
+                    </button>
+                  )}
+                  <button
+                    onClick={duplicateSelection}
+                    title="Duplicate (Ctrl+D)"
+                  >
+                    <Copy size={13} />
                   </button>
-                  <button onClick={() => void runBoolean("subtract")}>
-                    Subtract
-                  </button>
-                  <button onClick={() => void runBoolean("intersect")}>
-                    Intersect
+                  <button onClick={deleteSelection} title="Delete">
+                    <Trash2 size={13} />
                   </button>
                 </>
               )}
-            {selectedId && (
-              <>
-                {project.componentInstances.some(
-                  (item) => item.id === selectedId,
-                ) && (
-                  <button
-                    onClick={() => explodeComponentInstance(selectedId)}
-                    title="Explode into editable solids"
-                  >
-                    Explode
-                  </button>
-                )}
-                <button onClick={duplicateSelection} title="Duplicate (Ctrl+D)">
-                  <Copy size={13} />
-                </button>
-                <button onClick={deleteSelection} title="Delete">
-                  <Trash2 size={13} />
-                </button>
-              </>
-            )}
-            <kbd>ESC</kbd>
-          </div>
+              <kbd>ESC</kbd>
+            </div>
+          )}
         </section>
 
         <aside className="properties-panel panel">
@@ -1319,224 +1571,63 @@ function App() {
               <em>m</em>
             </div>
           </div>
-          <div className="ai-panel">
-            <div className="ai-heading">
-              <WandSparkles size={16} />
-              <strong>Design assistant</strong>
-              <span>{AI_PROVIDER_LABELS[aiSettings.provider]}</span>
-              <button
-                className="ai-config-toggle"
-                onClick={() => setAiConfigOpen((open) => !open)}
-                title="Configure AI provider"
-              >
-                <Settings2 size={13} />
-              </button>
-            </div>
-            <p title={aiMessage}>
-              AI proposes validated commands; you confirm before execution.
-            </p>
-            {aiConfigOpen && (
-              <div className="ai-config">
-                <label>
-                  Provider
-                  <select
-                    value={aiSettings.provider}
-                    disabled={aiRunning}
-                    onChange={(event) =>
-                      void persistAiSettings({
-                        ...aiSettings,
-                        provider: event.target.value as AiProviderId,
-                      }).catch((error) =>
-                        setOperation({ tone: "error", message: String(error) }),
-                      )
-                    }
-                  >
-                    <option value="local">Local llama.cpp</option>
-                    {aiCapabilities?.cloudAllowed !== false && (
-                      <>
-                        <option value="openai_compatible">
-                          OpenAI compatible
-                        </option>
-                        <option value="anthropic">Anthropic</option>
-                      </>
-                    )}
-                  </select>
-                </label>
-                <label>
-                  Context sent
-                  <select
-                    value={aiSettings.contextScope}
-                    disabled={aiRunning}
-                    onChange={(event) =>
-                      void persistAiSettings({
-                        ...aiSettings,
-                        contextScope: event.target.value as AiContextScope,
-                      }).catch((error) =>
-                        setOperation({ tone: "error", message: String(error) }),
-                      )
-                    }
-                  >
-                    <option value="selected">Selected objects</option>
-                    <option value="active_level">Current level</option>
-                    <option value="summary">Sanitized summary</option>
-                    <option value="whole_project">Entire project</option>
-                  </select>
-                </label>
-                {aiSettings.provider === "openai_compatible" && (
-                  <>
-                    <label>
-                      Model
-                      <input
-                        value={aiSettings.openaiModel}
-                        onChange={(event) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            openaiModel: event.target.value,
-                          })
-                        }
-                        onBlur={() => void persistAiSettings(aiSettings)}
-                      />
-                    </label>
-                    <label>
-                      Base URL
-                      <input
-                        value={aiSettings.openaiBaseUrl}
-                        onChange={(event) =>
-                          setAiSettings({
-                            ...aiSettings,
-                            openaiBaseUrl: event.target.value,
-                          })
-                        }
-                        onBlur={() => void persistAiSettings(aiSettings)}
-                      />
-                    </label>
-                  </>
-                )}
-                {aiSettings.provider === "anthropic" && (
-                  <label>
-                    Model
-                    <input
-                      value={aiSettings.anthropicModel}
-                      onChange={(event) =>
-                        setAiSettings({
-                          ...aiSettings,
-                          anthropicModel: event.target.value,
-                        })
-                      }
-                      onBlur={() => void persistAiSettings(aiSettings)}
-                    />
-                  </label>
-                )}
-                {aiSettings.provider !== "local" && (
-                  <div className="ai-credential">
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      placeholder="API key (stored by the OS)"
-                      value={aiCredential}
-                      onChange={(event) => setAiCredential(event.target.value)}
-                    />
-                    <button
-                      disabled={!aiCredential}
-                      onClick={() => void saveAiCredential()}
-                    >
-                      Save key
-                    </button>
-                    {activeAiCapability?.credentialConfigured && (
-                      <button onClick={() => void deleteAiCredential()}>
-                        Remove key
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            <small
-              className={
-                aiSettings.provider === "local" ? "" : "ai-cloud-notice"
-              }
-            >
-              {aiSettings.provider === "local"
-                ? `${aiDisclosure.label} stays on this device.`
-                : `${aiDisclosure.label} · ${aiDisclosure.entityCount} supported objects · ${aiDisclosure.categories.join(", ")} · ${(aiDisclosure.serializedBytes / 1024).toFixed(1)} KiB will leave this device.`}
-            </small>
-            <input
-              value={aiPrompt}
-              disabled={aiRunning}
-              onChange={(event) => setAiPrompt(event.target.value)}
-              aria-label="AI design request"
-            />
-            {aiProposal && aiImpact ? (
-              <div className="ai-proposal">
-                <small>
-                  {aiProposal.label ?? "Proposed model transaction"}
-                </small>
-                <div className="ai-impact-grid">
-                  <span>
-                    <strong>{aiImpact.created.length}</strong> create
-                  </span>
-                  <span>
-                    <strong>{aiImpact.changed.length}</strong> change
-                  </span>
-                  <span>
-                    <strong>{aiImpact.deleted.length}</strong> delete
-                  </span>
-                </div>
-                {[...aiImpact.created, ...aiImpact.changed, ...aiImpact.deleted]
-                  .length > 0 && (
-                  <small>
-                    {[
-                      ...aiImpact.created,
-                      ...aiImpact.changed,
-                      ...aiImpact.deleted,
-                    ]
-                      .slice(0, 5)
-                      .join(" · ")}
-                  </small>
-                )}
-                {aiImpact.warnings.map((warning) => (
-                  <small className="ai-warning" key={warning}>
-                    {warning}
-                  </small>
-                ))}
-                {!aiImpact.valid && (
-                  <small className="ai-warning">{aiImpact.error}</small>
-                )}
-                <details>
-                  <summary>
-                    {aiProposal.commands.length} validated command
-                    {aiProposal.commands.length === 1 ? "" : "s"}
-                  </summary>
-                  <small>
-                    {aiProposal.commands
-                      .map((command) => command.type)
-                      .join(" · ")}
-                  </small>
-                </details>
-                <button disabled={!aiImpact.valid} onClick={confirmAiProposal}>
-                  <Sparkles size={14} /> Confirm complete proposal
-                </button>
-                <button onClick={() => setAiProposal(null)}>Discard</button>
-              </div>
-            ) : aiRunning ? (
-              <button onClick={() => void cancelAiRequest()}>
-                Cancel request
-              </button>
-            ) : (
-              <button
-                disabled={!aiAvailable}
-                onClick={() => void requestAiProposal()}
-              >
-                <Sparkles size={14} />
-                {aiSettings.provider === "local"
-                  ? "Propose changes"
-                  : "Send context and propose"}
-              </button>
-            )}
-          </div>
+          <DesignAssistantPanel
+            settings={aiSettings}
+            capabilities={aiCapabilities}
+            message={aiMessage}
+            configOpen={aiConfigOpen}
+            credential={aiCredential}
+            modelLicenseAccepted={aiModelLicenseAccepted}
+            modelBusy={aiModelBusy}
+            running={aiRunning}
+            available={aiAvailable}
+            prompt={aiPrompt}
+            proposal={aiProposal}
+            impact={aiImpact}
+            disclosure={aiDisclosure}
+            onToggleConfig={() => setAiConfigOpen((open) => !open)}
+            onSettingsChange={setAiSettings}
+            onPersistSettings={persistAiSettings}
+            onError={(error) =>
+              setOperation({ tone: "error", message: String(error) })
+            }
+            onCredentialChange={setAiCredential}
+            onSaveCredential={() => void saveAiCredential()}
+            onDeleteCredential={() => void deleteAiCredential()}
+            onLicenseAcceptedChange={setAiModelLicenseAccepted}
+            onInstallModel={() => void installAiModel()}
+            onImportModel={() => void importAiModel()}
+            onRemoveModel={() => void removeAiModel()}
+            onPromptChange={setAiPrompt}
+            onRequestProposal={() => void requestAiProposal()}
+            onCancelRequest={() => void cancelAiRequest()}
+            onConfirmProposal={confirmAiProposal}
+            onDiscardProposal={() => setAiProposal(null)}
+          />{" "}
         </aside>
       </section>
 
+      {rendering && renderProgress && (
+        <div className="render-progress" role="status" aria-live="polite">
+          <div>
+            <strong>{renderProgress.message}</strong>
+            <span>
+              {renderProgress.stage} ·{" "}
+              {Math.round(renderProgress.progress * 100)}%
+              {renderProgress.sampleCount
+                ? ` · ${renderProgress.sampleCount} samples`
+                : ""}
+            </span>
+          </div>
+          <progress max={1} value={renderProgress.progress} />
+          {renderProgress.imagePath && (
+            <img
+              src={convertFileSrc(renderProgress.imagePath)}
+              alt="Progressive architectural render"
+            />
+          )}
+        </div>
+      )}
       {renderResult && (
         <div className="render-result" role="dialog" aria-label="Render result">
           <div className="render-result-header">
@@ -1544,7 +1635,8 @@ function App() {
               <strong>{renderResult.quality} render</strong>
               <span>
                 {(renderResult.elapsedMs / 1000).toFixed(1)}s ·{" "}
-                {renderResult.jobId}
+                {renderResult.renderer} · {renderResult.preset} ·{" "}
+                {renderResult.aovs.join(", ")} · {renderResult.jobId}
               </span>
             </div>
             <button onClick={() => setRenderResult(null)}>Close</button>
@@ -1571,7 +1663,18 @@ function App() {
           <button onClick={() => runOperation("PDF export", "export_pdf")}>
             <FileText size={13} /> PDF export
           </button>
-          <button onClick={() => runOperation("IFC export", "export_ifc")}>
+          <button
+            disabled={!bimAvailable}
+            title={bimMessage}
+            onClick={() => void importIfc()}
+          >
+            <Upload size={13} /> IFC import
+          </button>
+          <button
+            disabled={!bimAvailable}
+            title={bimMessage}
+            onClick={() => runOperation("IFC export", "export_ifc")}
+          >
             <Download size={13} /> IFC export
           </button>
         </div>

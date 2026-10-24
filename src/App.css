@@ -575,6 +575,108 @@ button {
   opacity: 0.35;
   cursor: not-allowed;
 }
+.explore-panel {
+  position: absolute;
+  z-index: 4;
+  top: 62px;
+  left: 18px;
+  width: 270px;
+  padding: 15px;
+  border: 1px solid #4a4239;
+  border-radius: 7px;
+  background: linear-gradient(145deg, #222324f2, #18191af2);
+  box-shadow: 0 18px 50px #0009;
+  backdrop-filter: blur(16px);
+}
+.explore-panel header,
+.explore-actions,
+.explore-visibility {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.explore-panel header {
+  justify-content: space-between;
+}
+.explore-panel header span,
+.explore-panel label > span {
+  display: block;
+  color: #85837d;
+  font: 500 8px "DM Mono";
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.explore-panel header strong {
+  display: block;
+  margin-top: 4px;
+  color: #f1e8dc;
+  font-size: 15px;
+}
+.explore-panel p {
+  min-height: 34px;
+  margin: 11px 0 13px;
+  color: #aaa69e;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.explore-panel button,
+.explore-panel select {
+  border: 1px solid #3d3e3f;
+  border-radius: 4px;
+  background: #242526;
+  color: #b9b5ad;
+}
+.explore-panel button {
+  min-height: 31px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 9px;
+}
+.explore-panel header button {
+  width: 31px;
+  padding: 0;
+}
+.explore-panel button.active {
+  border-color: #8c613d;
+  background: #3a3027;
+  color: #efb276;
+}
+.explore-actions button,
+.explore-visibility button {
+  flex: 1;
+}
+.explore-panel label {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.explore-panel select {
+  width: 100%;
+  height: 34px;
+  padding: 0 9px;
+  font-size: 10px;
+  outline: none;
+}
+.explore-visibility {
+  margin-top: 12px;
+}
+.explore-panel footer {
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid #333435;
+  color: #77756f;
+  font: 400 8px/1.8 "DM Mono";
+}
+.explore-panel kbd {
+  padding: 2px 4px;
+  border: 1px solid #454647;
+  border-radius: 2px;
+  color: #c9c4bb;
+}
 .section-control {
   position: absolute;
   z-index: 3;
@@ -621,6 +723,48 @@ button {
   border: 1px solid #3b3c3d;
   padding: 6px 8px;
   border-radius: 3px;
+}
+.geometry-status {
+  position: absolute;
+  z-index: 3;
+  top: 50px;
+  left: 16px;
+  max-width: min(420px, calc(100% - 32px));
+  display: grid;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid #66533f;
+  border-radius: 3px;
+  background: #211e1be8;
+  box-shadow: 0 6px 20px #0007;
+  font: 400 8px/1.45 "DM Mono";
+}
+.geometry-status strong {
+  color: #e8b77e;
+  font-weight: 500;
+}
+.geometry-status span {
+  overflow: hidden;
+  color: #aaa69e;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.geometry-status.error {
+  border-color: #78443e;
+  background: #291c1be8;
+}
+.geometry-status.error strong {
+  color: #f08c80;
+}
+.geometry-status button {
+  justify-self: start;
+  border: 1px solid #78443e;
+  border-radius: 3px;
+  background: #3a2421;
+  color: #f0b0a8;
+  padding: 4px 7px;
+  cursor: pointer;
+  font: 500 8px "DM Mono";
 }
 .measurement-entry {
   position: absolute;
@@ -998,6 +1142,39 @@ button {
   font: 400 8px "DM Mono";
   text-transform: none;
 }
+.ai-model-manager {
+  display: grid;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--line-soft);
+  background: #191a1b;
+}
+.ai-model-manager strong {
+  color: #d8d4cc;
+  font-size: 9px;
+}
+.ai-model-manager small {
+  color: #85837d;
+  line-height: 1.5;
+}
+.ai-model-license {
+  display: flex !important;
+  align-items: center;
+  grid-template-columns: none !important;
+  gap: 7px;
+  color: #aaa69e;
+}
+.ai-model-license input {
+  width: auto !important;
+  margin: 0;
+}
+.ai-model-actions {
+  display: flex;
+  gap: 6px;
+}
+.ai-model-actions button {
+  flex: 1;
+}
 .ai-credential {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1138,6 +1315,43 @@ button {
   top: 0;
   background: #d9d2c6;
   font-weight: 600;
+}
+.render-progress {
+  position: fixed;
+  right: 18px;
+  bottom: 45px;
+  z-index: 15;
+  width: 320px;
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #5c4430;
+  border-radius: 5px;
+  background: #1d1e1ff2;
+  box-shadow: 0 18px 60px #0009;
+}
+.render-progress div {
+  display: grid;
+  gap: 3px;
+}
+.render-progress strong {
+  font-size: 10px;
+}
+.render-progress span {
+  color: #8e8981;
+  font: 400 8px "DM Mono";
+  text-transform: capitalize;
+}
+.render-progress progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--accent);
+}
+.render-progress img {
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  background: #111;
 }
 .render-result {
   position: fixed;

@@ -1,3 +1,6 @@
+#include <windows.h>
+
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -22,6 +25,14 @@ int wmain(int argc, wchar_t* argv[]) {
     std::cerr << "missing output filename\n";
     return 3;
   }
+  char* failGpu = nullptr;
+  std::size_t failGpuLength = 0;
+  const bool simulateGpuFailure = _dupenv_s(&failGpu, &failGpuLength, "FORMAI_FAKE_LUXCORE_FAIL_GPU") == 0 && failGpuLength > 1;
+  std::free(failGpu);
+  if (simulateGpuFailure && text.find("renderengine.type = PATHOCL") != std::string::npos) {
+    std::cerr << "simulated GPU initialization failure\n";
+    return 5;
+  }
   const fs::path output = fs::u8path(match[1].str());
   fs::create_directories(output.parent_path());
   static constexpr unsigned char png[] = {
@@ -29,5 +40,8 @@ int wmain(int argc, wchar_t* argv[]) {
       0,0,0,1,0,0,0,1,8,2,0,0,0,144,119,83,222};
   std::ofstream image(output, std::ios::binary | std::ios::trunc);
   image.write(reinterpret_cast<const char*>(png), sizeof(png));
-  return image ? 0 : 4;
+  image.close();
+  if (!image) return 4;
+  Sleep(200);
+  return 0;
 }

@@ -1,16 +1,78 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 4,
+  "session": { "id": "native-worker-test-session" },
   "projectId": "native-worker-test",
   "projectRevision": "test-revision",
   "quality": "preview",
+  "units": { "length": "meter", "angle": "radian" },
+  "colorManagement": {
+    "workingSpace": "linear-srgb",
+    "display": "srgb",
+    "toneMapping": "reinhard",
+    "exposure": 0
+  },
+  "preset": {
+    "id": "preview",
+    "sampleLimit": 16,
+    "maxPathDepth": 6,
+    "denoise": true,
+    "progressiveIntervalMs": 750
+  },
+  "aovs": ["beauty", "albedo", "normal", "depth"],
+  "assetProvenance": { "policy": "packaged-trusted", "catalogVersion": 1 },
   "width": 320,
   "height": 240,
   "camera": { "position": [5, 4, 5], "target": [0, 1, 0], "fieldOfView": 48 },
-  "environment": { "sunDirection": [-0.4, -0.8, -0.3], "sunIntensity": 3, "skyIntensity": 0.75 },
+  "environment": {
+    "sunDirection": [-0.4, -0.8, -0.3],
+    "sunIntensity": 3,
+    "skyIntensity": 0.75
+  },
   "materials": {
-    "plaster": { "id": "plaster", "label": "Warm plaster", "baseColor": [0.69, 0.64, 0.56], "roughness": 0.84, "metallic": 0, "densityKgM3": 900 }
+    "plaster": {
+      "id": "plaster",
+      "label": "Warm plaster",
+      "baseColor": [0.69, 0.64, 0.56],
+      "roughness": 0.84,
+      "metallic": 0,
+      "densityKgM3": 900
+    },
+    "glass": {
+      "id": "glass",
+      "label": "Architectural glazing",
+      "baseColor": [0.56, 0.72, 0.78],
+      "roughness": 0.05,
+      "metallic": 0,
+      "transmission": 0.96,
+      "densityKgM3": 2500
+    }
   },
   "primitives": [
-    { "id": "wall-1", "kind": "box", "size": [4, 3, 0.2], "position": [0, 1.5, 0], "rotationY": 0, "material": "plaster" }
+    {
+      "id": "wall-1",
+      "kind": "box",
+      "size": [4, 3, 0.2],
+      "position": [0, 1.5, 0],
+      "rotationY": 0,
+      "material": "plaster"
+    },
+    {
+      "id": "glass-1",
+      "kind": "mesh",
+      "vertices": [
+        [-1, 0.4, 0.2],
+        [1, 0.4, 0.2],
+        [1, 2.4, 0.2],
+        [-1, 2.4, 0.2]
+      ],
+      "indices": [0, 1, 2, 0, 2, 3],
+      "uvs": [
+        [0, 0],
+        [2, 0],
+        [2, 2],
+        [0, 2]
+      ],
+      "material": "glass"
+    }
   ]
 }
