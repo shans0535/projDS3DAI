@@ -1,7 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://formai.local/schemas/render-manifest-v1.json",
-  "title": "FORM/AI render manifest",
+  "title": "FORM/AI render manifest (legacy file adapter)",
+  "description": "Historical file-oriented manifest. It is retained for provenance and does not describe the renderer-neutral scene boundary.",
+  "x-formai-status": "legacy",
+  "x-formai-replaced-by": "src/render-scene.ts#RenderScene",
   "type": "object",
   "required": ["schemaVersion", "projectPath", "outputPath", "quality"],
   "properties": {

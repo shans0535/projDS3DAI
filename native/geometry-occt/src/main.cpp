@@ -9,8 +9,11 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
@@ -60,6 +63,9 @@ constexpr double kMinLength = 1e-7;
 constexpr double kMaxCoordinate = 1e9;
 constexpr double kPi = 3.14159265358979323846;
 constexpr const char* kKernelVersion = "OCCT 8.0.1";
+constexpr int kExactOperationVersion = 1;
+const std::set<std::string> kExactOperations = {
+    "offset", "shell", "chamfer", "fillet", "split", "trim", "intersect", "repair"};
 
 class WorkerError : public std::runtime_error {
  public:
@@ -195,6 +201,77 @@ TopoDS_Shape buildRecipe(const json& recipe, const std::string& path, int depth)
     const double height = finiteNumber(required(recipe, "height", path), path + "/height");
     if (std::abs(height) <= kMinLength) fail("invalid_dimensions", "extrusion height is too small", path + "/height");
     result = BRepPrimAPI_MakePrism(face.Face(), gp_Vec(0, height, 0), true).Shape();
+  } else if (kind == "revolve") {
+    allowOnly(recipe, {"kind", "profile", "holes", "axisOrigin", "axisDirection", "angle"}, path);
+    std::size_t pointCount = 0;
+    BRepBuilderAPI_MakeFace face(makeWire(required(recipe, "profile", path), path + "/profile", pointCount));
+    if (const auto holes = recipe.find("holes"); holes != recipe.end()) {
+      if (!holes->is_array()) fail("invalid_type", "expected an array", path + "/holes");
+      for (std::size_t index = 0; index < holes->size(); ++index) {
+        TopoDS_Wire hole = makeWire((*holes)[index], path + "/holes/" + std::to_string(index), pointCount);
+        hole.Reverse();
+        face.Add(hole);
+      }
+    }
+    if (!face.IsDone()) fail("invalid_profile", "profile face could not be constructed", path + "/profile");
+    const auto origin = vector3(required(recipe, "axisOrigin", path), path + "/axisOrigin");
+    const auto direction = vector3(required(recipe, "axisDirection", path), path + "/axisDirection");
+    const gp_Vec axisVector(direction[0], direction[1], direction[2]);
+    if (axisVector.Magnitude() <= kMinLength)
+      fail("invalid_axis", "revolve axis direction is too small", path + "/axisDirection");
+    const double angle = finiteNumber(required(recipe, "angle", path), path + "/angle");
+    if (std::abs(angle) <= kMinLength || std::abs(angle) > 2.0 * kPi)
+      fail("invalid_dimensions", "revolve angle must be in [-2pi, 2pi] and non-zero", path + "/angle");
+    BRepPrimAPI_MakeRevol revolved(
+        face.Face(),
+        gp_Ax1(gp_Pnt(origin[0], origin[1], origin[2]), gp_Dir(axisVector)),
+        angle,
+        true);
+    if (!revolved.IsDone()) fail("revolve_failed", "OCCT revolve failed", path);
+    result = revolved.Shape();
+  } else if (kind == "sweep") {
+    allowOnly(recipe, {"kind", "profile", "path"}, path);
+    std::size_t pointCount = 0;
+    const TopoDS_Wire profile = makeWire(required(recipe, "profile", path), path + "/profile", pointCount);
+    const json& pathPoints = required(recipe, "path", path);
+    if (!pathPoints.is_array() || pathPoints.size() < 2)
+      fail("invalid_path", "a sweep path requires at least two points", path + "/path");
+    if (pointCount + pathPoints.size() > kMaxProfilePoints)
+      fail("limit_exceeded", "profile point limit exceeded", path + "/path");
+    BRepBuilderAPI_MakePolygon spine;
+    std::optional<std::array<double, 3>> previous;
+    for (std::size_t index = 0; index < pathPoints.size(); ++index) {
+      const auto point = vector3(pathPoints[index], path + "/path/" + std::to_string(index));
+      if (previous) {
+        const gp_Vec edge(gp_Pnt((*previous)[0], (*previous)[1], (*previous)[2]), gp_Pnt(point[0], point[1], point[2]));
+        if (edge.Magnitude() <= kMinLength)
+          fail("invalid_path", "adjacent sweep path points must be distinct", path + "/path/" + std::to_string(index));
+      }
+      previous = point;
+      spine.Add(gp_Pnt(point[0], point[1], point[2]));
+    }
+    if (!spine.IsDone()) fail("invalid_path", "sweep path could not be constructed", path + "/path");
+    BRepOffsetAPI_MakePipe pipe(spine.Wire(), profile);
+    pipe.Build();
+    if (!pipe.IsDone()) fail("sweep_failed", "OCCT sweep failed", path);
+    result = pipe.Shape();
+  } else if (kind == "loft") {
+    allowOnly(recipe, {"kind", "sections"}, path);
+    const json& sections = required(recipe, "sections", path);
+    if (!sections.is_array() || sections.size() < 2)
+      fail("invalid_sections", "a loft requires at least two sections", path + "/sections");
+    std::size_t pointCount = 0;
+    std::optional<std::size_t> vertexCount;
+    BRepOffsetAPI_ThruSections loft(true, false);
+    for (std::size_t index = 0; index < sections.size(); ++index) {
+      if (vertexCount && *vertexCount != sections[index].size())
+        fail("invalid_sections", "loft sections require matching vertex counts", path + "/sections/" + std::to_string(index));
+      vertexCount = sections[index].size();
+      loft.AddWire(makeWire(sections[index], path + "/sections/" + std::to_string(index), pointCount));
+    }
+    loft.Build();
+    if (!loft.IsDone()) fail("loft_failed", "OCCT loft failed", path);
+    result = loft.Shape();
   } else if (kind == "transform") {
     allowOnly(recipe, {"kind", "source", "translation", "rotationY", "scale"}, path);
     result = applyCanonicalTransform(buildRecipe(required(recipe, "source", path), path + "/source", depth + 1), recipe, path);
@@ -276,6 +353,28 @@ std::string vertexKey(const gp_Pnt& point, const gp_Vec& normal) {
   return stream.str();
 }
 
+std::string stableFaceId(const TopoDS_Face& face) {
+  Bnd_Box box;
+  BRepBndLib::Add(face, box);
+  double xMin, yMin, zMin, xMax, yMax, zMax;
+  box.Get(xMin, yMin, zMin, xMax, yMax, zMax);
+  GProp_GProps properties;
+  BRepGProp::SurfaceProperties(face, properties);
+  const gp_Pnt center = properties.CentreOfMass();
+  std::ostringstream signature;
+  signature << std::fixed << std::setprecision(9) << properties.Mass() << ',' << center.X() << ','
+            << center.Y() << ',' << center.Z() << ',' << xMin << ',' << yMin << ',' << zMin << ','
+            << xMax << ',' << yMax << ',' << zMax;
+  std::uint64_t hash = 14695981039346656037ull;
+  for (const unsigned char character : signature.str()) {
+    hash ^= character;
+    hash *= 1099511628211ull;
+  }
+  std::ostringstream token;
+  token << "face-" << std::hex << std::setfill('0') << std::setw(16) << hash;
+  return token.str();
+}
+
 Mesh tessellate(const TopoDS_Shape& shape, double linearDeflection, double angularDeflection,
                 std::uint64_t revision) {
   if (!std::isfinite(linearDeflection) || linearDeflection <= 0 || linearDeflection > 1e6)
@@ -316,6 +415,7 @@ Mesh tessellate(const TopoDS_Shape& shape, double linearDeflection, double angul
       }
     }
     mesh.faces.push_back({{"topologyToken", "r" + std::to_string(revision) + ":f" + std::to_string(faceIndex)},
+                          {"stableTopologyId", stableFaceId(face)},
                           {"indexStart", rangeStart}, {"indexCount", mesh.indices.size() - rangeStart}});
   }
   if (mesh.indices.empty()) fail("tessellation_failed", "shape produced no triangles");
@@ -337,6 +437,9 @@ class Worker {
     else if (operation == "evaluate") response = evaluate(request);
     else if (operation == "tessellate") response = tessellateRequest(request);
     else if (operation == "release") response = release(request);
+    else if (operation == "cancel") response = cancel(request);
+    else if (operation == "validateExactOperation") response = validateExactOperation(request);
+    else if (operation == "exactOperation") response = exactOperation(request);
     else if (operation == "reset") response = reset(request);
     else fail("unsupported_operation", "unsupported operation '" + operation + "'", "/operation");
     response["ok"] = true;
@@ -351,6 +454,70 @@ class Worker {
   std::map<std::string, CacheEntry> cache_;
   std::list<std::string> lru_;
   std::uint64_t nextRevision_ = 1;
+  std::set<std::string> cancelled_;
+
+  static void validatePolicy(const json& operation) {
+    allowOnly(operation, {"id", "version", "kind", "inputBodyIds", "parameters", "tolerance", "budget"}, "/exactOperation");
+    const json& version = required(operation, "version", "/exactOperation");
+    if (!version.is_number_integer() || version.get<int>() != kExactOperationVersion)
+      fail("unsupported_operation_version", "exact operation version must be 1", "/exactOperation/version");
+    const std::string id = stringField(operation, "id", "/exactOperation");
+    validateIdentifier(id, "/exactOperation/id");
+    const std::string kind = stringField(operation, "kind", "/exactOperation", 32);
+    if (!kExactOperations.count(kind)) fail("unsupported_exact_operation", "unsupported exact operation", "/exactOperation/kind");
+    const json& inputs = required(operation, "inputBodyIds", "/exactOperation");
+    if (!inputs.is_array() || inputs.empty()) fail("invalid_inputs", "at least one input body is required", "/exactOperation/inputBodyIds");
+    for (std::size_t index = 0; index < inputs.size(); ++index) {
+      if (!inputs[index].is_string()) fail("invalid_type", "input body ID must be a string", "/exactOperation/inputBodyIds/" + std::to_string(index));
+      validateIdentifier(inputs[index].get<std::string>(), "/exactOperation/inputBodyIds/" + std::to_string(index));
+    }
+    requireObject(required(operation, "parameters", "/exactOperation"), "/exactOperation/parameters");
+    const json& tolerance = required(operation, "tolerance", "/exactOperation");
+    allowOnly(tolerance, {"model", "angular", "relative", "sewing"}, "/exactOperation/tolerance");
+    for (const char* name : {"model", "angular", "relative", "sewing"})
+      if (finiteNumber(required(tolerance, name, "/exactOperation/tolerance"), "/exactOperation/tolerance/" + std::string(name)) <= 0)
+        fail("invalid_tolerance", "tolerances must be positive", "/exactOperation/tolerance/" + std::string(name));
+    const json& budget = required(operation, "budget", "/exactOperation");
+    allowOnly(budget, {"maxDurationMs", "maxOutputBytes", "maxSubshapes"}, "/exactOperation/budget");
+    for (const char* name : {"maxDurationMs", "maxOutputBytes", "maxSubshapes"}) {
+      const json& value = required(budget, name, "/exactOperation/budget");
+      if (!value.is_number_unsigned() || value.get<std::uint64_t>() == 0)
+        fail("invalid_budget", "budgets must be positive integers", "/exactOperation/budget/" + std::string(name));
+    }
+  }
+
+  json validateExactOperation(const json& request) const {
+    allowOnly(request, {"protocolVersion", "requestId", "operation", "exactOperation"}, "");
+    validatePolicy(required(request, "exactOperation", ""));
+    return {{"valid", true}, {"diagnostics", json::array()}, {"operationVersion", kExactOperationVersion}};
+  }
+
+  json cancel(const json& request) {
+    allowOnly(request, {"protocolVersion", "requestId", "operation", "cancellationId"}, "");
+    const std::string id = stringField(request, "cancellationId", "");
+    validateIdentifier(id, "/cancellationId");
+    cancelled_.insert(id);
+    return {{"cancellationId", id}, {"cancelled", true}};
+  }
+
+  json exactOperation(const json& request) {
+    allowOnly(request, {"protocolVersion", "requestId", "operation", "exactOperation", "bodyId",
+                        "representation", "cancellationId"}, "");
+    const json& contract = required(request, "exactOperation", "");
+    validatePolicy(contract);
+    const std::string bodyId = stringField(request, "bodyId", "");
+    validateIdentifier(bodyId, "/bodyId");
+    const std::string cancellationId = stringField(request, "cancellationId", "");
+    validateIdentifier(cancellationId, "/cancellationId");
+    if (cancelled_.erase(cancellationId)) fail("cancelled", "exact operation was cancelled", "/cancellationId");
+    const std::string representation = stringField(request, "representation", "", 16);
+    if (representation != "exact" && representation != "preview")
+      fail("invalid_representation", "representation must be exact or preview", "/representation");
+    const std::string kind = contract["kind"].get<std::string>();
+    fail("exact_operation_not_implemented",
+         "repository contract validated; native " + kind + " execution requires the qualified OCCT implementation",
+         "/exactOperation/kind");
+  }
 
   static std::pair<std::string, std::string> identity(const json& request) {
     const std::string bodyId = stringField(request, "bodyId", "");
@@ -369,7 +536,7 @@ class Worker {
   json health(const json& request) const {
     allowOnly(request, {"protocolVersion", "requestId", "operation"}, "");
     return {{"status", "ready"}, {"kernelVersion", kKernelVersion},
-            {"capabilities", {"extrusion", "holes", "transforms", "union", "subtract", "intersect"}},
+            {"capabilities", {"extrusion", "revolve", "sweep", "loft", "holes", "transforms", "union", "subtract", "intersect"}},
             {"limits", {{"maxRequestBytes", kMaxRequestBytes}, {"maxCacheEntries", kMaxCacheEntries},
                          {"maxRecipeDepth", kMaxRecipeDepth}, {"maxProfilePoints", kMaxProfilePoints}}},
             {"cacheEntries", cache_.size()}};
@@ -567,6 +734,13 @@ int selfTest() {
   expect(!mesh["indices"].empty() && mesh["positions"].size() == mesh["normals"].size(), "valid indexed mesh");
   expect(mesh["faceRanges"][0]["topologyToken"].get<std::string>().rfind("r" + std::to_string(revision) + ":f", 0) == 0,
          "revision-scoped topology token");
+  const std::string stableFace = mesh["faceRanges"][0]["stableTopologyId"].get<std::string>();
+  worker.handle({{"protocolVersion", 2}, {"requestId", "reset-topology"}, {"operation", "reset"}});
+  json regenerated = worker.handle({{"protocolVersion", 2}, {"requestId", "regen"}, {"operation", "evaluate"},
+                                    {"bodyId", "body-a"}, {"recipeHash", "hash-a"}, {"recipe", extrusion},
+                                    {"tessellation", {{"linearDeflection", 0.01}, {"angularDeflection", 0.35}}}});
+  expect(regenerated["faceRanges"][0]["stableTopologyId"] == stableFace,
+         "stable face identity across cache regeneration");
   for (const auto& index : mesh["indices"])
     expect(index.get<std::size_t>() < mesh["positions"].size() / 3, "mesh index bounds");
 
@@ -577,6 +751,20 @@ int selfTest() {
   json booleanResult = worker.handle({{"protocolVersion", 2}, {"requestId", "bool"}, {"operation", "evaluate"},
                                       {"bodyId", "body-b"}, {"recipeHash", "hash-b"}, {"recipe", booleanRecipe}});
   expect(booleanResult["massProperties"]["volume"].get<double>() > 0, "boolean intersection");
+  const json revolve = {{"kind", "revolve"},
+      {"profile", {{1, 0, 0}, {2, 0, 0}, {2, 1, 0}, {1, 1, 0}}},
+      {"holes", json::array()}, {"axisOrigin", {0, 0, 0}},
+      {"axisDirection", {0, 1, 0}}, {"angle", 2.0 * kPi}};
+  json revolveResult = worker.handle({{"protocolVersion", 2}, {"requestId", "revolve"}, {"operation", "evaluate"},
+                                      {"bodyId", "body-revolve"}, {"recipeHash", "hash-revolve"}, {"recipe", revolve}});
+  expect(std::abs(revolveResult["massProperties"]["volume"].get<double>() - 3.0 * kPi) < 1e-6,
+         "full revolve volume");
+  expectError("invalid_axis", [&] {
+    json invalidRevolve = revolve;
+    invalidRevolve["axisDirection"] = {0, 0, 0};
+    worker.handle({{"protocolVersion", 2}, {"requestId", "bad-axis"}, {"operation", "evaluate"},
+                   {"bodyId", "body-bad-axis"}, {"recipeHash", "hash-bad-axis"}, {"recipe", invalidRevolve}});
+  });
   expectError("unknown_field", [&] { worker.handle({{"protocolVersion", 2}, {"requestId", "bad"},
       {"operation", "health"}, {"extra", true}}); });
   expectError("body_not_found", [&] { worker.handle({{"protocolVersion", 2}, {"requestId", "missing"},
@@ -584,11 +772,24 @@ int selfTest() {
       {"tessellation", {{"linearDeflection", .01}, {"angularDeflection", .35}}}}); });
   json healthy = worker.handle({{"protocolVersion", 2}, {"requestId", "after-error"}, {"operation", "health"}});
   expect(healthy["ok"].get<bool>(), "continued service after recoverable error");
+  const json exactContract = {{"id", "repair-1"}, {"version", 1}, {"kind", "repair"},
+      {"inputBodyIds", {"body-a"}}, {"parameters", json::object()},
+      {"tolerance", {{"model", 1e-6}, {"angular", 1e-9}, {"relative", 1e-9}, {"sewing", 1e-5}}},
+      {"budget", {{"maxDurationMs", 30000}, {"maxOutputBytes", 67108864}, {"maxSubshapes", 100000}}}};
+  json validated = worker.handle({{"protocolVersion", 2}, {"requestId", "validate-exact"},
+                                  {"operation", "validateExactOperation"}, {"exactOperation", exactContract}});
+  expect(validated["valid"].get<bool>() && validated["operationVersion"] == 1,
+         "versioned exact operation contract validation");
+  worker.handle({{"protocolVersion", 2}, {"requestId", "cancel-exact"}, {"operation", "cancel"},
+                 {"cancellationId", "cancel-1"}});
+  expectError("cancelled", [&] { worker.handle({{"protocolVersion", 2}, {"requestId", "run-cancelled"},
+      {"operation", "exactOperation"}, {"exactOperation", exactContract}, {"bodyId", "body-a"},
+      {"representation", "exact"}, {"cancellationId", "cancel-1"}}); });
   json released = worker.handle({{"protocolVersion", 2}, {"requestId", "release"}, {"operation", "release"}, {"bodyId", "body-a"}});
   expect(released["released"].get<int>() == 1, "release body");
   worker.handle({{"protocolVersion", 2}, {"requestId", "reset"}, {"operation", "reset"}});
   expect(worker.cacheSize() == 0, "reset cache");
-  std::cout << "geometry-occt self-test passed: protocol, extrusion holes/transforms, booleans, cache, mesh, validation, recovery\n";
+  std::cout << "geometry-occt self-test passed: protocol, extrusion/revolve, holes/transforms, booleans, cache, mesh, exact contracts, cancellation, validation, recovery\n";
   return 0;
 }
 }  // namespace

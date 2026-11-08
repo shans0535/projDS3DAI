@@ -13,7 +13,7 @@ describe("private alpha vertical workflow", () => {
       .replaceProject(createEmptyProject("Alpha acceptance"));
   });
 
-  it("takes a two-level AI-authored building through BIM and rendering", () => {
+  it("takes a two-level AI-authored building through BIM and rendering", async () => {
     const initial = useEditorStore.getState().project;
     const groundId = initial.activeLevelId;
     const proposal: ModelTransaction = {
@@ -114,14 +114,23 @@ describe("private alpha vertical workflow", () => {
       }, {});
     expect(wallCountByLevel).toEqual({ [groundId]: 4, [upperId]: 4 });
 
-    const scene = createRenderScene(project, "final");
+    const scene = await createRenderScene(project, "final");
     expect(scene).toMatchObject({
       quality: "final",
-      width: 1920,
-      height: 1080,
+      width: 3840,
+      height: 2160,
     });
+    const upperOwnerIds = new Set(
+      [...project.walls, ...project.slabs]
+        .filter((entity) => entity.levelId === upperId)
+        .map((entity) => entity.id),
+    );
     expect(
-      scene.primitives.some((primitive) => primitive.position[1] > 3),
+      scene.primitives.some(
+        (primitive) =>
+          primitive.ownerId !== undefined &&
+          upperOwnerIds.has(primitive.ownerId),
+      ),
     ).toBe(true);
     expect(
       new Set(scene.primitives.map((primitive) => primitive.id.split("-")[0]))

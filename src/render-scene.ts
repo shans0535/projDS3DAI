@@ -1,25 +1,42 @@
 import type { GeometryMesh } from "./geometry-client";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import renderPresetCatalog from "./render-presets.json";
 import {
   evaluatedGeometryCache,
   type EvaluatedGeometryCache,
 } from "./evaluated-geometry";
-import { MATERIAL_CATALOG, type PbrMaterial } from "./materials";
 import {
-  createPresentationContext,
-  type PresentationEllipsoid,
-} from "./presentation-context";
+  MATERIAL_CATALOG,
+  visualMaterialIdFor,
+  type PbrMaterial,
+} from "./materials";
+import { createArchitecturalAssemblies } from "./architectural-assemblies";
+import { createPresentationContext } from "./presentation-context";
+import {
+  createEntourageMeshes,
+  transformEntourageMesh,
+  type EntourageLod,
+} from "./entourage-assets";
 import { projectedUvs, type Vec2 } from "./render-uvs";
+import { resolveComponentInstance } from "./component-formulas";
 import type {
   ComponentInstance,
   GeometryIdentity,
   Project,
-  Roof,
-  Stair,
+  VisualizationLight,
+  VisualizationRenderProfile,
   Vec3,
-  Wall,
 } from "./model";
 
-export type RenderBox = {
+type RenderPartMetadata = {
+  ownerId?: string;
+  role?: string;
+  instanceKey?: string;
+  assetId?: string;
+  assetLod?: EntourageLod;
+  edgeRadius?: number;
+};
+export type RenderBox = RenderPartMetadata & {
   id: string;
   kind: "box";
   size: Vec3;
@@ -27,7 +44,7 @@ export type RenderBox = {
   rotationY: number;
   material: string;
 };
-export type RenderMesh = {
+export type RenderMesh = RenderPartMetadata & {
   id: string;
   kind: "mesh";
   vertices: Vec3[];
@@ -37,21 +54,34 @@ export type RenderMesh = {
 };
 export type RenderPrimitive = RenderBox | RenderMesh;
 export type RenderMaterial = Omit<PbrMaterial, "textures"> & {
-  textures?: { id: string; scaleMeters: number };
-  transmission?: number;
-  opacity?: number;
+  textures?: {
+    id: string;
+    scaleMeters: number;
+    rotation: number;
+    offset: [number, number];
+    resolutionTier: "1k" | "2k" | "4k";
+  };
 };
+export type RenderLight = Omit<VisualizationLight, "name">;
 export type RenderQuality = "preview" | "final";
 export type RenderAov = "beauty" | "albedo" | "normal" | "depth";
+export type RenderPresetSettings = Pick<
+  VisualizationRenderProfile,
+  | "width"
+  | "height"
+  | "sampleLimit"
+  | "maxPathDepth"
+  | "denoise"
+  | "progressiveIntervalMs"
+  | "backend"
+>;
 export type RenderPreset = {
+  catalogVersion: 1;
   id: RenderQuality;
-  sampleLimit: number;
-  maxPathDepth: number;
-  denoise: boolean;
-  progressiveIntervalMs: number;
+  settings: RenderPresetSettings;
 };
 export type RenderScene = {
-  schemaVersion: 4;
+  schemaVersion: 5;
   session: { id: string };
   projectId: string;
   projectRevision: string;
@@ -75,26 +105,15 @@ export type RenderScene = {
     skyIntensity: number;
     image?: { id: string; rotation: number; intensity: number };
   };
+  lights: RenderLight[];
   materials: Record<string, RenderMaterial>;
   primitives: RenderPrimitive[];
 };
 
-const RENDER_PRESETS: Record<RenderQuality, RenderPreset> = {
-  preview: {
-    id: "preview",
-    sampleLimit: 16,
-    maxPathDepth: 6,
-    denoise: true,
-    progressiveIntervalMs: 750,
-  },
-  final: {
-    id: "final",
-    sampleLimit: 96,
-    maxPathDepth: 10,
-    denoise: true,
-    progressiveIntervalMs: 1500,
-  },
-};
+const RENDER_PRESETS = renderPresetCatalog.presets as Record<
+  RenderQuality,
+  { defaults: RenderPresetSettings }
+>;
 
 export const createRenderSessionId = () => crypto.randomUUID();
 
@@ -107,81 +126,14 @@ const VISUAL_MATERIALS: Record<string, RenderMaterial> = Object.fromEntries(
         ? {
             id: material.textures.id,
             scaleMeters: material.textures.scaleMeters,
+            rotation: material.textures.rotation,
+            offset: material.textures.offset,
+            resolutionTier: material.textures.resolutionTier,
           }
         : undefined,
     },
   ]),
 );
-Object.assign(VISUAL_MATERIALS, {
-  glass: {
-    id: "glass" as PbrMaterial["id"],
-    label: "Architectural glazing",
-    baseColor: [0.56, 0.72, 0.78],
-    roughness: 0.05,
-    metallic: 0,
-    densityKgM3: 2500,
-    transmission: 0.96,
-    opacity: 0.12,
-  },
-  frame: {
-    id: "frame" as PbrMaterial["id"],
-    label: "Powder-coated window frame",
-    baseColor: [0.055, 0.065, 0.07],
-    roughness: 0.24,
-    metallic: 0.78,
-    densityKgM3: 2700,
-  },
-  water: {
-    id: "water" as PbrMaterial["id"],
-    label: "Reflecting pool water",
-    baseColor: [0.17, 0.42, 0.48],
-    roughness: 0.08,
-    metallic: 0,
-    densityKgM3: 1000,
-    transmission: 0.88,
-    opacity: 0.72,
-  },
-  soil: {
-    id: "soil" as PbrMaterial["id"],
-    label: "Planter soil",
-    baseColor: [0.12, 0.075, 0.04],
-    roughness: 0.98,
-    metallic: 0,
-    densityKgM3: 1300,
-  },
-  bark: {
-    id: "bark" as PbrMaterial["id"],
-    label: "Plant stems",
-    baseColor: [0.2, 0.11, 0.045],
-    roughness: 0.92,
-    metallic: 0,
-    densityKgM3: 650,
-  },
-  foliage: {
-    id: "foliage" as PbrMaterial["id"],
-    label: "Deep green foliage",
-    baseColor: [0.08, 0.24, 0.07],
-    roughness: 0.78,
-    metallic: 0,
-    densityKgM3: 450,
-  },
-  "foliage-light": {
-    id: "foliage-light" as PbrMaterial["id"],
-    label: "Sunlit foliage",
-    baseColor: [0.18, 0.38, 0.1],
-    roughness: 0.74,
-    metallic: 0,
-    densityKgM3: 450,
-  },
-  "shadow-gap": {
-    id: "shadow-gap" as PbrMaterial["id"],
-    label: "Architectural shadow gap",
-    baseColor: [0.025, 0.028, 0.026],
-    roughness: 0.72,
-    metallic: 0,
-    densityKgM3: 1200,
-  },
-});
 const elevationFor = (project: Project, levelId: string) =>
   project.levels.find((level) => level.id === levelId)?.elevation ?? 0;
 const box = (
@@ -192,261 +144,66 @@ const box = (
   material: string,
 ): RenderBox => ({ id, kind: "box", size, position, rotationY, material });
 
-const ellipsoidMesh = (primitive: PresentationEllipsoid): RenderMesh => {
-  const segments = 12;
-  const rings = 6;
+const EDGE_TREATED_ROLES = new Set([
+  "wall-sill",
+  "wall-lintel",
+  "window-frame",
+  "window-mullion",
+  "door-frame",
+  "door-leaf",
+  "door-hardware",
+  "roof-fascia",
+  "roof-gutter",
+  "roof-downpipe",
+  "stair-tread",
+  "stair-stringer",
+  "stair-post",
+  "stair-guard",
+]);
+const shouldTreatEdges = (primitive: RenderBox) =>
+  Boolean(primitive.role && EDGE_TREATED_ROLES.has(primitive.role));
+
+const edgeTreatedBoxMesh = (primitive: RenderBox): RenderMesh => {
+  const radius = Math.min(
+    primitive.edgeRadius ?? 0,
+    Math.min(...primitive.size) * 0.24,
+  );
+  if (radius <= 0)
+    throw new Error(`Edge treatment for ${primitive.id} is invalid`);
+  const geometry = new RoundedBoxGeometry(
+    primitive.size[0],
+    primitive.size[1],
+    primitive.size[2],
+    2,
+    radius,
+  );
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  if (!index && position.count % 3 !== 0)
+    throw new Error(`Edge treatment for ${primitive.id} is not triangulated`);
+  const cosine = Math.cos(primitive.rotationY);
+  const sine = Math.sin(primitive.rotationY);
   const vertices: Vec3[] = [];
-  const indices: number[] = [];
-  for (let ring = 0; ring <= rings; ring += 1) {
-    const polar = (ring / rings) * Math.PI;
-    const sinPolar = Math.sin(polar);
-    const cosPolar = Math.cos(polar);
-    for (let segment = 0; segment < segments; segment += 1) {
-      const azimuth = (segment / segments) * Math.PI * 2;
-      vertices.push([
-        primitive.position[0] +
-          primitive.radius[0] * sinPolar * Math.cos(azimuth),
-        primitive.position[1] + primitive.radius[1] * cosPolar,
-        primitive.position[2] +
-          primitive.radius[2] * sinPolar * Math.sin(azimuth),
-      ]);
-    }
+  for (let offset = 0; offset < position.count; offset += 1) {
+    const x = position.getX(offset);
+    const y = position.getY(offset);
+    const z = position.getZ(offset);
+    vertices.push([
+      primitive.position[0] + cosine * x + sine * z,
+      primitive.position[1] + y,
+      primitive.position[2] - sine * x + cosine * z,
+    ]);
   }
-  for (let ring = 0; ring < rings; ring += 1)
-    for (let segment = 0; segment < segments; segment += 1) {
-      const next = (segment + 1) % segments;
-      const current = ring * segments + segment;
-      const above = (ring + 1) * segments + segment;
-      const currentNext = ring * segments + next;
-      const aboveNext = (ring + 1) * segments + next;
-      indices.push(current, above, currentNext, currentNext, above, aboveNext);
-    }
+  const indices = index
+    ? Array.from(index.array)
+    : Array.from({ length: position.count }, (_, vertexIndex) => vertexIndex);
+  geometry.dispose();
   return {
-    id: primitive.id,
+    ...primitive,
     kind: "mesh",
     vertices,
     indices,
     uvs: projectedUvs(vertices, indices),
-    material: primitive.material,
-  };
-};
-
-const wallPrimitives = (project: Project, wall: Wall): RenderPrimitive[] => {
-  const dx = wall.end[0] - wall.start[0],
-    dz = wall.end[2] - wall.start[2],
-    length = Math.hypot(dx, dz);
-  if (length < 0.01) return [];
-  const ux = dx / length,
-    uz = dz / length,
-    rotationY = -Math.atan2(dz, dx),
-    elevation = elevationFor(project, wall.levelId);
-  const openings = project.openings
-    .filter((item) => item.hostWallId === wall.id)
-    .sort((a, b) => a.offset - b.offset);
-  const result: RenderPrimitive[] = [];
-  let cursor = 0;
-  const add = (
-    from: number,
-    to: number,
-    bottom: number,
-    height: number,
-    suffix: string,
-  ) => {
-    if (to - from <= 0.01 || height <= 0.01) return;
-    const center = (from + to) / 2;
-    result.push(
-      box(
-        `${wall.id}-${suffix}`,
-        [to - from, height, wall.thickness],
-        [
-          wall.start[0] + ux * center,
-          elevation + bottom + height / 2,
-          wall.start[2] + uz * center,
-        ],
-        rotationY,
-        wall.material,
-      ),
-    );
-  };
-  openings.forEach((opening, index) => {
-    const left = Math.max(cursor, opening.offset - opening.width / 2),
-      right = Math.min(length, opening.offset + opening.width / 2);
-    add(cursor, left, 0, wall.height, `${index}-left`);
-    add(left, right, 0, opening.sillHeight, `${index}-sill`);
-    add(
-      left,
-      right,
-      opening.sillHeight + opening.height,
-      wall.height - opening.sillHeight - opening.height,
-      `${index}-head`,
-    );
-    const openingX = wall.start[0] + ux * opening.offset;
-    const openingZ = wall.start[2] + uz * opening.offset;
-    const openingY = elevation + opening.sillHeight + opening.height / 2;
-    const frameWidth = Math.min(0.11, opening.width * 0.09);
-    const panelWidth = Math.max(0.08, opening.width - frameWidth * 2);
-    const panelHeight = Math.max(0.08, opening.height - frameWidth * 2);
-    const frameDepth = wall.thickness + 0.055;
-    const detail = (
-      suffix: string,
-      size: Vec3,
-      along: number,
-      vertical: number,
-      material: string,
-    ) =>
-      box(
-        `${opening.id}-${suffix}`,
-        size,
-        [openingX + ux * along, openingY + vertical, openingZ + uz * along],
-        rotationY,
-        material,
-      );
-    result.push(
-      detail(
-        "frame-left",
-        [frameWidth, opening.height, frameDepth],
-        -opening.width / 2 + frameWidth / 2,
-        0,
-        opening.type === "window" ? "frame" : "timber",
-      ),
-      detail(
-        "frame-right",
-        [frameWidth, opening.height, frameDepth],
-        opening.width / 2 - frameWidth / 2,
-        0,
-        opening.type === "window" ? "frame" : "timber",
-      ),
-      detail(
-        "frame-head",
-        [panelWidth, frameWidth, frameDepth],
-        0,
-        opening.height / 2 - frameWidth / 2,
-        opening.type === "window" ? "frame" : "timber",
-      ),
-      detail(
-        "frame-sill",
-        [panelWidth, frameWidth, frameDepth],
-        0,
-        -opening.height / 2 + frameWidth / 2,
-        opening.type === "window" ? "frame" : "timber",
-      ),
-    );
-    if (opening.type === "window") {
-      result.push(
-        detail("glass", [panelWidth, panelHeight, 0.022], 0, 0, "glass"),
-      );
-      if (opening.width > 1.25)
-        result.push(
-          detail(
-            "mullion-center",
-            [0.055, panelHeight, frameDepth],
-            0,
-            0,
-            "frame",
-          ),
-        );
-      if (opening.width > 2.4)
-        result.push(
-          detail(
-            "mullion-left",
-            [0.05, panelHeight, frameDepth],
-            -panelWidth / 4,
-            0,
-            "frame",
-          ),
-          detail(
-            "mullion-right",
-            [0.05, panelHeight, frameDepth],
-            panelWidth / 4,
-            0,
-            "frame",
-          ),
-        );
-    } else {
-      result.push(
-        detail(
-          "leaf",
-          [panelWidth, panelHeight, Math.max(0.055, wall.thickness * 0.34)],
-          0,
-          0,
-          "timber",
-        ),
-      );
-    }
-    cursor = right;
-  });
-  add(cursor, length, 0, wall.height, "end");
-  return result;
-};
-
-const stairPrimitives = (project: Project, stair: Stair): RenderBox[] => {
-  const dx = stair.end[0] - stair.start[0],
-    dz = stair.end[2] - stair.start[2],
-    length = Math.hypot(dx, dz);
-  if (length < 0.01) return [];
-  const ux = dx / length,
-    uz = dz / length,
-    count = Math.max(3, Math.round(stair.riserCount));
-  const run = Math.min(stair.treadDepth, length / count),
-    rise = stair.height / count,
-    elevation = elevationFor(project, stair.levelId);
-  return Array.from({ length: count }, (_, index) => {
-    const distance = Math.min(
-        length - run / 2,
-        index * (length / count) + run / 2,
-      ),
-      height = rise * (index + 1);
-    return box(
-      `${stair.id}-${index}`,
-      [run, height, stair.width],
-      [
-        stair.start[0] + ux * distance,
-        elevation + height / 2,
-        stair.start[2] + uz * distance,
-      ],
-      -Math.atan2(dz, dx),
-      stair.material,
-    );
-  });
-};
-
-const roofPrimitive = (project: Project, roof: Roof): RenderMesh => {
-  const x0 = Math.min(roof.start[0], roof.end[0]),
-    x1 = Math.max(roof.start[0], roof.end[0]);
-  const z0 = Math.min(roof.start[2], roof.end[2]),
-    z1 = Math.max(roof.start[2], roof.end[2]);
-  const base = elevationFor(project, roof.levelId) + roof.baseElevation,
-    peak = base + roof.rise;
-  const vertices: Vec3[] =
-    roof.gableAxis === "x"
-      ? [
-          [x0, base, z0],
-          [x0, peak, (z0 + z1) / 2],
-          [x0, base, z1],
-          [x1, base, z0],
-          [x1, peak, (z0 + z1) / 2],
-          [x1, base, z1],
-        ]
-      : [
-          [x0, base, z0],
-          [(x0 + x1) / 2, peak, z0],
-          [x1, base, z0],
-          [x0, base, z1],
-          [(x0 + x1) / 2, peak, z1],
-          [x1, base, z1],
-        ];
-  return {
-    id: roof.id,
-    kind: "mesh",
-    vertices,
-    indices: [
-      0, 2, 1, 3, 4, 5, 0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 0, 3, 5, 0, 5, 2,
-    ],
-    uvs: projectedUvs(
-      vertices,
-      [0, 2, 1, 3, 4, 5, 0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 0, 3, 5, 0, 5, 2],
-    ),
-    material: roof.material,
   };
 };
 
@@ -523,43 +280,46 @@ export async function createRenderScene(
   sessionId = `${project.id}-${project.updatedAt}-${quality}`,
 ): Promise<RenderScene> {
   const presentation = createPresentationContext(project).map((primitive) =>
-    primitive.kind === "box"
-      ? box(
-          primitive.id,
-          primitive.size,
-          primitive.position,
-          primitive.rotationY,
-          primitive.material,
-        )
-      : ellipsoidMesh(primitive),
+    box(
+      primitive.id,
+      primitive.size,
+      primitive.position,
+      primitive.rotationY,
+      primitive.material,
+    ),
+  );
+  const assetLod: EntourageLod = quality === "final" ? "high" : "medium";
+  const entourage = project.visualization.assetInstances.flatMap((instance) =>
+    createEntourageMeshes(assetLod).map((source) => {
+      const mesh = transformEntourageMesh(source, instance);
+      return {
+        id: `${instance.id}-${source.role}`,
+        kind: "mesh" as const,
+        vertices: mesh.vertices,
+        indices: mesh.indices,
+        uvs: projectedUvs(mesh.vertices, mesh.indices),
+        material: source.role,
+        ownerId: instance.id,
+        role: `entourage-${source.role}`,
+        instanceKey: instance.assetId,
+        assetId: instance.assetId,
+        assetLod,
+      };
+    }),
   );
   const primitives: RenderPrimitive[] = [
     box("presentation-ground", [100, 0.12, 100], [0, -0.28, 0], 0, "landscape"),
     ...presentation,
-    ...project.walls.flatMap((wall) => wallPrimitives(project, wall)),
+    ...entourage,
+    ...createArchitecturalAssemblies(project, "render").map((part) => {
+      const primitive = { ...part } as RenderPrimitive;
+      return quality === "final" &&
+        primitive.kind === "box" &&
+        shouldTreatEdges(primitive)
+        ? edgeTreatedBoxMesh(primitive)
+        : primitive;
+    }),
   ];
-  for (const slab of project.slabs) {
-    const width = Math.abs(slab.end[0] - slab.start[0]),
-      depth = Math.abs(slab.end[2] - slab.start[2]);
-    if (width >= 0.01 && depth >= 0.01)
-      primitives.push(
-        box(
-          slab.id,
-          [width, slab.thickness, depth],
-          [
-            (slab.start[0] + slab.end[0]) / 2,
-            elevationFor(project, slab.levelId) - slab.thickness / 2,
-            (slab.start[2] + slab.end[2]) / 2,
-          ],
-          0,
-          slab.material,
-        ),
-      );
-  }
-  primitives.push(...project.roofs.map((roof) => roofPrimitive(project, roof)));
-  primitives.push(
-    ...project.stairs.flatMap((stair) => stairPrimitives(project, stair)),
-  );
   for (const column of project.columns)
     primitives.push(
       box(
@@ -621,7 +381,14 @@ export async function createRenderScene(
       throw new Error(
         `Component ${instance.name} (${instance.id}) references a missing definition`,
       );
-    for (const solid of definition.solids) {
+    const resolved = resolveComponentInstance(definition, instance);
+    const transform: ComponentInstance = {
+      ...instance,
+      position: resolved.position,
+      rotation: resolved.rotation,
+      scale: resolved.scale,
+    };
+    for (const solid of resolved.solids) {
       try {
         const mesh = await geometry.resolve(solid.geometry);
         primitives.push(
@@ -631,7 +398,7 @@ export async function createRenderScene(
             mesh,
             elevationFor(project, instance.levelId),
             solid.material,
-            instance,
+            transform,
           ),
         );
       } catch (error) {
@@ -641,8 +408,17 @@ export async function createRenderScene(
       }
     }
   }
+  const camera =
+    project.visualization.cameras.find(
+      ({ id }) => id === project.visualization.activeCameraId,
+    ) ?? project.visualization.cameras[0];
+  if (!camera) throw new Error("Active visualization camera is unavailable");
+  const profile =
+    project.visualization.renderProfiles.find(({ id }) => id === quality) ??
+    RENDER_PRESETS[quality].defaults;
+  const environment = project.visualization.environment;
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     session: { id: sessionId },
     projectId: project.id,
     projectRevision: project.updatedAt,
@@ -652,29 +428,47 @@ export async function createRenderScene(
       workingSpace: "linear-srgb",
       display: "srgb",
       toneMapping: "reinhard",
-      exposure: 0,
+      exposure: environment.exposure,
     },
-    preset: { ...RENDER_PRESETS[quality] },
-    aovs: ["beauty", "albedo", "normal", "depth"],
-    assetProvenance: { policy: "packaged-trusted", catalogVersion: 1 },
-    width: quality === "preview" ? 960 : 1920,
-    height: quality === "preview" ? 540 : 1080,
-    camera: {
-      position: [12.5, 7.4, 14.5],
-      target: [0, 2.45, 0.15],
-      fieldOfView: 44,
-    },
-    environment: {
-      sunDirection: [-0.52, -0.78, -0.34],
-      sunIntensity: 2.2,
-      skyIntensity: 0.85,
-      image: {
-        id: "farm-field-puresky",
-        rotation: Math.PI * 0.34,
-        intensity: 0.85,
+    preset: {
+      catalogVersion: renderPresetCatalog.schemaVersion as 1,
+      id: quality,
+      settings: {
+        width: profile.width,
+        height: profile.height,
+        sampleLimit: profile.sampleLimit,
+        maxPathDepth: profile.maxPathDepth,
+        denoise: profile.denoise,
+        progressiveIntervalMs: profile.progressiveIntervalMs,
+        backend: profile.backend,
       },
     },
+    aovs: ["beauty", "albedo", "normal", "depth"],
+    assetProvenance: { policy: "packaged-trusted", catalogVersion: 1 },
+    width: profile.width,
+    height: profile.height,
+    camera: {
+      position: camera.position,
+      target: camera.target,
+      fieldOfView: camera.fieldOfView,
+    },
+    environment: {
+      sunDirection: environment.sunDirection,
+      sunIntensity: environment.sunIntensity,
+      skyIntensity: environment.skyIntensity,
+      image: {
+        id: environment.environmentAssetId,
+        rotation: environment.rotation,
+        intensity: environment.intensity,
+      },
+    },
+    lights: project.visualization.lights.map(
+      ({ name: _name, ...light }) => light,
+    ),
     materials: VISUAL_MATERIALS,
-    primitives,
+    primitives: primitives.map((primitive) => ({
+      ...primitive,
+      material: visualMaterialIdFor(project.visualization, primitive.material),
+    })),
   };
 }

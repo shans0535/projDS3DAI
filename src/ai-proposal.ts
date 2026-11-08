@@ -26,6 +26,7 @@ const entities = (project: Project): NamedEntity[] => [
   ...project.componentInstances,
   ...project.dimensions,
   ...project.annotations,
+  ...project.roomTags,
   ...project.sectionCallouts,
 ];
 

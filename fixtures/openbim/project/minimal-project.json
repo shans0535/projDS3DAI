@@ -1,0 +1,236 @@
+{
+  "activeLevelId": "ground",
+  "aiAuditRecords": [],
+  "annotations": [],
+  "baseQuantities": [
+    {
+      "id": "quantity-1",
+      "productId": "wall-1",
+      "quantities": { "Height": 3.0, "Length": 5.0, "Width": 0.2 }
+    }
+  ],
+  "beams": [
+    {
+      "depth": 0.5,
+      "elevation": 3,
+      "end": [5, 0, 0],
+      "id": "beam-1",
+      "levelId": "ground",
+      "material": "steel",
+      "name": "Beam",
+      "start": [0, 0, 0],
+      "width": 0.3
+    }
+  ],
+  "bimTypes": [
+    {
+      "id": "wall-type",
+      "ifcClass": "IfcWallType",
+      "layers": [{ "material": "Concrete", "name": "Core", "thickness": 0.2 }],
+      "name": "Synthetic layered wall",
+      "propertySetIds": ["pset-fire"]
+    }
+  ],
+  "columns": [
+    {
+      "depth": 0.4,
+      "height": 3,
+      "id": "column-1",
+      "levelId": "ground",
+      "material": "concrete",
+      "name": "Column",
+      "position": [1, 0, 1],
+      "width": 0.4
+    }
+  ],
+  "componentDefinitions": [],
+  "componentInstances": [],
+  "coordinationIssues": [],
+  "dimensions": [],
+  "directSolids": [],
+  "distributionSystems": [
+    {
+      "id": "system-1",
+      "name": "Supply Air",
+      "ports": [
+        {
+          "flowDirection": "SOURCE",
+          "id": "port-1",
+          "name": "Supply outlet",
+          "productId": "room-1"
+        }
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "id": "document-1",
+      "location": "docs/synthetic-specification.pdf",
+      "name": "Synthetic specification"
+    }
+  ],
+  "federatedModels": [],
+  "grids": [],
+  "groups": [{ "id": "group-1", "name": "Envelope", "productIds": ["wall-1"] }],
+  "id": "openbim-conformance-project",
+  "idsValidationRuns": [],
+  "level": { "elevation": 0, "id": "ground", "name": "Ground" },
+  "levels": [{ "elevation": 0, "id": "ground", "name": "Ground" }],
+  "materialAssociations": [
+    {
+      "id": "material-1",
+      "kind": "layer",
+      "materials": [{ "name": "Concrete", "thickness": 0.2 }],
+      "productId": "wall-1"
+    }
+  ],
+  "name": "Synthetic openBIM Conformance Fixture",
+  "openings": [
+    {
+      "height": 2.1,
+      "hostWallId": "wall-1",
+      "id": "door-1",
+      "levelId": "ground",
+      "name": "Door",
+      "offset": 2,
+      "sillHeight": 0,
+      "type": "door",
+      "width": 0.9
+    }
+  ],
+  "ownerMetadata": {
+    "application": "FORM AI Studio",
+    "organization": "FORM AI fixture authors",
+    "version": "0.1.0"
+  },
+  "pointCloudDatasets": [],
+  "propertySets": [
+    {
+      "id": "pset-fire",
+      "name": "Pset_WallCommon",
+      "properties": {
+        "FireRating": "REI60",
+        "LoadBearing": true,
+        "ThermalTransmittance": 0.22
+      }
+    }
+  ],
+  "publishing": {
+    "issue": {
+      "issueDate": "2026-01-01",
+      "issuedBy": "Fixture",
+      "revision": "A",
+      "status": "draft"
+    },
+    "profile": {
+      "id": "fixture",
+      "metadata": {},
+      "name": "Fixture",
+      "paper": {
+        "heightMm": 297,
+        "marginsMm": { "bottom": 10, "left": 10, "right": 10, "top": 10 },
+        "widthMm": 420
+      },
+      "requiredMetadata": [],
+      "titleBlockTemplateId": "fixture",
+      "titleBlockTemplateName": "Fixture"
+    }
+  },
+  "roofs": [],
+  "roomTags": [],
+  "rooms": [
+    {
+      "area": 20,
+      "boundary": [
+        [0, 0, 0],
+        [5, 0, 0],
+        [5, 0, 4],
+        [0, 0, 4]
+      ],
+      "finish": "plaster",
+      "id": "room-1",
+      "levelId": "ground",
+      "name": "Room",
+      "perimeter": 18,
+      "signature": "room-synthetic"
+    }
+  ],
+  "schedules": [
+    {
+      "id": "schedule-1",
+      "name": "Synthetic construction",
+      "tasks": [
+        {
+          "id": "task-1",
+          "name": "Install wall",
+          "predecessorIds": [],
+          "productIds": ["wall-1"]
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 3,
+  "sectionCallouts": [],
+  "sheets": [],
+  "slabs": [
+    {
+      "end": [5, 0, 4],
+      "id": "slab-1",
+      "levelId": "ground",
+      "material": "concrete",
+      "name": "Floor",
+      "start": [0, 0, 0],
+      "thickness": 0.2
+    }
+  ],
+  "spatialHierarchy": {
+    "building": { "id": "building-1", "name": "Synthetic Building" },
+    "projectId": "openbim-conformance-project",
+    "site": { "id": "site-1", "name": "Synthetic Site" },
+    "storeyIds": ["ground"]
+  },
+  "stairs": [],
+  "units": "metric",
+  "updatedAt": "2026-01-01T00:00:00.000Z",
+  "visualization": {
+    "activeCameraId": "perspective",
+    "activeRenderProfileId": "",
+    "assetInstances": [],
+    "cameras": [
+      {
+        "fieldOfView": 44,
+        "id": "perspective",
+        "name": "Perspective",
+        "position": [8, 6, 8],
+        "target": [0, 0, 0]
+      }
+    ],
+    "environment": {
+      "environmentAssetId": "farm-field-puresky",
+      "exposure": 0,
+      "intensity": 1,
+      "rotation": 0,
+      "skyIntensity": 1,
+      "sunDirection": [-0.5, -0.8, -0.3],
+      "sunIntensity": 1
+    },
+    "lights": [],
+    "materialBindings": [],
+    "renderProfiles": []
+  },
+  "walls": [
+    {
+      "end": [5, 0, 0],
+      "height": 3,
+      "id": "wall-1",
+      "levelId": "ground",
+      "material": "concrete",
+      "name": "Host wall",
+      "propertySetIds": ["pset-fire"],
+      "start": [0, 0, 0],
+      "thickness": 0.2,
+      "typeId": "wall-type"
+    }
+  ],
+  "zones": [{ "id": "zone-1", "name": "Thermal Zone", "spaceIds": ["room-1"] }]
+}

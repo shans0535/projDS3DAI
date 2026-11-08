@@ -16,6 +16,7 @@ type JsonSchema = {
   maxItems?: number;
   minProperties?: number;
   minimum?: number;
+  maximum?: number;
   exclusiveMinimum?: number;
   minLength?: number;
   maxLength?: number;
@@ -36,6 +37,11 @@ export type AiCommandType = Extract<
       | "place_opening"
       | "create_slab"
       | "create_roof"
+      | "create_column"
+      | "create_beam"
+      | "create_dimension"
+      | "create_annotation"
+      | "create_room_tag"
       | "set_material"
       | "update_entity"
       | "delete_entity"
@@ -74,6 +80,7 @@ const matchesSchema = (value: unknown, unresolved: JsonSchema): boolean => {
       typeof value === "number" &&
       Number.isFinite(value) &&
       (schema.minimum === undefined || value >= schema.minimum) &&
+      (schema.maximum === undefined || value <= schema.maximum) &&
       (schema.exclusiveMinimum === undefined || value > schema.exclusiveMinimum)
     );
   }

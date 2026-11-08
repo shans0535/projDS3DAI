@@ -58,12 +58,59 @@ if ($RequireGeometry) {
 }
 
 if ($RequireAi) {
-  $Runtime = Join-Path $ResourceRoot 'ai\llama-cli.exe'
-  $Model = Join-Path $ResourceRoot 'ai\model\assistant.gguf'
-  Assert-File $Runtime 'llama.cpp runtime'
-  Assert-File $Model 'Licensed GGUF model'
-  Read-Provenance (Join-Path $ResourceRoot 'ai\runtime-provenance.json') $Runtime 'llama.cpp runtime'
-  Read-Provenance (Join-Path $ResourceRoot 'ai\model\provenance.json') $Model 'GGUF model'
+  $AiRoot = Join-Path $ResourceRoot 'ai'
+  $Model = Join-Path $AiRoot 'model\assistant.gguf'
+
+  $RuntimeProvenancePath = Join-Path $AiRoot 'runtime-provenance.json'
+  Assert-File $RuntimeProvenancePath 'llama.cpp runtime provenance'
+  $RuntimeProvenance = Get-Content $RuntimeProvenancePath -Raw | ConvertFrom-Json
+  if ($RuntimeProvenance.schemaVersion -ne 2 -or @($RuntimeProvenance.components).Count -lt 1) {
+    throw 'llama.cpp runtime provenance must contain isolated backend components'
+  }
+  if ('cpu' -notin $RuntimeProvenance.components.id) { throw 'llama.cpp CPU fallback component is missing' }
+  foreach ($Component in $RuntimeProvenance.components) {
+    if ($Component.id -notin @('cpu', 'vulkan') -or -not $Component.source -or -not $Component.version -or
+        -not $Component.license -or $Component.archiveSha256 -notmatch '^[a-fA-F0-9]{64}$' -or
+        $Component.attestation -notmatch '^https://github\.com/' -or @($Component.files).Count -lt 2) {
+      throw 'llama.cpp backend provenance is incomplete'
+    }
+    foreach ($File in $Component.files) {
+      if (-not $File.file -or $File.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'llama.cpp runtime file provenance is incomplete' }
+      $Artifact = Join-Path (Join-Path $AiRoot $Component.id) ($File.file.Replace('/', '\'))
+      Assert-File $Artifact "llama.cpp $($Component.id) provenance artifact $($File.file)"
+      $ActualHash = (Get-FileHash $Artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($ActualHash -ne $File.sha256.ToLowerInvariant()) { throw "llama.cpp runtime provenance hash does not match $($Component.id)/$($File.file)" }
+    }
+    foreach ($Required in @('llama-cli.exe', 'llama-cli-impl.dll', 'llama-common.dll', 'llama.dll', 'ggml.dll', 'ggml-base.dll', 'LICENSE-LLAMA-CPP.txt')) {
+      if ($Required -notin $Component.files.file) { throw "llama.cpp $($Component.id) required runtime file lacks provenance: $Required" }
+    }
+    $BackendRoot = Join-Path $AiRoot $Component.id
+    foreach ($File in Get-ChildItem $BackendRoot -File -Recurse) {
+      $RelativePath = $File.FullName.Substring($BackendRoot.Length + 1).Replace('\', '/')
+      if ($RelativePath -notin $Component.files.file) { throw "llama.cpp $($Component.id) runtime file lacks provenance: $RelativePath" }
+    }
+  }
+
+  $ModelProvenancePath = Join-Path $AiRoot 'model\provenance.json'
+  Assert-File $ModelProvenancePath 'GGUF model provenance'
+  $ModelProvenance = Get-Content $ModelProvenancePath -Raw | ConvertFrom-Json
+  if ($ModelProvenance.schemaVersion -ne 1 -or -not $ModelProvenance.source -or
+      -not $ModelProvenance.license -or $ModelProvenance.file -ne 'assistant.gguf' -or
+      $ModelProvenance.bytes -le 0 -or $ModelProvenance.sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+    throw 'GGUF model provenance is incomplete'
+  }
+  if (Test-Path $Model -PathType Leaf) {
+    if ($ModelProvenance.bytes -ne (Get-Item $Model).Length) {
+      throw 'GGUF model size does not match its pinned provenance'
+    }
+    $ModelHash = (Get-FileHash $Model -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($ModelHash -ne $ModelProvenance.sha256.ToLowerInvariant()) {
+      throw 'GGUF model provenance hash does not match assistant.gguf'
+    }
+  }
+  if (-not (Get-ChildItem (Join-Path $AiRoot 'model') -File | Where-Object { $_.Name -match 'LICENSE|APACHE' })) {
+    throw 'GGUF model license text is missing'
+  }
 }
 
 if ($RequireRender) {

@@ -1,0 +1,8 @@
+﻿{
+    "schemaVersion":  1,
+    "source":  "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/dd26da440ef0330c47919d1ecae0966d24022222",
+    "license":  "Apache-2.0; bundled QWEN-APACHE-2.0.txt",
+    "file":  "assistant.gguf",
+    "bytes":  1117320736,
+    "sha256":  "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+}

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://formai.local/schemas/extension-catalog.v1.schema.json",
+  "title": "FORM AI offline extension catalog v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "publisher",
+    "keyId",
+    "entries",
+    "signature"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "generatedAt": { "type": "string", "format": "date-time", "maxLength": 24 },
+    "publisher": { "$ref": "#/$defs/id" },
+    "keyId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "entries": {
+      "type": "array",
+      "maxItems": 512,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "signature": { "type": "string", "maxLength": 1024 }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 80
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+      "maxLength": 64
+    },
+    "permission": {
+      "enum": [
+        "readProject",
+        "proposeModelTransaction",
+        "registerCommands",
+        "registerPanels"
+      ]
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "extensionId",
+        "version",
+        "publisher",
+        "keyId",
+        "manifest",
+        "package",
+        "releaseChannel",
+        "minHostVersion",
+        "permissions"
+      ],
+      "properties": {
+        "extensionId": { "$ref": "#/$defs/id" },
+        "version": { "$ref": "#/$defs/semver" },
+        "publisher": { "$ref": "#/$defs/id" },
+        "keyId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        },
+        "manifest": { "type": "object" },
+        "package": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["size", "sha256", "signature"],
+          "properties": {
+            "size": { "type": "integer", "minimum": 0, "maximum": 67108864 },
+            "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "signature": { "type": "string", "maxLength": 1024 }
+          }
+        },
+        "releaseChannel": { "enum": ["stable", "beta", "development"] },
+        "minHostVersion": { "$ref": "#/$defs/semver" },
+        "permissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/permission" }
+        }
+      }
+    }
+  }
+}

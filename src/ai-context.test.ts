@@ -112,14 +112,14 @@ describe("AI context privacy scopes", () => {
     const project = createInitialProject();
     const active = createAiProjectContext(project, "active_level");
     expect(active.project.stairs).toHaveLength(1);
-    expect(active.project.columns).toHaveLength(10);
-    expect(active.project.directSolids).toHaveLength(7);
-    expect(active.project.componentInstances).toHaveLength(2);
+    expect(active.project.columns).toHaveLength(19);
+    expect(active.project.directSolids).toHaveLength(10);
+    expect(active.project.componentInstances).toHaveLength(12);
     expect(JSON.stringify(active)).not.toContain("recipeHash");
 
     const whole = createAiProjectContext(project, "whole_project");
-    expect(whole.project.beams).toHaveLength(6);
-    expect(whole.project.componentInstances).toHaveLength(3);
+    expect(whole.project.beams).toHaveLength(16);
+    expect(whole.project.componentInstances).toHaveLength(14);
     expect(describeAiContext(whole).categories).toContain("directSolids");
   });
 });

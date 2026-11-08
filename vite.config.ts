@@ -8,11 +8,19 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react()],
   build: {
+    chunkSizeWarningLimit: 650,
     rolldownOptions: {
       output: {
         codeSplitting: {
           groups: [
-            { name: "three", test: /node_modules[\\/]three/ },
+            {
+              name: "three-core",
+              test: /node_modules[\\/]three[\\/]build[\\/]three(\.module)?\.js/,
+            },
+            {
+              name: "three-addons",
+              test: /node_modules[\\/]three[\\/]examples[\\/]jsm/,
+            },
             { name: "react", test: /node_modules[\\/](react|react-dom|zustand)/ },
           ],
         },

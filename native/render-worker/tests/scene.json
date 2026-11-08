@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "session": { "id": "native-worker-test-session" },
   "projectId": "native-worker-test",
   "projectRevision": "test-revision",
@@ -12,11 +12,17 @@
     "exposure": 0
   },
   "preset": {
+    "catalogVersion": 1,
     "id": "preview",
-    "sampleLimit": 16,
-    "maxPathDepth": 6,
-    "denoise": true,
-    "progressiveIntervalMs": 750
+    "settings": {
+      "width": 320,
+      "height": 240,
+      "sampleLimit": 16,
+      "maxPathDepth": 6,
+      "denoise": true,
+      "progressiveIntervalMs": 750,
+      "backend": "cpu"
+    }
   },
   "aovs": ["beauty", "albedo", "normal", "depth"],
   "assetProvenance": { "policy": "packaged-trusted", "catalogVersion": 1 },
@@ -28,6 +34,53 @@
     "sunIntensity": 3,
     "skyIntensity": 0.75
   },
+  "lights": [
+    {
+      "id": "lobby-point",
+      "kind": "point",
+      "position": [0, 2.4, 1],
+      "target": [0, 0, 1],
+      "colorTemperature": 3000,
+      "luminousPower": 900,
+      "efficacy": 100,
+      "coneAngle": 1.0471975512,
+      "coneBlend": 0.15,
+      "width": 0.4,
+      "height": 0.4,
+      "enabled": true,
+      "castShadow": true
+    },
+    {
+      "id": "lobby-spot",
+      "kind": "spot",
+      "position": [1, 2.6, 1],
+      "target": [0, 0, 0],
+      "colorTemperature": 3500,
+      "luminousPower": 1200,
+      "efficacy": 100,
+      "coneAngle": 0.8,
+      "coneBlend": 0.25,
+      "width": 0.3,
+      "height": 0.3,
+      "enabled": true,
+      "castShadow": true
+    },
+    {
+      "id": "lobby-area",
+      "kind": "area",
+      "position": [0, 2.8, 0],
+      "target": [0, 0, 0],
+      "colorTemperature": 4000,
+      "luminousPower": 2400,
+      "efficacy": 120,
+      "coneAngle": 1.0471975512,
+      "coneBlend": 0.15,
+      "width": 1.2,
+      "height": 0.6,
+      "enabled": true,
+      "castShadow": true
+    }
+  ],
   "materials": {
     "plaster": {
       "id": "plaster",
@@ -35,6 +88,19 @@
       "baseColor": [0.69, 0.64, 0.56],
       "roughness": 0.84,
       "metallic": 0,
+      "normalStrength": 1,
+      "ambientOcclusionStrength": 1,
+      "displacementScale": 0,
+      "opacity": 1,
+      "transmission": 0,
+      "ior": 1.5,
+      "clearcoat": 0.2,
+      "clearcoatRoughness": 0.25,
+      "sheen": 0.1,
+      "sheenColor": [0.8, 0.6, 0.4],
+      "emissiveColor": [1, 0.72, 0.38],
+      "emissiveIntensity": 2,
+      "doubleSided": false,
       "densityKgM3": 900
     },
     "glass": {
@@ -43,7 +109,19 @@
       "baseColor": [0.56, 0.72, 0.78],
       "roughness": 0.05,
       "metallic": 0,
+      "normalStrength": 1,
+      "ambientOcclusionStrength": 1,
+      "displacementScale": 0,
+      "opacity": 0.16,
       "transmission": 0.96,
+      "ior": 1.52,
+      "clearcoat": 1,
+      "clearcoatRoughness": 0.06,
+      "sheen": 0,
+      "sheenColor": [1, 1, 1],
+      "emissiveColor": [0, 0, 0],
+      "emissiveIntensity": 0,
+      "doubleSided": true,
       "densityKgM3": 2500
     }
   },

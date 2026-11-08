@@ -13,6 +13,7 @@ dist-ssr
 *.local
 .venv/
 *.formai.json
+!fixtures/projects/*.formai.json
 *.ifc
 *.pdf
 __pycache__/
@@ -25,6 +26,11 @@ native/render-worker/build/
 src-tauri/resources/geometry-occt/
 src-tauri/resources/render/*.exe
 src-tauri/resources/render/*.dll
+src-tauri/resources/ai/cpu/*.exe
+src-tauri/resources/ai/cpu/*.dll
+src-tauri/resources/ai/vulkan/*.exe
+src-tauri/resources/ai/vulkan/*.dll
+src-tauri/resources/ai/model/*.gguf
 
 # Editor directories and files
 .vscode/*
@@ -36,3 +42,7 @@ src-tauri/resources/render/*.dll
 *.njsproj
 *.sln
 *.sw?
+
+# Local test and agent probe output
+.vitest-model-revision/
+vscode_agent_model_results.json

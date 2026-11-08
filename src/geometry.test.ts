@@ -5,8 +5,14 @@ import {
   normalizeCompoundProfile,
   normalizeProfile,
   snapPoint,
+  solidProfileSnapPoints,
 } from "./geometry";
-import type { GridAxis, HostedOpening, Wall } from "./model";
+import {
+  synchronizeExtrusionGeometry,
+  type GridAxis,
+  type HostedOpening,
+  type Wall,
+} from "./model";
 
 const walls: Wall[] = [
   ["a", [0, 0, 0], [4, 0, 0]],
@@ -36,6 +42,65 @@ describe("architectural geometry", () => {
   it("prefers endpoint and axis snaps over the grid", () => {
     expect(snapPoint([0.1, 0, 0.08], walls).mode).toBe("endpoint");
     expect(snapPoint([2.1, 0, 1.02], walls, [2, 0, 1]).mode).toBe("axis");
+  });
+
+  it("snaps to wall edges, intersections, perpendiculars, and 15 degree inference", () => {
+    const crossing = [
+      ...walls,
+      {
+        id: "crossing",
+        name: "Crossing",
+        start: [2, 0, -1],
+        end: [2, 0, 1],
+        height: 3,
+        thickness: 0.2,
+        material: "plaster",
+        levelId: "level-ground",
+      } as Wall,
+    ];
+    expect(snapPoint([2.03, 0, 0.02], crossing).mode).toBe("intersection");
+    expect(snapPoint([1.3, 0, 0.08], walls).mode).toBe("edge");
+    expect(snapPoint([1.7, 0, 0.2], walls, [1.7, 0, 1]).mode).toBe(
+      "perpendicular",
+    );
+    const angled = snapPoint([2.02, 0, 1.14], [], [0, 0, 0], 0.28);
+    expect(angled.mode).toBe("angle");
+    expect(Math.atan2(angled.point[2], angled.point[0])).toBeCloseTo(
+      Math.PI / 6,
+    );
+  });
+
+  it("includes opening-loop vertices when deriving solid snap points", () => {
+    const solid = synchronizeExtrusionGeometry({
+      id: "courtyard-slab",
+      name: "Courtyard slab",
+      profile: [
+        [0, 0, 0],
+        [8, 0, 0],
+        [8, 0, 6],
+        [0, 0, 6],
+      ] as [number, number, number][],
+      holes: [
+        [
+          [2, 0, 2],
+          [4, 0, 2],
+          [4, 0, 4],
+          [2, 0, 4],
+        ],
+      ] as [number, number, number][][],
+      height: 0.3,
+      material: "concrete" as const,
+      levelId: "level-ground",
+    });
+
+    const points = solidProfileSnapPoints([solid]);
+    expect(points).toHaveLength(8);
+    expect(snapPoint([2.08, 0, 2.06], [], undefined, 0.28, [], points)).toEqual(
+      {
+        point: [2, 0, 2],
+        mode: "endpoint",
+      },
+    );
   });
 
   it("snaps to structural grid axes and intersections", () => {

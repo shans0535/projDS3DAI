@@ -1,0 +1,21 @@
+#pragma once
+
+namespace render_preset_catalog {
+inline constexpr unsigned kSchemaVersion = @RENDER_CATALOG_SCHEMA_VERSION@u;
+inline constexpr unsigned kMinimumWidth = @RENDER_MINIMUM_WIDTH@u;
+inline constexpr unsigned kMaximumWidth = @RENDER_MAXIMUM_WIDTH@u;
+inline constexpr unsigned kMinimumHeight = @RENDER_MINIMUM_HEIGHT@u;
+inline constexpr unsigned kMaximumHeight = @RENDER_MAXIMUM_HEIGHT@u;
+inline constexpr unsigned kMinimumSampleLimit = @RENDER_MINIMUM_SAMPLE_LIMIT@u;
+inline constexpr unsigned kMaximumSampleLimit = @RENDER_MAXIMUM_SAMPLE_LIMIT@u;
+inline constexpr unsigned kMinimumPathDepth = @RENDER_MINIMUM_PATH_DEPTH@u;
+inline constexpr unsigned kMaximumPathDepth = @RENDER_MAXIMUM_PATH_DEPTH@u;
+inline constexpr unsigned kMinimumProgressiveIntervalMs = @RENDER_MINIMUM_PROGRESSIVE_INTERVAL_MS@u;
+inline constexpr unsigned kMaximumProgressiveIntervalMs = @RENDER_MAXIMUM_PROGRESSIVE_INTERVAL_MS@u;
+inline constexpr unsigned kPreviewSampleLimit = @RENDER_PREVIEW_SAMPLE_LIMIT@u;
+inline constexpr unsigned kPreviewPathDepth = @RENDER_PREVIEW_PATH_DEPTH@u;
+inline constexpr unsigned kPreviewProgressiveIntervalMs = @RENDER_PREVIEW_PROGRESSIVE_INTERVAL_MS@u;
+inline constexpr unsigned kFinalSampleLimit = @RENDER_FINAL_SAMPLE_LIMIT@u;
+inline constexpr unsigned kFinalPathDepth = @RENDER_FINAL_PATH_DEPTH@u;
+inline constexpr unsigned kFinalProgressiveIntervalMs = @RENDER_FINAL_PROGRESSIVE_INTERVAL_MS@u;
+}  // namespace render_preset_catalog

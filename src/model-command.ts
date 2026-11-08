@@ -1,10 +1,17 @@
-import { constrainOpenings } from "./geometry";
+import { constrainOpenings, normalizeCompoundProfile } from "./geometry";
+import { hashGeometryRecipe, synchronizeExtrusionGeometry } from "./model";
 import type {
+  GeometryRecipe,
   HostedOpening,
+  AlignedDimension,
+  Beam,
+  Column,
   Material,
   Project,
   Roof,
+  RoomTag,
   Slab,
+  TextAnnotation,
   Vec3,
   Wall,
 } from "./model";
@@ -57,6 +64,81 @@ export type ModelCommand =
     }
   | {
       schemaVersion: 1;
+      type: "create_column";
+      id?: string;
+      position: Vec3;
+      width?: number;
+      depth?: number;
+      height?: number;
+      material?: Column["material"];
+      levelId?: string;
+    }
+  | {
+      schemaVersion: 1;
+      type: "create_beam";
+      id?: string;
+      start: Vec3;
+      end: Vec3;
+      width?: number;
+      depth?: number;
+      elevation?: number;
+      material?: Beam["material"];
+      levelId?: string;
+    }
+  | {
+      schemaVersion: 1;
+      type: "create_dimension";
+      id?: string;
+      start: Vec3;
+      end: Vec3;
+      offset?: number;
+      levelId?: string;
+    }
+  | {
+      schemaVersion: 1;
+      type: "create_annotation";
+      id?: string;
+      position: Vec3;
+      text: string;
+      fontSize?: number;
+      levelId?: string;
+    }
+  | {
+      schemaVersion: 1;
+      type: "create_room_tag";
+      id?: string;
+      roomId: string;
+      position: Vec3;
+    }
+  | {
+      schemaVersion: 1;
+      type: "create_direct_solid";
+      id?: string;
+      profile: Vec3[];
+      holes?: Vec3[][];
+      height?: number;
+      material?: Material;
+      levelId?: string;
+    }
+  | {
+      schemaVersion: 1;
+      type: "edit_direct_solid";
+      entityId: string;
+      profile?: Vec3[];
+      holes?: Vec3[][];
+      height?: number;
+    }
+  | {
+      schemaVersion: 1;
+      type: "edit_component_solid";
+      definitionId: string;
+      solidId: string;
+      profile?: Vec3[];
+      holes?: Vec3[][];
+      height?: number;
+    }
+  | {
+      schemaVersion: 1;
       type: "set_material";
       entityId: string;
       material: Material;
@@ -87,6 +169,16 @@ export type ModelCommand =
 
 export type ModelTransaction = {
   schemaVersion: 1;
+  aiImageProvenance?: Array<{
+    id: string;
+    purpose: "screenshot" | "render" | "reference";
+    mediaType: "image/png";
+    width: number;
+    height: number;
+    bytes: number;
+    sha256: string;
+    projectRevision: string;
+  }>;
   commands: ModelCommand[];
   expectedUpdatedAt?: string;
   label?: string;
@@ -170,6 +262,60 @@ const mapEntity = <T extends { id: string }>(
   transform: (item: T) => T,
 ) => items.map((item) => (item.id === id ? transform(item) : item));
 
+type EntityKind =
+  | "wall"
+  | "slab"
+  | "roof"
+  | "opening"
+  | "room"
+  | "stair"
+  | "grid"
+  | "column"
+  | "beam"
+  | "direct solid"
+  | "component instance"
+  | "dimension"
+  | "annotation"
+  | "section callout";
+
+const entityKind = (project: Project, id: string): EntityKind | null => {
+  if (project.walls.some((item) => item.id === id)) return "wall";
+  if (project.slabs.some((item) => item.id === id)) return "slab";
+  if (project.roofs.some((item) => item.id === id)) return "roof";
+  if (project.openings.some((item) => item.id === id)) return "opening";
+  if (project.rooms.some((item) => item.id === id)) return "room";
+  if (project.stairs.some((item) => item.id === id)) return "stair";
+  if (project.grids.some((item) => item.id === id)) return "grid";
+  if (project.columns.some((item) => item.id === id)) return "column";
+  if (project.beams.some((item) => item.id === id)) return "beam";
+  if (project.directSolids.some((item) => item.id === id))
+    return "direct solid";
+  if (project.componentInstances.some((item) => item.id === id))
+    return "component instance";
+  if (project.dimensions.some((item) => item.id === id)) return "dimension";
+  if (project.annotations.some((item) => item.id === id)) return "annotation";
+  if (project.sectionCallouts.some((item) => item.id === id))
+    return "section callout";
+  return null;
+};
+
+const UPDATE_FIELDS: Record<EntityKind, ReadonlySet<string>> = {
+  wall: new Set(["name", "height", "thickness"]),
+  slab: new Set(["name", "thickness"]),
+  roof: new Set(["name", "thickness", "baseElevation", "rise", "gableAxis"]),
+  opening: new Set(["name", "width", "height", "sillHeight", "offset"]),
+  room: new Set(["name"]),
+  stair: new Set(["name", "width", "height"]),
+  grid: new Set(["name"]),
+  column: new Set(["name", "width", "height"]),
+  beam: new Set(["name", "width"]),
+  "direct solid": new Set(["name", "height"]),
+  "component instance": new Set(["name"]),
+  dimension: new Set(["name", "offset"]),
+  annotation: new Set(["name"]),
+  "section callout": new Set(["name"]),
+};
+
 const updateEntity = (
   project: Project,
   id: string,
@@ -185,8 +331,22 @@ const updateEntity = (
     slabs: mapEntity(project.slabs, id, apply),
     roofs: mapEntity(project.roofs, id, apply),
     openings: mapEntity(project.openings, id, apply),
+    rooms: mapEntity(project.rooms, id, apply),
     stairs: mapEntity(project.stairs, id, apply),
-    directSolids: mapEntity(project.directSolids, id, apply),
+    grids: mapEntity(project.grids, id, apply),
+    columns: mapEntity(project.columns, id, apply),
+    beams: mapEntity(project.beams, id, apply),
+    directSolids: project.directSolids.map((item) => {
+      if (item.id !== id) return item;
+      const updated = apply(item);
+      return "height" in patch.patch
+        ? synchronizeExtrusionGeometry(updated)
+        : updated;
+    }),
+    componentInstances: mapEntity(project.componentInstances, id, apply),
+    dimensions: mapEntity(project.dimensions, id, apply),
+    annotations: mapEntity(project.annotations, id, apply),
+    sectionCallouts: mapEntity(project.sectionCallouts, id, apply),
   } as Project;
 };
 
@@ -203,6 +363,27 @@ const moveEntity = (project: Project, id: string, delta: Vec3): Project => {
     start: move(item.start),
     end: move(item.end),
   });
+  const moveSolid = (item: Project["directSolids"][number]) => {
+    if (item.id !== id) return item;
+    const recipe: GeometryRecipe = {
+      kind: "transform",
+      source: structuredClone(item.geometry.recipe),
+      translation: delta,
+      rotationY: 0,
+      scale: [1, 1, 1],
+    };
+    return {
+      ...item,
+      profile: item.profile.map(move),
+      holes: item.holes.map((hole) => hole.map(move)),
+      geometry: {
+        ...item.geometry,
+        revision: item.geometry.revision + 1,
+        recipeHash: hashGeometryRecipe(recipe),
+        recipe,
+      },
+    };
+  };
   return {
     ...project,
     walls: mapEntity(project.walls, id, moveLine),
@@ -211,6 +392,7 @@ const moveEntity = (project: Project, id: string, delta: Vec3): Project => {
     stairs: mapEntity(project.stairs, id, moveLine),
     grids: mapEntity(project.grids, id, moveLine),
     beams: mapEntity(project.beams, id, moveLine),
+    directSolids: project.directSolids.map(moveSolid),
     columns: mapEntity(project.columns, id, (item) => ({
       ...item,
       position: move(item.position),
@@ -219,6 +401,7 @@ const moveEntity = (project: Project, id: string, delta: Vec3): Project => {
       ...item,
       position: move(item.position),
     })),
+    dimensions: mapEntity(project.dimensions, id, moveLine),
     annotations: mapEntity(project.annotations, id, (item) => ({
       ...item,
       position: move(item.position),
@@ -335,6 +518,301 @@ function applyCommand(
       affectedIds: [id],
     };
   }
+  if (command.type === "create_direct_solid") {
+    const compound = normalizeCompoundProfile(
+      command.profile,
+      command.holes ?? [],
+    );
+    if (!compound)
+      return { ok: false, error: "Direct-solid profile or holes are invalid" };
+    if (command.height !== undefined && !positive(command.height))
+      return { ok: false, error: "Direct-solid height must be positive" };
+    const levelId = levelIdFor(project, command.levelId);
+    if (!levelId)
+      return { ok: false, error: "Direct-solid level does not exist" };
+    if (command.material && !MATERIALS.has(command.material))
+      return { ok: false, error: "Unsupported direct-solid material" };
+    const id = command.id ?? idFactory();
+    if (entityExists(project, id))
+      return { ok: false, error: `Entity ${id} already exists` };
+    const solid = synchronizeExtrusionGeometry({
+      id,
+      name: `Direct solid ${project.directSolids.length + 1}`,
+      ...compound,
+      height: command.height ?? 0.2,
+      material: command.material ?? "concrete",
+      levelId,
+    });
+    return {
+      ok: true,
+      project: { ...project, directSolids: [...project.directSolids, solid] },
+      affectedIds: [id],
+    };
+  }
+  if (command.type === "edit_direct_solid") {
+    const source = project.directSolids.find(
+      (item) => item.id === command.entityId,
+    );
+    if (!source)
+      return { ok: false, error: `Entity ${command.entityId} does not exist` };
+    if (source.geometry.recipe.kind !== "extrusion")
+      return {
+        ok: false,
+        error: "Derived direct solids cannot be profile-edited",
+      };
+    if (
+      command.profile === undefined &&
+      command.holes === undefined &&
+      command.height === undefined
+    )
+      return { ok: false, error: "Direct-solid edit has no fields" };
+    if (command.height !== undefined && !positive(command.height))
+      return { ok: false, error: "Direct-solid height must be positive" };
+    const compound = normalizeCompoundProfile(
+      command.profile ?? source.profile,
+      command.holes ?? source.holes,
+    );
+    if (!compound)
+      return { ok: false, error: "Direct-solid profile or holes are invalid" };
+    const updated = synchronizeExtrusionGeometry({
+      ...source,
+      ...compound,
+      height: command.height ?? source.height,
+    });
+    return {
+      ok: true,
+      project: {
+        ...project,
+        directSolids: project.directSolids.map((item) =>
+          item.id === source.id ? updated : item,
+        ),
+      },
+      affectedIds: [source.id],
+    };
+  }
+  if (command.type === "edit_component_solid") {
+    const definition = project.componentDefinitions.find(
+      (item) => item.id === command.definitionId,
+    );
+    const source = definition?.solids.find(
+      (item) => item.id === command.solidId,
+    );
+    if (!definition || !source)
+      return { ok: false, error: "Component solid does not exist" };
+    if (source.geometry.recipe.kind !== "extrusion")
+      return {
+        ok: false,
+        error: "Derived component solids cannot be profile-edited",
+      };
+    if (
+      command.profile === undefined &&
+      command.holes === undefined &&
+      command.height === undefined
+    )
+      return { ok: false, error: "Component-solid edit has no fields" };
+    if (command.height !== undefined && !positive(command.height))
+      return { ok: false, error: "Component-solid height must be positive" };
+    const compound = normalizeCompoundProfile(
+      command.profile ?? source.profile,
+      command.holes ?? source.holes,
+    );
+    if (!compound)
+      return {
+        ok: false,
+        error: "Component-solid profile or holes are invalid",
+      };
+    const updated = synchronizeExtrusionGeometry({
+      ...source,
+      ...compound,
+      height: command.height ?? source.height,
+    });
+    const affectedIds = project.componentInstances
+      .filter((instance) => instance.definitionId === definition.id)
+      .map((instance) => instance.id);
+    return {
+      ok: true,
+      project: {
+        ...project,
+        componentDefinitions: project.componentDefinitions.map((item) =>
+          item.id === definition.id
+            ? {
+                ...item,
+                solids: item.solids.map((solid) =>
+                  solid.id === source.id ? updated : solid,
+                ),
+              }
+            : item,
+        ),
+      },
+      affectedIds,
+    };
+  }
+  if (command.type === "create_column") {
+    if (!vec3(command.position))
+      return { ok: false, error: "Column position must be a finite 3D vector" };
+    if (
+      [command.width, command.depth, command.height].some(
+        (value) => value !== undefined && !positive(value),
+      )
+    )
+      return { ok: false, error: "Column dimensions must be positive" };
+    const levelId = levelIdFor(project, command.levelId);
+    if (!levelId) return { ok: false, error: "Column level does not exist" };
+    const material = command.material ?? "concrete";
+    if (!["concrete", "steel", "timber"].includes(material))
+      return { ok: false, error: "Unsupported column material" };
+    const id = command.id ?? idFactory();
+    if (entityExists(project, id))
+      return { ok: false, error: `Entity ${id} already exists` };
+    const column: Column = {
+      id,
+      name: `Column ${project.columns.length + 1}`,
+      position: command.position,
+      width: command.width ?? 0.4,
+      depth: command.depth ?? 0.4,
+      height: command.height ?? 3,
+      material,
+      levelId,
+    };
+    return {
+      ok: true,
+      project: { ...project, columns: [...project.columns, column] },
+      affectedIds: [id],
+    };
+  }
+  if (command.type === "create_beam") {
+    if (
+      !vec3(command.start) ||
+      !vec3(command.end) ||
+      distance(command.start, command.end) < 0.25
+    )
+      return { ok: false, error: "Beam must be at least 0.25 m long" };
+    if (
+      [command.width, command.depth].some(
+        (value) => value !== undefined && !positive(value),
+      ) ||
+      (command.elevation !== undefined && !finite(command.elevation))
+    )
+      return { ok: false, error: "Beam dimensions or elevation are invalid" };
+    const levelId = levelIdFor(project, command.levelId);
+    if (!levelId) return { ok: false, error: "Beam level does not exist" };
+    const material = command.material ?? "steel";
+    if (!["concrete", "steel", "timber"].includes(material))
+      return { ok: false, error: "Unsupported beam material" };
+    const id = command.id ?? idFactory();
+    if (entityExists(project, id))
+      return { ok: false, error: `Entity ${id} already exists` };
+    const beam: Beam = {
+      id,
+      name: `Beam ${project.beams.length + 1}`,
+      start: command.start,
+      end: command.end,
+      width: command.width ?? 0.3,
+      depth: command.depth ?? 0.5,
+      elevation: command.elevation ?? 3,
+      material,
+      levelId,
+    };
+    return {
+      ok: true,
+      project: { ...project, beams: [...project.beams, beam] },
+      affectedIds: [id],
+    };
+  }
+  if (command.type === "create_dimension") {
+    if (
+      !vec3(command.start) ||
+      !vec3(command.end) ||
+      Math.hypot(
+        ...(command.end.map(
+          (value, index) => value - command.start[index],
+        ) as Vec3),
+      ) < 0.01
+    )
+      return {
+        ok: false,
+        error: "Dimension points must be at least 0.01 m apart",
+      };
+    if (command.offset !== undefined && !finite(command.offset))
+      return { ok: false, error: "Dimension offset must be finite" };
+    const levelId = levelIdFor(project, command.levelId);
+    if (!levelId) return { ok: false, error: "Dimension level does not exist" };
+    const id = command.id ?? idFactory();
+    if (entityExists(project, id))
+      return { ok: false, error: `Entity ${id} already exists` };
+    const dimension: AlignedDimension = {
+      id,
+      name: `Dimension ${project.dimensions.length + 1}`,
+      start: command.start,
+      end: command.end,
+      offset: command.offset ?? 0.5,
+      levelId,
+    };
+    return {
+      ok: true,
+      project: { ...project, dimensions: [...project.dimensions, dimension] },
+      affectedIds: [id],
+    };
+  }
+  if (command.type === "create_annotation") {
+    if (
+      !vec3(command.position) ||
+      !command.text.trim() ||
+      command.text.length > 500
+    )
+      return { ok: false, error: "Annotation position and text are invalid" };
+    if (command.fontSize !== undefined && !positive(command.fontSize))
+      return { ok: false, error: "Annotation font size must be positive" };
+    const levelId = levelIdFor(project, command.levelId);
+    if (!levelId)
+      return { ok: false, error: "Annotation level does not exist" };
+    const id = command.id ?? idFactory();
+    if (entityExists(project, id))
+      return { ok: false, error: `Entity ${id} already exists` };
+    const annotation: TextAnnotation = {
+      id,
+      name: `Note ${project.annotations.length + 1}`,
+      text: command.text.trim(),
+      position: command.position,
+      fontSize: command.fontSize ?? 12,
+      levelId,
+    };
+    return {
+      ok: true,
+      project: {
+        ...project,
+        annotations: [...project.annotations, annotation],
+      },
+      affectedIds: [id],
+    };
+  }
+  if (command.type === "create_room_tag") {
+    const room = project.rooms.find((item) => item.id === command.roomId);
+    if (!room) return { ok: false, error: "Room tag target does not exist" };
+    if (!vec3(command.position))
+      return {
+        ok: false,
+        error: "Room tag position must be a finite 3D vector",
+      };
+    const id = command.id ?? idFactory();
+    if (
+      entityExists(project, id) ||
+      project.roomTags.some((tag) => tag.id === id)
+    )
+      return { ok: false, error: `Entity ${id} already exists` };
+    const tag: RoomTag = {
+      id,
+      name: `Room Tag ${project.roomTags.length + 1}`,
+      roomId: room.id,
+      position: command.position,
+      levelId: room.levelId,
+    };
+    return {
+      ok: true,
+      project: { ...project, roomTags: [...project.roomTags, tag] },
+      affectedIds: [id],
+    };
+  }
   if (command.type === "place_opening") {
     const wall = project.walls.find((item) => item.id === command.hostWallId);
     if (!wall) return { ok: false, error: "Opening host wall does not exist" };
@@ -371,6 +849,7 @@ function applyCommand(
   }
   if (!entityExists(project, command.entityId))
     return { ok: false, error: `Entity ${command.entityId} does not exist` };
+  const kind = entityKind(project, command.entityId)!;
   if (command.type === "delete_entity")
     return {
       ok: true,
@@ -380,6 +859,8 @@ function applyCommand(
   if (command.type === "move_entity") {
     if (!vec3(command.delta))
       return { ok: false, error: "Move delta must be a finite 3D vector" };
+    if (kind === "opening" || kind === "room")
+      return { ok: false, error: `Moving a ${kind} is not supported` };
     return {
       ok: true,
       project: moveEntity(project, command.entityId, command.delta),
@@ -389,12 +870,25 @@ function applyCommand(
   if (command.type === "set_material") {
     if (!MATERIALS.has(command.material))
       return { ok: false, error: "Unsupported material" };
-    const projectWithMaterial = updateEntity(project, command.entityId, {
-      schemaVersion: 1,
-      type: "update_entity",
-      entityId: command.entityId,
-      patch: {},
-    });
+    const materialKinds: EntityKind[] = [
+      "wall",
+      "slab",
+      "roof",
+      "stair",
+      "column",
+      "beam",
+      "direct solid",
+    ];
+    if (!materialKinds.includes(kind))
+      return { ok: false, error: `A ${kind} does not support materials` };
+    if (
+      (kind === "column" || kind === "beam") &&
+      command.material === "plaster"
+    )
+      return {
+        ok: false,
+        error: `Material plaster is not supported by a ${kind}`,
+      };
     const applyMaterial = <T extends { id: string; material: string }>(
       item: T,
     ) =>
@@ -404,16 +898,39 @@ function applyCommand(
     return {
       ok: true,
       project: {
-        ...projectWithMaterial,
+        ...project,
         walls: project.walls.map(applyMaterial),
         slabs: project.slabs.map(applyMaterial),
         roofs: project.roofs.map(applyMaterial),
         stairs: project.stairs.map(applyMaterial),
+        columns: project.columns.map(applyMaterial),
+        beams: project.beams.map(applyMaterial),
         directSolids: project.directSolids.map(applyMaterial),
       } as Project,
       affectedIds: [command.entityId],
     };
   }
+  const patchFields = Object.keys(command.patch);
+  if (!patchFields.length)
+    return { ok: false, error: "Entity patch has no fields" };
+  if (
+    kind === "direct solid" &&
+    "height" in command.patch &&
+    project.directSolids.find((item) => item.id === command.entityId)?.geometry
+      .recipe.kind !== "extrusion"
+  )
+    return {
+      ok: false,
+      error: "Height cannot be updated on a derived direct solid",
+    };
+  const unsupportedField = patchFields.find(
+    (field) => !UPDATE_FIELDS[kind].has(field),
+  );
+  if (unsupportedField)
+    return {
+      ok: false,
+      error: `Field ${unsupportedField} cannot be updated on a ${kind}`,
+    };
   const numeric = Object.entries(command.patch).filter(
     ([, value]) => typeof value === "number",
   );

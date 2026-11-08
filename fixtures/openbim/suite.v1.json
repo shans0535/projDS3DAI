@@ -1,0 +1,115 @@
+{
+  "fixtures": [
+    {
+      "expectation": "supported",
+      "id": "bcf-rich-roundtrip",
+      "invariants": [
+        "bcf.perspective-or-orthogonal",
+        "bcf.snapshot",
+        "bcf.component-state"
+      ],
+      "kind": "bcf",
+      "license": { "copyright": "FORM AI fixture authors", "spdx": "CC0-1.0" },
+      "limits": {
+        "maxDurationMs": 5000,
+        "maxEntities": 128,
+        "maxInputBytes": 65536,
+        "maxOutputBytes": 8388608
+      },
+      "path": "bcf/roundtrip.json",
+      "sha256": "1219f070d295a1b3c94793033996b7998c010ff26111d4d8c0bf59ded27c576f",
+      "source": {
+        "type": "in-repository-synthetic",
+        "uri": "fixtures/openbim/bcf/roundtrip.json"
+      }
+    },
+    {
+      "expectation": "supported",
+      "id": "ids-deliberate-failure",
+      "invariants": ["ids.import-binding", "ids.validation-fail"],
+      "kind": "ids",
+      "license": { "copyright": "FORM AI fixture authors", "spdx": "CC0-1.0" },
+      "limits": {
+        "maxDurationMs": 1000,
+        "maxEntities": 100,
+        "maxInputBytes": 65536,
+        "maxOutputBytes": 65536
+      },
+      "path": "ids/fail.json",
+      "sha256": "73ecc006dd24662a7eefb213a1bc23e22838dfdd7fe4a58ac49fe05191cde8aa",
+      "source": {
+        "type": "in-repository-synthetic",
+        "uri": "fixtures/openbim/ids/fail.json"
+      }
+    },
+    {
+      "expectation": "unsupported",
+      "id": "ids-malformed-rejected",
+      "invariants": ["input.rejected"],
+      "kind": "ids",
+      "license": { "copyright": "FORM AI fixture authors", "spdx": "CC0-1.0" },
+      "limits": {
+        "maxDurationMs": 1000,
+        "maxEntities": 100,
+        "maxInputBytes": 65536,
+        "maxOutputBytes": 65536
+      },
+      "path": "ids/malformed.json",
+      "sha256": "375d63bcdf712b7e0499bfb2ecc97710d78e3cc8e525354fb31afe518e31c63f",
+      "source": {
+        "type": "in-repository-synthetic",
+        "uri": "fixtures/openbim/ids/malformed.json"
+      }
+    },
+    {
+      "expectation": "supported",
+      "id": "ids-pass",
+      "invariants": ["ids.import-binding", "ids.validation-pass"],
+      "kind": "ids",
+      "license": { "copyright": "FORM AI fixture authors", "spdx": "CC0-1.0" },
+      "limits": {
+        "maxDurationMs": 1000,
+        "maxEntities": 100,
+        "maxInputBytes": 65536,
+        "maxOutputBytes": 65536
+      },
+      "path": "ids/pass.json",
+      "sha256": "5920927919a323765ab28e258f243c876c79056cf3d58cb3c1b7cf53c2d4bc91",
+      "source": {
+        "type": "in-repository-synthetic",
+        "uri": "fixtures/openbim/ids/pass.json"
+      }
+    },
+    {
+      "expectation": "supported",
+      "id": "ifc-supported-semantics",
+      "invariants": [
+        "ifc.entity-identity",
+        "ifc.properties",
+        "ifc.quantities",
+        "ifc.spatial-hierarchy",
+        "ifc.groups-systems-ports",
+        "ifc.materials-documents",
+        "ifc.owner-schedule"
+      ],
+      "kind": "ifc",
+      "license": { "copyright": "FORM AI fixture authors", "spdx": "CC0-1.0" },
+      "limits": {
+        "maxDurationMs": 30000,
+        "maxEntities": 1000,
+        "maxInputBytes": 2097152,
+        "maxOutputBytes": 4194304
+      },
+      "path": "ifc/minimal.ifc",
+      "sha256": "dd8942a6c8101534d1770a95cbb04ec62152d7f4713a524817ac3e38d3987144",
+      "source": {
+        "type": "in-repository-synthetic",
+        "uri": "fixtures/openbim/project/minimal-project.json"
+      }
+    }
+  ],
+  "schemaVersion": 1,
+  "suiteId": "formai-openbim-synthetic",
+  "suiteVersion": "1.0.0",
+  "title": "FORM AI bounded synthetic openBIM interoperability suite"
+}

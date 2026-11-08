@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "fixtures": [
+    {
+      "id": "openbim-minimal-ifc",
+      "path": "openbim/ifc/minimal.ifc",
+      "source": "FORM AI synthetic conformance corpus",
+      "license": "MIT",
+      "redistribution": "allowed",
+      "expectedResult": "bounded deterministic IFC import",
+      "sha256": "dd8942a6c8101534d1770a95cbb04ec62152d7f4713a524817ac3e38d3987144",
+      "schema": "IFC4",
+      "mvd": "supported coordination subset",
+      "vendorRuntime": "repository reference implementation",
+      "confidentiality": "public"
+    },
+    {
+      "id": "reference-office-01",
+      "path": "reference-buildings/office-01/acceptance.v1.json",
+      "source": "FORM AI original synthetic qualification building",
+      "license": "MIT",
+      "redistribution": "allowed",
+      "expectedResult": "valid deterministic schema-v3 office meeting structural acceptance minimums",
+      "sha256": "67069a490fe1d27feb1cf730a669fdb08d42bba535d21b37ea2aa4526775b3c6",
+      "schema": "FORM AI project schema v3",
+      "mvd": "IFC4 reference workflow target",
+      "vendorRuntime": "repository reference implementation",
+      "confidentiality": "public"
+    },
+    {
+      "id": "local-licensed-fixtures",
+      "path": "${FORM_AI_LICENSED_FIXTURES}",
+      "source": "release-owner supplied",
+      "license": "LicenseRef-User-Supplied",
+      "redistribution": "prohibited",
+      "expectedResult": "profile-specific qualification manifest",
+      "sha256": "bound by local qualification manifest",
+      "schema": "profile-specific",
+      "mvd": "profile-specific",
+      "vendorRuntime": "separately installed licensed adapter",
+      "confidentiality": "confidential-local-reference"
+    }
+  ],
+  "benchmarks": {
+    "modelEntities": [10000, 100000, 1000000],
+    "pointCloudPoints": [1000000, 50000000, 500000000],
+    "archives": ["small", "medium", "large"]
+  }
+}

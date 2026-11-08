@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "generator": "scripts/generate-entourage-assets.mjs",
+  "assets": [
+    {
+      "id": "formai-courtyard-shrub",
+      "name": "FORM AI courtyard shrub",
+      "type": "vegetation",
+      "format": "glb",
+      "source": "FORM AI Studio deterministic first-party asset",
+      "author": "FORM AI Studio",
+      "license": "LicenseRef-FORM-AI-First-Party",
+      "redistribution": "bundled",
+      "units": "meter",
+      "upAxis": "Y",
+      "bounds": [0.75, 1.5, 0.75],
+      "materials": ["bark", "foliage"],
+      "lods": [
+        {
+          "lod": "low",
+          "maximumDistance": 35,
+          "path": "public/assets/visual/entourage/formai_courtyard_shrub_low.glb",
+          "bytes": 2388,
+          "sha256": "956e7e2d37412d2fe9821d96c0b09ec95d3423cf784f91883acb4e66b3eac30c",
+          "vertices": 32,
+          "triangles": 52
+        },
+        {
+          "lod": "medium",
+          "maximumDistance": 14,
+          "path": "public/assets/visual/entourage/formai_courtyard_shrub_medium.glb",
+          "bytes": 4260,
+          "sha256": "838691aaec47a6803eec1141354adeae5057f29a09149452df7a4096809bb73f",
+          "vertices": 88,
+          "triangles": 152
+        },
+        {
+          "lod": "high",
+          "maximumDistance": 6,
+          "path": "public/assets/visual/entourage/formai_courtyard_shrub_high.glb",
+          "bytes": 8800,
+          "sha256": "65605fee378d6bebb6c0ee1e42a57d7df67138901f17997208de3734b84567a4",
+          "vertices": 222,
+          "triangles": 396
+        }
+      ]
+    }
+  ]
+}

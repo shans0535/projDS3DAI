@@ -1,5 +1,43 @@
 import { invoke } from "@tauri-apps/api/core";
+import type {
+  ExactGeometryOperation,
+  ExactGeometryOperationResult,
+  GeometryDiagnostic,
+  GeometryOperationBudget,
+  GeometryRepresentation,
+  GeometryTolerancePolicy,
+} from "./geometry";
+import {
+  DEFAULT_GEOMETRY_BUDGET,
+  DEFAULT_GEOMETRY_TOLERANCE,
+  EXACT_GEOMETRY_OPERATION_VERSION,
+  validateExactGeometryOperation,
+} from "./geometry";
 import type { GeometryIdentity, GeometryRecipe } from "./model";
+
+export const GEOMETRY_RUNTIME_UNAVAILABLE = "GEOMETRY_RUNTIME_UNAVAILABLE";
+
+export class GeometryRuntimeUnavailableError extends Error {
+  readonly code = GEOMETRY_RUNTIME_UNAVAILABLE;
+
+  constructor() {
+    super(
+      "Authoritative OCCT geometry requires the desktop app. Start it with npm run tauri dev.",
+    );
+    this.name = "GeometryRuntimeUnavailableError";
+  }
+}
+
+export const isTauriRuntime = () => "__TAURI_INTERNALS__" in globalThis;
+
+export const isGeometryRuntimeUnavailable = (
+  error: unknown,
+): error is GeometryRuntimeUnavailableError =>
+  error instanceof GeometryRuntimeUnavailableError ||
+  (typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === GEOMETRY_RUNTIME_UNAVAILABLE);
 
 export type GeometryMesh = {
   ok: true;
@@ -15,6 +53,7 @@ export type GeometryMesh = {
   bounds: [number, number, number, number, number, number];
   faceRanges: Array<{
     topologyToken: string;
+    stableTopologyId?: string;
     indexStart: number;
     indexCount: number;
   }>;
@@ -32,12 +71,99 @@ export type GeometryMesh = {
 export const geometryCacheKey = (geometry: GeometryIdentity) =>
   `${geometry.bodyId}:${geometry.recipeHash}`;
 
+export type ExactGeometryRequest = {
+  bodyId: string;
+  operation: ExactGeometryOperation;
+  representation: GeometryRepresentation;
+  cancellationId: string;
+};
+
+export type ExactGeometryResponse = ExactGeometryOperationResult & {
+  ok: true;
+  protocolVersion: 2;
+  requestId: string;
+  bodyRevision: number;
+};
+
+export type GeometryCancellationResponse = {
+  ok: true;
+  protocolVersion: 2;
+  requestId: string;
+  cancellationId: string;
+  cancelled: boolean;
+};
+
+export const createExactGeometryOperation = (
+  operation: Omit<
+    ExactGeometryOperation,
+    "version" | "tolerance" | "budget"
+  > & {
+    tolerance?: Partial<GeometryTolerancePolicy>;
+    budget?: Partial<GeometryOperationBudget>;
+  },
+): ExactGeometryOperation => ({
+  ...operation,
+  version: EXACT_GEOMETRY_OPERATION_VERSION,
+  tolerance: { ...DEFAULT_GEOMETRY_TOLERANCE, ...operation.tolerance },
+  budget: { ...DEFAULT_GEOMETRY_BUDGET, ...operation.budget },
+});
+
+export const runExactGeometryOperation = (
+  request: ExactGeometryRequest,
+): Promise<ExactGeometryResponse> => {
+  const diagnostics: GeometryDiagnostic[] = validateExactGeometryOperation(
+    request.operation,
+  );
+  if (diagnostics.some(({ severity }) => severity === "error"))
+    return Promise.reject(
+      new TypeError(
+        diagnostics
+          .map(({ code, message }) => `${code}: ${message}`)
+          .join("; "),
+      ),
+    );
+  if (!request.cancellationId.trim())
+    return Promise.reject(new TypeError("A cancellation ID is required."));
+  if (!isTauriRuntime())
+    return Promise.reject(new GeometryRuntimeUnavailableError());
+  return invoke<ExactGeometryResponse>("geometry_request", {
+    request: {
+      protocolVersion: 2,
+      requestId: crypto.randomUUID(),
+      operation: "exactOperation",
+      exactOperation: request.operation,
+      bodyId: request.bodyId,
+      representation: request.representation,
+      cancellationId: request.cancellationId,
+    },
+  });
+};
+
+export const cancelExactGeometryOperation = (
+  cancellationId: string,
+): Promise<GeometryCancellationResponse> => {
+  if (!cancellationId.trim())
+    return Promise.reject(new TypeError("A cancellation ID is required."));
+  if (!isTauriRuntime())
+    return Promise.reject(new GeometryRuntimeUnavailableError());
+  return invoke<GeometryCancellationResponse>("geometry_request", {
+    request: {
+      protocolVersion: 2,
+      requestId: crypto.randomUUID(),
+      operation: "cancel",
+      cancellationId,
+    },
+  });
+};
+
 export const evaluateGeometry = (
   bodyId: string,
   recipeHash: string,
   recipe: GeometryRecipe,
-) =>
-  invoke<GeometryMesh>("geometry_request", {
+) => {
+  if (!isTauriRuntime())
+    return Promise.reject(new GeometryRuntimeUnavailableError());
+  return invoke<GeometryMesh>("geometry_request", {
     request: {
       protocolVersion: 2,
       requestId: crypto.randomUUID(),
@@ -51,3 +177,4 @@ export const evaluateGeometry = (
       },
     },
   });
+};

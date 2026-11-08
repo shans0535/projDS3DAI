@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "format": "ids-validation-results",
+  "projectId": "openbim-conformance-project",
+  "modelRevision": "2026-01-01T00:00:00.000Z",
+  "idsTitle": "Synthetic requirements",
+  "validator": "FORM AI synthetic adapter 1",
+  "specifications": [
+    {
+      "id": "fire-rating",
+      "name": "Walls have fire rating",
+      "status": "failed",
+      "message": "Deliberate synthetic failure",
+      "entityIds": ["wall-1"]
+    }
+  ]
+}

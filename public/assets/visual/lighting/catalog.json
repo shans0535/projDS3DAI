@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "assets": [
+    {
+      "id": "formai-symmetric-downlight",
+      "name": "FORM AI symmetric downlight",
+      "type": "ies",
+      "standard": "IESNA:LM-63-2002",
+      "source": "FORM AI Studio",
+      "author": "FORM AI Studio",
+      "license": "LicenseRef-FORM-AI-First-Party",
+      "redistribution": "bundled",
+      "path": "public/assets/visual/lighting/formai_symmetric_downlight.ies",
+      "sha256": "bb8f5d95652b0565b14421d7e8f8456f6ef902c235270f5e415a2f6df4189196",
+      "bytes": 409
+    }
+  ]
+}

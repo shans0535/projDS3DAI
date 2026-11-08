@@ -1,7 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://formai.local/schemas/model-command-v1.json",
-  "title": "FORM/AI model command",
+  "title": "FORM/AI model command (legacy subset)",
+  "description": "Historical create_wall-only subset. It is retained for provenance and must not be used for runtime validation.",
+  "x-formai-status": "legacy",
+  "x-formai-replaced-by": "src/ai-tool-contract.json#/transactionSchema",
   "oneOf": [
     {
       "type": "object",

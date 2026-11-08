@@ -35,13 +35,29 @@ int wmain(int argc, wchar_t* argv[]) {
   }
   const fs::path output = fs::u8path(match[1].str());
   fs::create_directories(output.parent_path());
-  static constexpr unsigned char png[] = {
-      137,80,78,71,13,10,26,10, 0,0,0,13,73,72,68,82,
-      0,0,0,1,0,0,0,1,8,2,0,0,0,144,119,83,222};
-  std::ofstream image(output, std::ios::binary | std::ios::trunc);
-  image.write(reinterpret_cast<const char*>(png), sizeof(png));
-  image.close();
-  if (!image) return 4;
+  char* skipOutput = nullptr;
+  std::size_t skipOutputLength = 0;
+  const bool simulateMissingOutput =
+      _dupenv_s(&skipOutput, &skipOutputLength, "FORMAI_FAKE_LUXCORE_SKIP_OUTPUT") == 0 &&
+      skipOutputLength > 1;
+  std::free(skipOutput);
+  if (!simulateMissingOutput) {
+    static constexpr unsigned char png[] = {
+        137,80,78,71,13,10,26,10, 0,0,0,13,73,72,68,82,
+        0,0,0,1,0,0,0,1,8,2,0,0,0,144,119,83,222};
+    std::ofstream image(output, std::ios::binary | std::ios::trunc);
+    image.write(reinterpret_cast<const char*>(png), sizeof(png));
+    image.close();
+    if (!image) return 4;
+  }
+  const std::regex outputPattern(R"re(film\.outputs\.\d+\.filename\s*=\s*"([^"]+\.exr)")re");
+  for (std::sregex_iterator item(text.begin(), text.end(), outputPattern), end; item != end; ++item) {
+    const fs::path aov = fs::u8path((*item)[1].str());
+    fs::create_directories(aov.parent_path());
+    const unsigned char exr[] = {0x76, 0x2f, 0x31, 0x01, 1};
+    std::ofstream file(aov, std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(exr), sizeof(exr));
+  }
   Sleep(200);
   return 0;
 }

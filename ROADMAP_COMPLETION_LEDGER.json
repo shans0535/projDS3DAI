@@ -1,0 +1,361 @@
+{
+  "schemaVersion": 1,
+  "assessedAt": "2026-10-26T13:59:00.000Z",
+  "definitions": {
+    "repository-complete": "All repository-controlled acceptance work is implemented and covered by deterministic local evidence.",
+    "external-blocked": "Repository-controlled foundations exist, but licensed runtimes, proprietary fixtures, certification, deployment, device labs, or independent approval remain outstanding.",
+    "repository-incomplete": "Concrete repository-controlled acceptance work remains."
+  },
+  "workPackages": [
+    {
+      "id": "A0.1",
+      "capabilityId": "release-readiness",
+      "status": "repository-complete",
+      "evidence": [
+        "src/product-capabilities.ts",
+        "src/product-capabilities.test.ts",
+        "scripts/verify-capability-evidence.mjs"
+      ]
+    },
+    {
+      "id": "A0.2",
+      "capabilityId": "release-readiness",
+      "status": "repository-complete",
+      "evidence": [
+        "fixtures/manifest.v2.json",
+        "scripts/verify-fixture-governance.mjs",
+        "src/benchmark-fixtures.ts"
+      ]
+    },
+    {
+      "id": "A0.3",
+      "capabilityId": "release-readiness",
+      "status": "repository-complete",
+      "evidence": [
+        "COMPATIBILITY_POLICY.md",
+        "src/project-compatibility.ts",
+        "src/project-compatibility.test.ts",
+        "fixtures/projects/schema-v1.formai.json",
+        "fixtures/projects/schema-v2.formai.json",
+        "fixtures/projects/schema-v3.formai.json"
+      ]
+    },
+    {
+      "id": "B1.1",
+      "capabilityId": "direct-modeling",
+      "status": "repository-complete",
+      "evidence": [
+        "src/snapping.ts",
+        "src/snapping.test.ts",
+        "src/Viewport.tsx"
+      ]
+    },
+    {
+      "id": "B1.2",
+      "capabilityId": "precision-kernel",
+      "status": "external-blocked",
+      "evidence": [
+        "src/geometry.ts",
+        "src/geometry-client.ts",
+        "src/exact-geometry.test.ts",
+        "native/geometry-occt/src/main.cpp",
+        "fixtures/geometry/exact-geometry-corpus.v1.json"
+      ],
+      "blockers": [
+        "Repository-controlled versioned operation contracts, tolerances, budgets, deterministic history regeneration, cancellation, last-valid-body recovery, and synthetic surface/solid corpus are complete; licensed OCCT production qualification and independent geometry review remain external."
+      ]
+    },
+    {
+      "id": "B1.3",
+      "capabilityId": "dynamic-components",
+      "status": "external-blocked",
+      "blockers": [
+        "Proprietary component compatibility fixtures and independent qualification are external."
+      ]
+    },
+    {
+      "id": "B1.4",
+      "capabilityId": "skp",
+      "status": "external-blocked",
+      "blockers": [
+        "Licensed SKP SDK/runtime and vendor fixture matrix are not bundled."
+      ]
+    },
+    {
+      "id": "B1.5",
+      "capabilityId": "dwg",
+      "status": "external-blocked",
+      "blockers": [
+        "Licensed native DWG runtime and vendor fixture matrix are not bundled."
+      ]
+    },
+    {
+      "id": "B1.6",
+      "capabilityId": "documentation",
+      "status": "external-blocked",
+      "blockers": [
+        "Certified PDF/PDF-A engine and formal validator evidence are external."
+      ]
+    },
+    {
+      "id": "B1.7",
+      "capabilityId": "photoreal",
+      "status": "external-blocked",
+      "blockers": [
+        "Production renderer/device/codec qualification remains external."
+      ]
+    },
+    {
+      "id": "B1.8",
+      "capabilityId": "point-cloud",
+      "status": "external-blocked",
+      "blockers": [
+        "Licensed binary decoders, representative datasets, and survey qualification remain external."
+      ]
+    },
+    {
+      "id": "B1.9",
+      "capabilityId": "extensions",
+      "status": "external-blocked",
+      "blockers": [
+        "Marketplace operations, signing-key custody, moderation, and independent audit remain external."
+      ]
+    },
+    {
+      "id": "C2.1",
+      "capabilityId": "ifc",
+      "status": "repository-complete",
+      "evidence": [
+        "src/ifc-schema-coverage.ts",
+        "src/ifc-schema-coverage.test.ts"
+      ]
+    },
+    {
+      "id": "C2.2",
+      "capabilityId": "ifc",
+      "status": "repository-complete",
+      "evidence": [
+        "src/ifc-advanced-geometry.ts",
+        "src/ifc-advanced-geometry.test.ts"
+      ]
+    },
+    {
+      "id": "C2.3",
+      "capabilityId": "ifc",
+      "status": "repository-complete",
+      "evidence": [
+        "src/ifc-domain-semantics.ts",
+        "src/ifc-domain-semantics.test.ts"
+      ]
+    },
+    {
+      "id": "C2.4",
+      "capabilityId": "ifc",
+      "status": "external-blocked",
+      "evidence": ["src/ifc-mvd-profiles.ts", "src/ifc-mvd-profiles.test.ts"],
+      "blockers": [
+        "Acceptance by official or legally supplied independent MVD validation tools remains external; strict profile preflight, diagnostic-draft marking, qualification bindings, and deterministic tests are complete."
+      ]
+    },
+    {
+      "id": "C2.5",
+      "capabilityId": "ids",
+      "status": "external-blocked",
+      "evidence": [
+        "src/ids-specification.ts",
+        "src/ids-specification.test.ts",
+        "src/ids-results.ts",
+        "src/ids-results.test.ts"
+      ],
+      "blockers": [
+        "Independent IDS validator comparison remains external; local authoring, strict parsing, migration, canonical exchange, validation, waiver, issue, and deterministic reporting foundations are complete."
+      ]
+    },
+    {
+      "id": "C2.6",
+      "capabilityId": "bcf",
+      "status": "external-blocked",
+      "evidence": [
+        "src/bcf-service.ts",
+        "src/bcf-service.test.ts",
+        "src/bcf-archive.ts",
+        "src/bcf-archive.test.ts"
+      ],
+      "blockers": [
+        "Contract qualification against two independently hosted BCF endpoints and production notification delivery remains external; service, authorization, pagination, ETag, offline queue, conflict, retry, deduplication, event, and archive fallback foundations are complete."
+      ]
+    },
+    {
+      "id": "C2.7",
+      "capabilityId": "ifc",
+      "status": "external-blocked",
+      "evidence": [
+        "src/dictionary-classification.ts",
+        "src/dictionary-classification.test.ts"
+      ],
+      "blockers": [
+        "Live bSDD or licensed dictionary API availability and hosted operations remain external; provider-neutral paging, caching, provenance hashing, offline snapshots, assignment migration, and IFC/IDS mappings are complete."
+      ]
+    },
+    {
+      "id": "C2.8",
+      "capabilityId": "ifc",
+      "status": "external-blocked",
+      "evidence": [
+        "src/model-revision-service.ts",
+        "src/model-revision-service.test.ts",
+        "src/cde-durable-local.ts",
+        "src/cde-durable-local.test.ts"
+      ],
+      "blockers": [
+        "Hosted PostgreSQL/object-store/queue deployment, production load qualification, and approved disaster-recovery drills remain external; content-addressed revisions, immutable snapshots, deltas, reviewed merge conflicts, local durable storage, migration, and strict failure foundations are complete."
+      ]
+    },
+    {
+      "id": "C2.9",
+      "capabilityId": "ifc",
+      "status": "external-blocked",
+      "blockers": [
+        "buildingSMART certification and vendor qualification are external."
+      ]
+    },
+    {
+      "id": "D3.1",
+      "capabilityId": "ai-assistant",
+      "status": "external-blocked",
+      "evidence": [
+        "src/ai-native-session.ts",
+        "src/ai-capability-negotiation.ts",
+        "src/ai-capability-health.ts",
+        "src/ai-native-backend-contracts.test.ts"
+      ],
+      "blockers": [
+        "Pinned production model/provider licensing and deployed credential custody remain external; strict provider contracts, capability negotiation, budgets, cancellation, health, and offline boundaries are repository-complete."
+      ]
+    },
+    {
+      "id": "D3.2",
+      "capabilityId": "ai-assistant",
+      "status": "repository-complete",
+      "evidence": [
+        "src/ai-project-retrieval.ts",
+        "src/ai-document-context.ts",
+        "src/ai-conversation-management.ts",
+        "src/ai-native-backend-contracts.test.ts"
+      ]
+    },
+    {
+      "id": "D3.3",
+      "capabilityId": "ai-assistant",
+      "status": "external-blocked",
+      "evidence": [
+        "src/ai-images.ts",
+        "src/ai-local-voice.ts",
+        "src/ai-document-context.ts",
+        "src/ai-images.test.ts",
+        "src/ai-native-backend-contracts.test.ts"
+      ],
+      "blockers": [
+        "Production OCR/vision/speech providers, model licenses, and representative device/media qualification remain external; bounded consent, provenance, retention, image, document, and local-voice contracts are repository-complete."
+      ]
+    },
+    {
+      "id": "D3.4",
+      "capabilityId": "ai-assistant",
+      "status": "repository-complete",
+      "evidence": [
+        "src/ai-read-tools.ts",
+        "src/ai-tool-contract.ts",
+        "src/ai-tool-workflow.ts",
+        "src/ai-proposal.ts",
+        "src/ai-tool-workflow.test.ts",
+        "src/ai-red-team.test.ts"
+      ]
+    },
+    {
+      "id": "D3.5",
+      "capabilityId": "ai-assistant",
+      "status": "external-blocked",
+      "evidence": ["src/ai-plan.ts", "src/ai-plan.specialists.test.ts"],
+      "blockers": [
+        "Licensed professional review and approved domain evaluation corpora remain external; independently gated, review-only specialist plans and disclaimers are repository-complete."
+      ]
+    },
+    {
+      "id": "D3.6",
+      "capabilityId": "ai-assistant",
+      "status": "repository-complete",
+      "evidence": [
+        "src/ai-automation-recipes.ts",
+        "src/ai-audit-history.ts",
+        "src/ai-native-backend-contracts.test.ts",
+        "src/ai-audit-history.test.ts"
+      ]
+    },
+    {
+      "id": "D3.7",
+      "capabilityId": "ai-assistant",
+      "status": "external-blocked",
+      "evidence": [
+        "src/ai-governance.ts",
+        "src/ai-evaluation.ts",
+        "src/ai-red-team.ts",
+        "src/ai-audit-history.ts",
+        "src/ai-evaluation.test.ts",
+        "src/ai-red-team.test.ts"
+      ],
+      "blockers": [
+        "Independent privacy/security red-team review and professional validation remain external; policy, redaction, audit integrity, strict evaluation, and adversarial regression foundations are repository-complete."
+      ]
+    },
+    {
+      "id": "E4.1",
+      "capabilityId": "collaboration",
+      "status": "external-blocked",
+      "evidence": [
+        "src/cde-durable.ts",
+        "src/cde-durable-local.ts",
+        "src/cde-sync.ts",
+        "src/collaboration.ts",
+        "src/cde-deployment.ts",
+        "src/cde-durable.test.ts",
+        "src/cde-sync.test.ts"
+      ],
+      "blockers": [
+        "Hosted multi-tenant infrastructure, production load/failover qualification, malware service, and approved disaster-recovery drills remain external; durable revisions, synchronization, isolation contracts, deployment policy, and local recovery foundations are repository-complete."
+      ]
+    },
+    {
+      "id": "E4.2",
+      "capabilityId": "collaboration",
+      "status": "external-blocked",
+      "evidence": [
+        "src/cde-identity.ts",
+        "src/cde-identity-broker.ts",
+        "src/cde-identity-provider.ts",
+        "src/cde-discovery.ts",
+        "src/cde-identity.test.ts",
+        "src/cde-identity-provider.test.ts",
+        "src/cde-discovery.test.ts"
+      ],
+      "blockers": [
+        "Production IdP/SCIM/SAML integrations, signing-key custody, penetration testing, and recovery exercises remain external; strict OIDC discovery, identity brokering, authorization, session, and provider boundaries are repository-complete."
+      ]
+    },
+    {
+      "id": "E4.3",
+      "capabilityId": "collaboration",
+      "status": "external-blocked",
+      "evidence": [
+        "src/runtime-readiness.ts",
+        "src/ai-audit-history.ts",
+        "src/cde-deployment.ts",
+        "src/ReleaseReadinessPanel.tsx",
+        "src/runtime-readiness.test.ts"
+      ],
+      "blockers": [
+        "Hosted telemetry backends, alert routing, support operations, contractual SLOs, and production game days remain external; privacy-safe readiness probes, audit evidence, deployment limits, release blockers, and operator-visible diagnostics are repository-complete."
+      ]
+    }
+  ]
+}

@@ -11,12 +11,996 @@
   },
   "components": [
     {
+      "type": "data",
+      "name": "FORM AI courtyard shrub",
+      "version": "catalog-v1",
+      "licenses": [
+        {
+          "license": {
+            "id": "LicenseRef-FORM-AI-First-Party"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "956e7e2d37412d2fe9821d96c0b09ec95d3423cf784f91883acb4e66b3eac30c"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "838691aaec47a6803eec1141354adeae5057f29a09149452df7a4096809bb73f"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "65605fee378d6bebb6c0ee1e42a57d7df67138901f17997208de3734b84567a4"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "entourage"
+        },
+        {
+          "name": "formai:redistribution",
+          "value": "bundled"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/entourage/formai_courtyard_shrub_low.glb,public/assets/visual/entourage/formai_courtyard_shrub_medium.glb,public/assets/visual/entourage/formai_courtyard_shrub_high.glb"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "name": "FORM AI symmetric downlight",
+      "version": "catalog-v1",
+      "licenses": [
+        {
+          "license": {
+            "id": "LicenseRef-FORM-AI-First-Party"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bb8f5d95652b0565b14421d7e8f8456f6ef902c235270f5e415a2f6df4189196"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "photometric"
+        },
+        {
+          "name": "formai:redistribution",
+          "value": "bundled"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/lighting/formai_symmetric_downlight.ies"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "name": "Poly Haven Concrete Floor 01",
+      "version": "1k-pinned",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC0-1.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://polyhaven.com/a/concrete_floor_01"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db7c800f1464359b5f359fc743e82ac51b34e014fdfd53844f4af34bb1949229"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "28be1f6fa82eeab137c84954bf7ea0f5d8a4434352d01c29f15e20926eb7227e"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "f5239e1c6db5f0ddb4c2397e881a5938ab511386aab19a23c20d40f4ab2c181b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "texture"
+        },
+        {
+          "name": "formai:target",
+          "value": "concrete"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/concrete/albedo.jpg,public/assets/visual/concrete/normal.jpg,public/assets/visual/concrete/roughness.jpg"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "name": "Poly Haven Farm Field (Pure Sky)",
+      "version": "1k-pinned",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC0-1.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://polyhaven.com/a/farm_field_puresky"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a3e7b058b8dcfc9c28cc99bea27c17090312768a5ea5417b0b7df27037b1a3b9"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "hdri"
+        },
+        {
+          "name": "formai:target",
+          "value": "environment"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/environment/farm_field_puresky_1k.hdr"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "name": "Poly Haven Grass Ground",
+      "version": "1k-pinned",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC0-1.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://polyhaven.com/a/grass_ground"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a79cc5ed65af0f80261b39a383b64a8c5272c5144d724deb43dbc29f0e4cd19b"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "7000e2ccd479bb7b66dcdf4faef7b47554324566886314ca620cbf03e274e826"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "111341f948b7e073edf7ac6add8777e1bf10df8959400df3863243e89bbc8c08"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "texture"
+        },
+        {
+          "name": "formai:target",
+          "value": "landscape"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/landscape/albedo.jpg,public/assets/visual/landscape/normal.jpg,public/assets/visual/landscape/roughness.jpg"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "name": "Poly Haven Oak Wood Planks",
+      "version": "1k-pinned",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC0-1.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://polyhaven.com/a/oak_wood_planks"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f715ed3e4346e94f971ef8dd61221ff6cc774886c20f65381e01e1dc0bb0a634"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "b4272cb2818f8f33f2620a2dc093c962f34920e9d485a4e132eb6d69de1ba950"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "10ced559145df3c537bf1ccef6dc767ef6c47e134c21a9650bab261fa95ecacf"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "texture"
+        },
+        {
+          "name": "formai:target",
+          "value": "timber"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/timber/albedo.jpg,public/assets/visual/timber/normal.jpg,public/assets/visual/timber/roughness.jpg"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "name": "Poly Haven Plastered Wall 05",
+      "version": "1k-pinned",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC0-1.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://polyhaven.com/a/plastered_wall_05"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b10e2fc12c6f6bb8a355fe7c5d6eab19222337414ce055df0701e75f5f603764"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "560ca5b81f8c37a1bf9d44f9d20adc983d1cad3a7c6aa23835a1e1c1b63da98f"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "5e9439a03d2895acc902596a6a899509bb2b42dfb16ab4ea10a2a6a22c1329cf"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:assetType",
+          "value": "texture"
+        },
+        {
+          "name": "formai:target",
+          "value": "plaster"
+        },
+        {
+          "name": "formai:files",
+          "value": "public/assets/visual/plaster/albedo.jpg,public/assets/visual/plaster/normal.jpg,public/assets/visual/plaster/roughness.jpg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-base.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d13aa933bc8904ab2492a19132a5cb34a4485c5f6ba781ab0502a60430590c2f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-alderlake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8827a68a5b9406b114312742f499db79b8c2b3d45b3a760c75a0be5d29fc487a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-cannonlake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0315b4a58f06f2ef17fc79a1aa4ec82585cfb2a4e2dd0a20227274cbb755fb35"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-cascadelake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b966c192d5d1f175933598ad275547ac18558710547a6986af1a1c5315dbc120"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-cooperlake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fe33ca9df1ad3ec68dd9a103e0bb8a016d1a73f32ad39254424542b111740b82"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-haswell.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65d09de5633cd4d92714736616d9a6188e1c99afce3ef0575c2846b63731c997"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-icelake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b766bcb09114c051d2e872b008c63a9d390210dbdfa146a96636a9123adfdfac"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-ivybridge.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "211f38f0302d03619002fd86818ad0d331cfe3e265a0825f2d4b66ceee45adc0"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-piledriver.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a66edea67f15a0749cae07a7a01f2fcbfb08b5f68643ce82aab2c733f03447b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-sandybridge.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e205307bfad07c7603127ded4d02c892ab36dff2906d5ff4c1a4af7fe515d62f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-sapphirerapids.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bf5dc023cd99dac9e20acbfa523e57866af14c79dd0d9cc9e5177f7c955a4fb4"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-skylakex.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d5d02bb874d8f6d49bc819430bceef72b6e84e849a12a7cb6a7bbf3371da2447"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-sse42.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9af084426212b275f78f7e92e918d0983794022c7f44033f77d2d7d110441f7b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-x64.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "487b6787c74554bfbe54e670c235197a8067261c47c7da4d1d4c872db3d9c0da"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-cpu-zen4.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3829c9e12e65eb53512e530ff0f0d84d9ca23ed8d032e6f7687952ff1ddb2a94"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml-rpc.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "71c5a44cb0d2dc5930e3d622a391a706b99faaa7cc14dae7d8218b5673e13e92"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/ggml.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c666d954602a70b75a308594c7c2ec0db5bb168fa4eebc5b14c485a91c4f1153"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/libomp.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a12116ba72d1d6820407cf30be23da04ce79d6bb8a71a5ee71759c5a1faa6f1c"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/LICENSE-LLAMA-CPP.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/LICENSE-LLVM-OpenMP",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-batched-bench-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c8a7ba0ce149ce93d025c23283d11d55c80e54937544bb845fe8b0199eed787"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-bench-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8b75fc8e2426555a00b833e88652afa489a2e9888f9bd830746abb3502f4acb2"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-cli-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d8e44b27e2e377d4fa9d653c761467044e115ef0cfc1a70aff9c36001d0673a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-cli.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "69c62c625d49539e79be10603458dee4b51f2c7b6bf18b36574abd72b631157e"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-common.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c0bcd3039f8e5548ee651a6cf9e3b60bf63865e8eca9ea27eafeb08e3fd90f4b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-completion-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "62dc791ae42c7aac015fa265281960aabc1c7b5162f261050177d575b3dd40d7"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-fit-params-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "19b46e391deb936a5bfa1cd0e5a55992c9bfd0141660ad52d8f14bead79c0f1a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-perplexity-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d946c4d0ba89c79ac70837169d035560df33fc54ea24ec61069d34015d07ab9"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-quantize-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee002f910c99a1c894042d341418a5fbf3ae892fd0fa1657278d98443b6765eb"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama-server-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8cae7e581d4479db8b5bcb8027634bdcde8cf2b60aafacbc3724fd12d81b301f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/llama.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "455fbea8292668ab0bc0f0c433113d70f52a3795733160689a279f172a23a85a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/cpu/mtmd.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f8dceb476fa8b6ece681a053f1e4b6eaf46bf18c74cd62c8e5d28cfcad90cad"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/model/assistant.gguf",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/model/provenance.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ef8452ab00792916f96a66d61dc5669cee9b280099a602ba62d55082ec1f46af"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/model/QWEN-APACHE-2.0.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+        }
+      ]
+    },
+    {
       "type": "file",
       "name": "ai/README.txt",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "03095960cdd4f4ee49020abffc940715264030ed65c592216a3ddc6a56f34fd2"
+          "content": "c52ad1c8c336ccdba2aeb17aa86bd523d4db6f05daff274ddc8346bec9091397"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/runtime-provenance.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "742f23d5b9ee59b7678fc1c24b25daca3bb2b5aa316b63d2e227f6ba59cfea25"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-base.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d13aa933bc8904ab2492a19132a5cb34a4485c5f6ba781ab0502a60430590c2f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-alderlake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8827a68a5b9406b114312742f499db79b8c2b3d45b3a760c75a0be5d29fc487a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-cannonlake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0315b4a58f06f2ef17fc79a1aa4ec82585cfb2a4e2dd0a20227274cbb755fb35"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-cascadelake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b966c192d5d1f175933598ad275547ac18558710547a6986af1a1c5315dbc120"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-cooperlake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fe33ca9df1ad3ec68dd9a103e0bb8a016d1a73f32ad39254424542b111740b82"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-haswell.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65d09de5633cd4d92714736616d9a6188e1c99afce3ef0575c2846b63731c997"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-icelake.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b766bcb09114c051d2e872b008c63a9d390210dbdfa146a96636a9123adfdfac"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-ivybridge.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "211f38f0302d03619002fd86818ad0d331cfe3e265a0825f2d4b66ceee45adc0"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-piledriver.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a66edea67f15a0749cae07a7a01f2fcbfb08b5f68643ce82aab2c733f03447b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-sandybridge.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e205307bfad07c7603127ded4d02c892ab36dff2906d5ff4c1a4af7fe515d62f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-sapphirerapids.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bf5dc023cd99dac9e20acbfa523e57866af14c79dd0d9cc9e5177f7c955a4fb4"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-skylakex.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d5d02bb874d8f6d49bc819430bceef72b6e84e849a12a7cb6a7bbf3371da2447"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-sse42.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9af084426212b275f78f7e92e918d0983794022c7f44033f77d2d7d110441f7b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-x64.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "487b6787c74554bfbe54e670c235197a8067261c47c7da4d1d4c872db3d9c0da"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-cpu-zen4.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3829c9e12e65eb53512e530ff0f0d84d9ca23ed8d032e6f7687952ff1ddb2a94"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-rpc.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "71c5a44cb0d2dc5930e3d622a391a706b99faaa7cc14dae7d8218b5673e13e92"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml-vulkan.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "91043e31407737a44f05b7f66d22e27d5c13f4a995b7497d5005f02d424e47b1"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/ggml.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c666d954602a70b75a308594c7c2ec0db5bb168fa4eebc5b14c485a91c4f1153"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/libomp.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a12116ba72d1d6820407cf30be23da04ce79d6bb8a71a5ee71759c5a1faa6f1c"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/LICENSE-LLAMA-CPP.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/LICENSE-LLVM-OpenMP",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-batched-bench-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c8a7ba0ce149ce93d025c23283d11d55c80e54937544bb845fe8b0199eed787"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-bench-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8b75fc8e2426555a00b833e88652afa489a2e9888f9bd830746abb3502f4acb2"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-cli-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d8e44b27e2e377d4fa9d653c761467044e115ef0cfc1a70aff9c36001d0673a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-cli.exe",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "69c62c625d49539e79be10603458dee4b51f2c7b6bf18b36574abd72b631157e"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-common.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c0bcd3039f8e5548ee651a6cf9e3b60bf63865e8eca9ea27eafeb08e3fd90f4b"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-completion-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "62dc791ae42c7aac015fa265281960aabc1c7b5162f261050177d575b3dd40d7"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-fit-params-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "19b46e391deb936a5bfa1cd0e5a55992c9bfd0141660ad52d8f14bead79c0f1a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-perplexity-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8d946c4d0ba89c79ac70837169d035560df33fc54ea24ec61069d34015d07ab9"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-quantize-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee002f910c99a1c894042d341418a5fbf3ae892fd0fa1657278d98443b6765eb"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama-server-impl.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8cae7e581d4479db8b5bcb8027634bdcde8cf2b60aafacbc3724fd12d81b301f"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/llama.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "455fbea8292668ab0bc0f0c433113d70f52a3795733160689a279f172a23a85a"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "ai/vulkan/mtmd.dll",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f8dceb476fa8b6ece681a053f1e4b6eaf46bf18c74cd62c8e5d28cfcad90cad"
         }
       ]
     },
@@ -76,7 +1060,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "099ede80347645ad4a8b5e75f30ed14855cd99e09a7970a455dbf4a7e1c96715"
+          "content": "cb93fc2d41ca832585764a5e8e95c83b6ed457f5427037cc827093e06e1ef3c5"
         }
       ]
     },
@@ -126,7 +1110,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "62a1bf4403647304195bcffc07c6290287781f98e7bb67fc07fcb0df869d7f37"
+          "content": "53c813ce603e804a5ee30bc956c0f08e424a44e7f1bc8fb1dc58f13ed1e79093"
         }
       ]
     },
@@ -286,7 +1270,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "804e36be3679566df5e2b90f40fb9a3862c871063cda5d462b0a1b4a06901a33"
+          "content": "22c2e186928a68c84749f24e4affec982fd2ddeff120a3d96674ce020e79f96d"
         }
       ]
     },
@@ -346,7 +1330,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "43c1a8aa793b71342e18840d8fb1aa83202ff86710cd57fffa969a5d3896dfe7"
+          "content": "35e66eb1244d537766a2f98c09a3b3b056b77fc55e771590fd631d2026f052a7"
         }
       ]
     },
@@ -356,7 +1340,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "eadc29f08f1f3fdaa7db3fff7319797c9cf0ea735a3a9bfa8182c7d95188c48b"
+          "content": "fd9c6d2e399ffd347e79c8de1729eb92e2c0e9a448e4976b000ad9f067f32bb9"
         }
       ]
     },
@@ -585,6 +1569,370 @@
       ],
       "scope": "optional",
       "purl": "pkg:npm/%40dimforge%2Frapier3d-compat@0.12.0"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/aix-ppc64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Faix-ppc64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/android-arm",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fandroid-arm@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/android-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fandroid-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/android-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fandroid-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/darwin-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fdarwin-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/darwin-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fdarwin-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/freebsd-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Ffreebsd-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/freebsd-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Ffreebsd-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-arm",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-arm@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-ia32",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-ia32@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-loong64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-loong64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-mips64el",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-mips64el@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-ppc64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-ppc64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-riscv64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-riscv64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-s390x",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-s390x@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/linux-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Flinux-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/netbsd-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fnetbsd-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/netbsd-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fnetbsd-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/openbsd-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fopenbsd-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/openbsd-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fopenbsd-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/openharmony-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fopenharmony-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/sunos-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fsunos-x64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/win32-arm64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fwin32-arm64@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/win32-ia32",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fwin32-ia32@0.28.2"
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/win32-x64",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40esbuild%2Fwin32-x64@0.28.2"
     },
     {
       "type": "library",
@@ -1215,6 +2563,20 @@
       ],
       "scope": "optional",
       "purl": "pkg:npm/%40types%2Festree@1.0.9"
+    },
+    {
+      "type": "library",
+      "name": "@types/node",
+      "version": "26.6.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/%40types%2Fnode@26.6.5"
     },
     {
       "type": "library",
@@ -2841,6 +4203,20 @@
     },
     {
       "type": "library",
+      "name": "esbuild",
+      "version": "0.28.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/esbuild@0.28.2"
+    },
+    {
+      "type": "library",
       "name": "estree-walker",
       "version": "3.0.3",
       "licenses": [
@@ -2936,7 +4312,7 @@
           }
         }
       ],
-      "scope": "optional",
+      "scope": "required",
       "purl": "pkg:npm/fflate@0.8.3"
     },
     {
@@ -3512,6 +4888,17 @@
         }
       ],
       "purl": "pkg:cargo/http-body@1.1.0"
+    },
+    {
+      "type": "library",
+      "name": "http-range",
+      "version": "0.1.6",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "purl": "pkg:cargo/http-range@0.1.6"
     },
     {
       "type": "library",
@@ -7122,6 +8509,20 @@
     },
     {
       "type": "library",
+      "name": "tsx",
+      "version": "4.23.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/tsx@4.23.15"
+    },
+    {
+      "type": "library",
       "name": "typeid",
       "version": "1.0.3",
       "licenses": [
@@ -7177,6 +8578,20 @@
         }
       ],
       "purl": "pkg:cargo/uds_windows@1.2.1"
+    },
+    {
+      "type": "library",
+      "name": "undici-types",
+      "version": "8.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "optional",
+      "purl": "pkg:npm/undici-types@8.9.0"
     },
     {
       "type": "library",
@@ -8563,6 +9978,41 @@
         }
       ],
       "purl": "pkg:cargo/zvariant@5.15.1"
+    },
+    {
+      "type": "machine-learning-model",
+      "name": "Qwen2.5 1.5B Instruct Q4_K_M",
+      "version": "dd26da440ef0330c47919d1ecae0966d24022222",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/dd26da440ef0330c47919d1ecae0966d24022222"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "formai:distribution",
+          "value": "verified per-user download; not bundled"
+        },
+        {
+          "name": "formai:bytes",
+          "value": "1117320736"
+        }
+      ]
     }
   ]
 }

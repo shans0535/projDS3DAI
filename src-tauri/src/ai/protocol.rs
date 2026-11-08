@@ -26,7 +26,7 @@ pub(super) fn model_transaction_schema(revision: Option<&str>) -> Value {
     schema
 }
 
-fn resolve_schema<'a>(schema: &'a Value) -> Result<&'a Value, String> {
+fn resolve_schema(schema: &Value) -> Result<&Value, String> {
     let Some(reference) = schema.get("$ref").and_then(Value::as_str) else {
         return Ok(schema);
     };
@@ -70,6 +70,11 @@ fn matches_schema(value: &Value, unresolved: &Value) -> Result<bool, String> {
             };
             if let Some(minimum) = schema.get("minimum").and_then(number)
                 && value < minimum
+            {
+                return Ok(false);
+            }
+            if let Some(maximum) = schema.get("maximum").and_then(number)
+                && value > maximum
             {
                 return Ok(false);
             }

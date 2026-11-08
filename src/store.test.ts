@@ -1,12 +1,535 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createBooleanSolid } from "./model";
+import { createBooleanSolid, createEmptyProject } from "./model";
 import { useEditorStore } from "./store";
+import { projectSiteOrigin } from "./crs-reprojection";
+import { previewBundledPointCloudReprojection } from "./point-cloud-crs";
 
-const baseline = useEditorStore.getState().project;
+const baseline = (() => {
+  const project = createEmptyProject("Store test");
+  project.level.id = "level-ground";
+  project.levels = [project.level];
+  project.activeLevelId = project.level.id;
+  project.sheets = project.sheets.map((sheet) => ({
+    ...sheet,
+    views: sheet.views.map((view) => ({ ...view, levelId: project.level.id })),
+  }));
+  project.walls = [
+    {
+      id: "wall-north",
+      name: "North wall",
+      start: [-4, 0, -3],
+      end: [4, 0, -3],
+      height: 3,
+      thickness: 0.22,
+      material: "plaster",
+      levelId: project.level.id,
+    },
+    {
+      id: "wall-east",
+      name: "East wall",
+      start: [4, 0, -3],
+      end: [4, 0, 3],
+      height: 3,
+      thickness: 0.22,
+      material: "plaster",
+      levelId: project.level.id,
+    },
+    {
+      id: "wall-west",
+      name: "West wall",
+      start: [-4, 0, 3],
+      end: [-4, 0, -3],
+      height: 3,
+      thickness: 0.22,
+      material: "concrete",
+      levelId: project.level.id,
+    },
+  ];
+  project.slabs = [
+    {
+      id: "slab-ground",
+      name: "Ground slab",
+      start: [-4, 0, -3],
+      end: [4, 0, 3],
+      thickness: 0.18,
+      material: "concrete",
+      levelId: project.level.id,
+    },
+  ];
+  return project;
+})();
 
 describe("editor command history", () => {
+  it("persists and clears climate summaries through undoable project state", () => {
+    const climate = {
+      sourceName: "weather.epw",
+      locationName: "Test",
+      recordCount: 8760,
+      dryBulbMean: 12,
+      dryBulbMinimum: -5,
+      dryBulbMaximum: 30,
+      relativeHumidityMean: 60,
+      globalHorizontalRadiation: 1000,
+      directNormalRadiation: 800,
+      diffuseHorizontalRadiation: 400,
+      heatingDegreeHours: 40000,
+      coolingDegreeHours: 5000,
+    };
+    useEditorStore.getState().updateClimateSummary(climate);
+    expect(useEditorStore.getState().project.site?.climateSummary).toEqual(
+      climate,
+    );
+    useEditorStore.getState().updateClimateSummary(undefined);
+    expect(
+      useEditorStore.getState().project.site?.climateSummary,
+    ).toBeUndefined();
+  });
+
+  it("persists georeference assignment atomically and undoes it", () => {
+    const georeference = {
+      localOrigin: [0, 0, 0] as [number, number, number],
+      easting: 500000,
+      northing: 4500000,
+      elevation: 100,
+      rotationToTrueNorth: 12,
+      crs: { authority: "EPSG", code: "32631" },
+      units: "metres" as const,
+      provenance: { source: "Store test controls" },
+      confidence: 0.9,
+      horizontalAccuracy: 0.03,
+    };
+    useEditorStore.getState().updateGeoreference(georeference);
+    expect(useEditorStore.getState().project.site?.georeference).toEqual(
+      georeference,
+    );
+    expect(useEditorStore.getState().history).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(
+      useEditorStore.getState().project.site?.georeference,
+    ).toBeUndefined();
+  });
+
+  it("persists reprojection operation provenance and undoes the site-origin preset", () => {
+    const georeference = projectSiteOrigin(12, 55, 100, 12);
+    useEditorStore.getState().updateGeoreference(georeference);
+    expect(
+      useEditorStore.getState().project.site?.georeference?.provenance
+        .operation,
+    ).toMatchObject({
+      sourceCrs: "EPSG:4326",
+      targetCrs: "EPSG:3857",
+    });
+    useEditorStore.getState().undo();
+    expect(
+      useEditorStore.getState().project.site?.georeference,
+    ).toBeUndefined();
+  });
+
+  it("persists the sun-study instant through undoable project state", () => {
+    const instant = "2026-06-21T14:30:00.000Z";
+    useEditorStore.getState().updateSiteAnalysisInstant(instant);
+
+    expect(useEditorStore.getState().project.site?.analysisInstant).toBe(
+      instant,
+    );
+    expect(useEditorStore.getState().history).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(
+      useEditorStore.getState().project.site?.analysisInstant,
+    ).toBeUndefined();
+  });
+
+  it("updates durable site geolocation through undoable project state", () => {
+    useEditorStore
+      .getState()
+      .updateSite({ latitude: 51.5074, longitude: -0.1278, trueNorth: 12 });
+
+    expect(useEditorStore.getState().project.site?.location).toMatchObject({
+      latitude: 51.5074,
+      longitude: -0.1278,
+      trueNorth: 12,
+    });
+    expect(useEditorStore.getState().history).toHaveLength(1);
+  });
+
   beforeEach(() => {
     useEditorStore.getState().replaceProject(baseline);
+  });
+
+  it("updates publishing standards atomically and undoes them", () => {
+    const original = structuredClone(
+      useEditorStore.getState().project.publishing,
+    );
+    const updated = structuredClone(original);
+    updated.profiles[0].metadata.author = "Publishing team";
+
+    useEditorStore.getState().updatePublishing(updated);
+
+    expect(
+      useEditorStore.getState().project.publishing.profiles[0].metadata.author,
+    ).toBe("Publishing team");
+    expect(useEditorStore.getState().history).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.publishing).toEqual(original);
+  });
+
+  it("persists imported IDS results as one undoable project change", () => {
+    const revision = useEditorStore.getState().project.updatedAt;
+    useEditorStore.getState().addIdsValidationRun({
+      id: "ids-run-1",
+      schemaVersion: 1,
+      format: "ids-validation-results",
+      projectId: useEditorStore.getState().project.id,
+      modelRevision: revision,
+      idsTitle: "Project IDS",
+      validator: "IfcTester",
+      sourceName: "results.json",
+      importedAt: "2026-01-01T00:00:00.000Z",
+      passed: 1,
+      failed: 0,
+      notEvaluated: 0,
+      specifications: [
+        {
+          id: "walls",
+          name: "Walls",
+          status: "passed",
+          message: "",
+          entityIds: [],
+        },
+      ],
+    });
+
+    expect(useEditorStore.getState().project.idsValidationRuns).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.idsValidationRuns).toEqual([]);
+  });
+
+  it("imports, toggles, removes, and undoes point-cloud datasets atomically", () => {
+    const dataset = {
+      id: "cloud-1",
+      name: "survey.xyz",
+      sourceName: "survey.xyz",
+      format: "xyz" as const,
+      importedAt: "2026-01-01T00:00:00.000Z",
+      visible: true,
+      translation: [0, 0, 0] as [number, number, number],
+      pointCount: 2,
+      positions: [0, 0, 0, 1, 2, 3],
+      bounds: {
+        minimum: [0, 0, 0] as [number, number, number],
+        maximum: [1, 2, 3] as [number, number, number],
+      },
+    };
+    useEditorStore.getState().addPointCloudDataset(dataset);
+    expect(useEditorStore.getState().project.pointCloudDatasets).toEqual([
+      dataset,
+    ]);
+    expect(useEditorStore.getState().history).toHaveLength(1);
+    useEditorStore.getState().updatePointCloudDataset(dataset.id, {
+      visible: false,
+      translation: [4, 5, 6],
+    });
+    expect(
+      useEditorStore.getState().project.pointCloudDatasets[0],
+    ).toMatchObject({
+      visible: false,
+      translation: [4, 5, 6],
+    });
+    useEditorStore.getState().removePointCloudDataset(dataset.id);
+    expect(useEditorStore.getState().project.pointCloudDatasets).toEqual([]);
+    useEditorStore.getState().undo();
+    expect(
+      useEditorStore.getState().project.pointCloudDatasets[0].visible,
+    ).toBe(false);
+  });
+
+  it("applies a hash-bound CRS preview atomically, rejects stale input, and undoes it", async () => {
+    const dataset = {
+      id: "crs-source",
+      name: "source",
+      sourceName: "source.xyz",
+      format: "xyz" as const,
+      importedAt: "2026-01-01T00:00:00.000Z",
+      visible: true,
+      translation: [0, 0, 0] as [number, number, number],
+      coordinateReferenceSystem: "EPSG:4326",
+      pointCount: 2,
+      positions: [0, 4, 0, 1, 5, 1],
+      bounds: {
+        minimum: [0, 4, 0] as [number, number, number],
+        maximum: [1, 5, 1] as [number, number, number],
+      },
+    };
+    useEditorStore.getState().addPointCloudDataset(dataset);
+    const preview = await previewBundledPointCloudReprojection(
+      dataset,
+      "EPSG:3857",
+    );
+    await useEditorStore.getState().applyPointCloudCrsPreview(preview);
+    expect(
+      useEditorStore.getState().project.pointCloudDatasets[0],
+    ).toMatchObject({
+      coordinateReferenceSystem: "EPSG:3857",
+      crsAdapterProvenance: {
+        provider: "bundled-formula",
+        outputSha256: preview.outputSha256,
+      },
+    });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.pointCloudDatasets[0]).toEqual(
+      dataset,
+    );
+    useEditorStore
+      .getState()
+      .updatePointCloudDataset(dataset.id, { translation: [1, 0, 0] });
+    const historyLength = useEditorStore.getState().history.length;
+    await expect(
+      useEditorStore.getState().applyPointCloudCrsPreview(preview),
+    ).rejects.toThrow(/stale/);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength);
+  });
+
+  it("applies a revision-bound ICP preview atomically and undoes it", async () => {
+    const { previewPointCloudIcp } = await import("./point-cloud");
+    const points = [0, 0, 0, 2, 1, 0, 0, 2, 3, 3, 1, 2, -1, 4, 1];
+    const source = {
+      id: "icp-source",
+      name: "source",
+      sourceName: "source.xyz",
+      format: "xyz" as const,
+      importedAt: "2026-01-01T00:00:00.000Z",
+      visible: true,
+      translation: [0, 0, 0] as [number, number, number],
+      pointCount: 5,
+      positions: points,
+      bounds: {
+        minimum: [-1, 0, 0] as [number, number, number],
+        maximum: [3, 4, 3] as [number, number, number],
+      },
+    };
+    const target = {
+      ...structuredClone(source),
+      id: "icp-target",
+      name: "target",
+      sourceName: "target.xyz",
+      translation: [0.2, 0, -0.1] as [number, number, number],
+    };
+    useEditorStore.getState().addPointCloudDataset(source);
+    useEditorStore.getState().addPointCloudDataset(target);
+    const preview = previewPointCloudIcp(source, target, {
+      trimFraction: 1,
+      maxCorrespondenceDistance: 2,
+    });
+    const beforeApply = structuredClone(
+      useEditorStore.getState().project.pointCloudDatasets[0],
+    );
+    useEditorStore.getState().applyPointCloudIcp(preview);
+    expect(
+      useEditorStore.getState().project.pointCloudDatasets[0].registration
+        ?.method,
+    ).toBe("automatic-icp-rigid");
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.pointCloudDatasets[0]).toEqual(
+      beforeApply,
+    );
+  });
+
+  it("rejects a stale ICP preview without committing history", async () => {
+    const { previewPointCloudIcp } = await import("./point-cloud");
+    const base = {
+      id: "stale-source",
+      name: "source",
+      sourceName: "source.xyz",
+      format: "xyz" as const,
+      importedAt: "2026-01-01T00:00:00.000Z",
+      visible: true,
+      translation: [0, 0, 0] as [number, number, number],
+      pointCount: 4,
+      positions: [0, 0, 0, 2, 1, 0, 0, 2, 3, 3, 1, 2],
+      bounds: {
+        minimum: [0, 0, 0] as [number, number, number],
+        maximum: [3, 2, 3] as [number, number, number],
+      },
+    };
+    const target = {
+      ...structuredClone(base),
+      id: "stale-target",
+      name: "target",
+      sourceName: "target.xyz",
+      translation: [0.1, 0, 0.1] as [number, number, number],
+    };
+    useEditorStore.getState().addPointCloudDataset(base);
+    useEditorStore.getState().addPointCloudDataset(target);
+    const preview = previewPointCloudIcp(base, target, {
+      trimFraction: 1,
+      maxCorrespondenceDistance: 2,
+    });
+    useEditorStore
+      .getState()
+      .updatePointCloudDataset(base.id, { translation: [1, 0, 0] });
+    const historyLength = useEditorStore.getState().history.length;
+    expect(() => useEditorStore.getState().applyPointCloudIcp(preview)).toThrow(
+      /stale/,
+    );
+    expect(useEditorStore.getState().history).toHaveLength(historyLength);
+  });
+
+  it("replaces terrain as one atomic undoable change while preserving site metadata", () => {
+    useEditorStore.getState().updateSite({ latitude: 51.5, longitude: -0.1 });
+    const previousSite = structuredClone(
+      useEditorStore.getState().project.site,
+    );
+    const historyLength = useEditorStore.getState().history.length;
+    const draft = [
+      { id: "draft-1", position: [1, 2, 3] as [number, number, number] },
+      { id: "draft-2", position: [4, 5, 6] as [number, number, number] },
+    ];
+
+    useEditorStore.getState().replaceTerrainPoints(draft);
+    expect(useEditorStore.getState().project.site).toMatchObject({
+      location: { latitude: 51.5, longitude: -0.1 },
+      terrainPoints: draft,
+    });
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.site).toEqual(previousSite);
+  });
+
+  it("applies a terrain operation as one atomic undoable change", () => {
+    useEditorStore.getState().replaceTerrainPoints([
+      { id: "a", position: [0, 4, 0] },
+      { id: "b", position: [2, 6, 0] },
+      { id: "c", position: [20, 8, 0] },
+    ]);
+    const before = structuredClone(
+      useEditorStore.getState().project.site!.terrainPoints,
+    );
+    const historyLength = useEditorStore.getState().history.length;
+
+    const result = useEditorStore
+      .getState()
+      .flattenTerrainRegion([0, 0], 5, 2, "none", 2);
+
+    expect(result.affectedCount).toBe(2);
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+    expect(
+      useEditorStore
+        .getState()
+        .project.site!.terrainPoints.map(({ position }) => position[1]),
+    ).toEqual([2, 2, 8]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.site!.terrainPoints).toEqual(
+      before,
+    );
+  });
+
+  it("does not commit a failed terrain operation", () => {
+    const historyLength = useEditorStore.getState().history.length;
+    expect(() =>
+      useEditorStore.getState().flattenTerrainRegion([0, 0], 1, 0, "none", 1),
+    ).toThrow();
+    expect(useEditorStore.getState().history).toHaveLength(historyLength);
+  });
+
+  it("adds, transforms, removes, and undoes federated IFC references", () => {
+    useEditorStore.getState().addFederatedModel({
+      id: "federated-1",
+      name: "Structure.ifc",
+      sourcePath: "C:\\models\\Structure.ifc",
+      format: "ifc",
+      translation: [0, 0, 0],
+      rotationY: 0,
+      visible: true,
+      linkedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(useEditorStore.getState().project.federatedModels).toHaveLength(1);
+    useEditorStore.getState().updateFederatedModel("federated-1", {
+      translation: [2, 0, 3],
+      rotationY: 15,
+    });
+    expect(useEditorStore.getState().project.federatedModels[0]).toMatchObject({
+      translation: [2, 0, 3],
+      rotationY: 15,
+    });
+    useEditorStore.getState().updateFederatedModel("federated-1", {
+      sourceChecksum: "a".repeat(64),
+      reloadedAt: "2026-02-01T00:00:00.000Z",
+    });
+    expect(useEditorStore.getState().project.federatedModels[0]).toMatchObject({
+      sourceChecksum: "a".repeat(64),
+      reloadedAt: "2026-02-01T00:00:00.000Z",
+    });
+    useEditorStore.getState().removeFederatedModel("federated-1");
+    expect(useEditorStore.getState().project.federatedModels).toEqual([]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().project.federatedModels[0].id).toBe(
+      "federated-1",
+    );
+  });
+
+  it("persists camera, environment, and render-profile changes with undo", () => {
+    const state = useEditorStore.getState();
+    const camera = state.project.visualization.cameras[0];
+    const historyLength = state.history.length;
+
+    state.updateVisualizationCamera(camera.id, {
+      position: [9, 6, 11],
+      target: [1, 2, 0],
+      fieldOfView: 52,
+    });
+    expect(
+      useEditorStore.getState().project.visualization.cameras[0],
+    ).toMatchObject({
+      position: [9, 6, 11],
+      target: [1, 2, 0],
+      fieldOfView: 52,
+    });
+    expect(useEditorStore.getState().history).toHaveLength(historyLength + 1);
+
+    state.updateVisualizationEnvironment({ exposure: 1.5, rotation: 0.75 });
+    expect(
+      useEditorStore.getState().project.visualization.environment,
+    ).toMatchObject({ exposure: 1.5, rotation: 0.75 });
+
+    state.updateRenderProfile("final", {
+      width: 2560,
+      height: 1440,
+      sampleLimit: 256,
+      maxPathDepth: 12,
+      denoise: true,
+      progressiveIntervalMs: 1000,
+      backend: "cpu",
+      name: "Final",
+    });
+    expect(
+      useEditorStore
+        .getState()
+        .project.visualization.renderProfiles.find(({ id }) => id === "final"),
+    ).toMatchObject({
+      width: 2560,
+      height: 1440,
+      sampleLimit: 256,
+      maxPathDepth: 12,
+      backend: "cpu",
+    });
+
+    useEditorStore.getState().undo();
+    expect(
+      useEditorStore
+        .getState()
+        .project.visualization.renderProfiles.find(({ id }) => id === "final"),
+    ).toMatchObject({ width: 3840, height: 2160, sampleLimit: 512 });
+  });
+
+  it("does not record an unchanged visualization camera", () => {
+    const state = useEditorStore.getState();
+    const camera = state.project.visualization.cameras[0];
+    state.updateVisualizationCamera(camera.id, {
+      position: camera.position,
+      target: camera.target,
+      fieldOfView: camera.fieldOfView,
+    });
+    expect(useEditorStore.getState().history).toHaveLength(0);
   });
 
   it("creates a wall as one undoable transaction", () => {
@@ -24,6 +547,80 @@ describe("editor command history", () => {
     expect(useEditorStore.getState().project.walls).toHaveLength(
       initialCount + 1,
     );
+  });
+
+  it("records successful AI transactions atomically without logging other sources", () => {
+    const revision = useEditorStore.getState().project.updatedAt;
+    const result = useEditorStore.getState().applyTransaction({
+      schemaVersion: 1,
+      source: "ai",
+      label: "Add courtyard wall",
+      expectedUpdatedAt: revision,
+      commands: [
+        {
+          schemaVersion: 1,
+          type: "create_wall",
+          id: "wall-ai",
+          start: [0, 0, 5],
+          end: [4, 0, 5],
+        },
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+    const applied = useEditorStore.getState().project;
+    expect(applied.aiAuditRecords).toHaveLength(1);
+    expect(applied.aiAuditRecords[0]).toMatchObject({
+      label: "Add courtyard wall",
+      source: "ai",
+      baseRevision: revision,
+      resultingRevision: applied.updatedAt,
+      commandTypes: ["create_wall"],
+      affectedIds: ["wall-ai"],
+    });
+    expect(applied.aiAuditRecords[0].appliedAt).toBe(applied.updatedAt);
+
+    useEditorStore.getState().undo();
+    expect(
+      useEditorStore
+        .getState()
+        .project.walls.some(({ id }) => id === "wall-ai"),
+    ).toBe(false);
+    expect(useEditorStore.getState().project.aiAuditRecords).toEqual([]);
+
+    useEditorStore.getState().applyTransaction({
+      schemaVersion: 1,
+      source: "user",
+      commands: [
+        {
+          schemaVersion: 1,
+          type: "create_wall",
+          id: "wall-user",
+          start: [0, 0, 6],
+          end: [4, 0, 6],
+        },
+      ],
+    });
+    expect(useEditorStore.getState().project.aiAuditRecords).toEqual([]);
+  });
+
+  it("does not audit rejected AI transactions", () => {
+    const result = useEditorStore.getState().applyTransaction({
+      schemaVersion: 1,
+      source: "ai",
+      expectedUpdatedAt: "2000-01-01T00:00:00.000Z",
+      commands: [
+        {
+          schemaVersion: 1,
+          type: "delete_entity",
+          entityId: "wall-north",
+        },
+      ],
+    });
+
+    expect(result.ok).toBe(false);
+    expect(useEditorStore.getState().project.aiAuditRecords).toEqual([]);
+    expect(useEditorStore.getState().history).toHaveLength(0);
   });
 
   it("rejects a zero-length wall", () => {
@@ -151,6 +748,7 @@ describe("editor command history", () => {
   it("normalizes projects saved before roof and level support", () => {
     const legacy = {
       ...baseline,
+      schemaVersion: 1,
       roofs: undefined,
       levels: undefined,
       activeLevelId: undefined,
@@ -637,7 +1235,7 @@ describe("editor command history", () => {
     ).toBe(false);
   });
 
-  it("migrates legacy direct solids to deterministic schema-v2 recipes", () => {
+  it("migrates legacy direct solids to deterministic current-schema recipes", () => {
     const state = useEditorStore.getState();
     state.createRectangle([0, 0, 0], [2, 0, 2]);
     const current = useEditorStore.getState().project;
@@ -650,7 +1248,7 @@ describe("editor command history", () => {
     } as unknown as typeof current);
 
     const migrated = useEditorStore.getState().project;
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.directSolids[0].geometry).toMatchObject({
       bodyId: legacySolid.id,
       revision: 1,
@@ -796,6 +1394,43 @@ describe("editor command history", () => {
     expect(useEditorStore.getState().project.sheets[0].views).toHaveLength(
       sheet.views.length + 1,
     );
+    const scheduleProject = structuredClone(useEditorStore.getState().project);
+    scheduleProject.sheets.push({
+      id: "schedule-sheet",
+      number: "A-301",
+      name: "Schedules",
+      paper: "A3",
+      revision: "00",
+      views: [],
+    });
+    useEditorStore.getState().replaceProject(scheduleProject);
+    useEditorStore.getState().addSheetView("schedule-sheet", "schedule");
+    const sheets = useEditorStore.getState().project.sheets;
+    expect(sheets[sheets.length - 1]?.views[0]).toMatchObject({
+      kind: "schedule",
+      scheduleScope: "project",
+      position: [18, 20],
+      size: [365, 210],
+    });
+    const sectionView = useEditorStore
+      .getState()
+      .project.sheets[0].views.find((view) => view.kind === "section")!;
+    useEditorStore.getState().updateSheetView(sheet.id, sectionView.id, {
+      scale: 50,
+      cropCenter: [2, 3],
+      locked: true,
+      displayStyle: "presentation",
+    });
+    expect(
+      useEditorStore
+        .getState()
+        .project.sheets[0].views.find((view) => view.id === sectionView.id),
+    ).toMatchObject({
+      scale: 50,
+      cropCenter: [2, 3],
+      locked: true,
+      displayStyle: "presentation",
+    });
     useEditorStore.getState().updateSheet(sheet.id, {
       name: "General arrangement",
       revision: "01",

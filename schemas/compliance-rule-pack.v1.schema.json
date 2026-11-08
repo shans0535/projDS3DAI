@@ -1,0 +1,298 @@
+{
+    "$schema":  "https://json-schema.org/draft/2020-12/schema",
+    "$id":  "https://formai.local/schemas/compliance-rule-pack.v1.schema.json",
+    "title":  "FORMAI bounded compliance rule pack v1",
+    "type":  "object",
+    "additionalProperties":  false,
+    "required":  [
+                     "schemaVersion",
+                     "format",
+                     "id",
+                     "version",
+                     "name",
+                     "profileKind",
+                     "jurisdiction",
+                     "edition",
+                     "effective",
+                     "applicability",
+                     "provenance",
+                     "sources",
+                     "rules"
+                 ],
+    "properties":  {
+                       "schemaVersion":  {
+                                             "const":  1
+                                         },
+                       "format":  {
+                                      "const":  "formai-compliance-rule-pack"
+                                  },
+                       "id":  {
+                                  "$ref":  "#/$defs/id"
+                              },
+                       "version":  {
+                                       "$ref":  "#/$defs/text"
+                                   },
+                       "name":  {
+                                    "$ref":  "#/$defs/text"
+                                },
+                       "profileKind":  {
+                                           "enum":  [
+                                                        "illustrative",
+                                                        "user-supplied"
+                                                    ]
+                                       },
+                       "jurisdiction":  {
+                                            "type":  "object",
+                                            "additionalProperties":  false,
+                                            "required":  [
+                                                             "country"
+                                                         ],
+                                            "properties":  {
+                                                               "country":  {
+                                                                               "$ref":  "#/$defs/text"
+                                                                           },
+                                                               "subdivision":  {
+                                                                                   "$ref":  "#/$defs/text"
+                                                                               },
+                                                               "locality":  {
+                                                                                "$ref":  "#/$defs/text"
+                                                                            }
+                                                           }
+                                        },
+                       "edition":  {
+                                       "$ref":  "#/$defs/text"
+                                   },
+                       "effective":  {
+                                         "type":  "object",
+                                         "additionalProperties":  false,
+                                         "required":  [
+                                                          "from"
+                                                      ],
+                                         "properties":  {
+                                                            "from":  {
+                                                                         "$ref":  "#/$defs/date"
+                                                                     },
+                                                            "to":  {
+                                                                       "$ref":  "#/$defs/date"
+                                                                   }
+                                                        }
+                                     },
+                       "applicability":  {
+                                             "type":  "object",
+                                             "additionalProperties":  false,
+                                             "required":  [
+                                                              "projectUnits"
+                                                          ],
+                                             "properties":  {
+                                                                "projectUnits":  {
+                                                                                     "const":  "metric"
+                                                                                 },
+                                                                "occupancy":  {
+                                                                                  "$ref":  "#/$defs/textArray"
+                                                                              },
+                                                                "notes":  {
+                                                                              "$ref":  "#/$defs/textArray"
+                                                                          }
+                                                            }
+                                         },
+                       "sources":  {
+                                       "type":  "array",
+                                       "maxItems":  20,
+                                       "items":  {
+                                                     "type":  "object",
+                                                     "additionalProperties":  false,
+                                                     "required":  [
+                                                                      "id",
+                                                                      "title",
+                                                                      "url"
+                                                                  ],
+                                                     "properties":  {
+                                                                        "id":  {
+                                                                                   "$ref":  "#/$defs/id"
+                                                                               },
+                                                                        "title":  {
+                                                                                      "$ref":  "#/$defs/text"
+                                                                                  },
+                                                                        "url":  {
+                                                                                    "type":  "string",
+                                                                                    "format":  "uri",
+                                                                                    "maxLength":  160
+                                                                                }
+                                                                    }
+                                                 }
+                                   },
+                       "rules":  {
+                                     "type":  "array",
+                                     "minItems":  1,
+                                     "maxItems":  100,
+                                     "items":  {
+                                                   "type":  "object",
+                                                   "additionalProperties":  false,
+                                                   "required":  [
+                                                                    "id",
+                                                                    "type",
+                                                                    "description",
+                                                                    "severity",
+                                                                    "threshold",
+                                                                    "sourceCitationIds"
+                                                                ],
+                                                   "properties":  {
+                                                                      "id":  {
+                                                                                 "$ref":  "#/$defs/id"
+                                                                             },
+                                                                      "type":  {
+                                                                                   "enum":  [
+                                                                                                "door-clear-width-min",
+                                                                                                "room-area-min",
+                                                                                                "room-headroom-min",
+                                                                                                "stair-width-min",
+                                                                                                "stair-riser-max",
+                                                                                                "stair-tread-min",
+                                                                                                "stair-guard-height-min",
+                                                                                                "daylight-ratio-min",
+                                                                                                "energy-intensity-max"
+                                                                                            ]
+                                                                               },
+                                                                      "description":  {
+                                                                                          "$ref":  "#/$defs/text"
+                                                                                      },
+                                                                      "severity":  {
+                                                                                       "enum":  [
+                                                                                                    "error",
+                                                                                                    "warning",
+                                                                                                    "info"
+                                                                                                ]
+                                                                                   },
+                                                                      "threshold":  {
+                                                                                        "type":  "object",
+                                                                                        "additionalProperties":  false,
+                                                                                        "required":  [
+                                                                                                         "value",
+                                                                                                         "unit"
+                                                                                                     ],
+                                                                                        "properties":  {
+                                                                                                           "value":  {
+                                                                                                                         "type":  "number",
+                                                                                                                         "minimum":  0,
+                                                                                                                         "maximum":  100000
+                                                                                                                     },
+                                                                                                           "unit":  {
+                                                                                                                        "enum":  [
+                                                                                                                                     "m",
+                                                                                                                                     "mm",
+                                                                                                                                     "m2",
+                                                                                                                                     "ft2",
+                                                                                                                                     "ratio",
+                                                                                                                                     "percent",
+                                                                                                                                     "kWh/m2/year"
+                                                                                                                                 ]
+                                                                                                                    }
+                                                                                                       }
+                                                                                    },
+                                                                      "sourceCitationIds":  {
+                                                                                                "type":  "array",
+                                                                                                "minItems":  1,
+                                                                                                "uniqueItems":  true,
+                                                                                                "items":  {
+                                                                                                              "$ref":  "#/$defs/id"
+                                                                                                          }
+                                                                                            },
+                                                                      "applicability":  {
+                                                                                            "type":  "object",
+                                                                                            "additionalProperties":  false,
+                                                                                            "properties":  {
+                                                                                                               "entityIds":  {
+                                                                                                                                 "$ref":  "#/$defs/textArray"
+                                                                                                                             },
+                                                                                                               "levelIds":  {
+                                                                                                                                "$ref":  "#/$defs/textArray"
+                                                                                                                            }
+                                                                                                           }
+                                                                                        },
+                                                                      "assumptions":  {
+                                                                                          "$ref":  "#/$defs/textArray"
+                                                                                      }
+                                                                  }
+                                               }
+                                 },
+                       "provenance":  {
+                                          "type":  "object",
+                                          "additionalProperties":  false,
+                                          "required":  [
+                                                           "publisher",
+                                                           "publishedAt",
+                                                           "sourceUri",
+                                                           "contentSha256",
+                                                           "license"
+                                                       ],
+                                          "properties":  {
+                                                             "publisher":  {
+                                                                               "$ref":  "#/$defs/text"
+                                                                           },
+                                                             "publishedAt":  {
+                                                                                 "$ref":  "#/$defs/date"
+                                                                             },
+                                                             "sourceUri":  {
+                                                                               "maxLength":  160,
+                                                                               "format":  "uri",
+                                                                               "type":  "string"
+                                                                           },
+                                                             "contentSha256":  {
+                                                                                   "type":  "string",
+                                                                                   "pattern":  "^[a-f0-9]{64}$"
+                                                                               },
+                                                             "license":  {
+                                                                             "type":  "object",
+                                                                             "additionalProperties":  false,
+                                                                             "required":  [
+                                                                                              "name",
+                                                                                              "url",
+                                                                                              "redistribution"
+                                                                                          ],
+                                                                             "properties":  {
+                                                                                                "name":  {
+                                                                                                             "$ref":  "#/$defs/text"
+                                                                                                         },
+                                                                                                "spdxId":  {
+                                                                                                               "$ref":  "#/$defs/text"
+                                                                                                           },
+                                                                                                "url":  {
+                                                                                                            "maxLength":  160,
+                                                                                                            "format":  "uri",
+                                                                                                            "type":  "string"
+                                                                                                        },
+                                                                                                "redistribution":  {
+                                                                                                                       "enum":  [
+                                                                                                                                    "permitted",
+                                                                                                                                    "restricted",
+                                                                                                                                    "unknown"
+                                                                                                                                ]
+                                                                                                                   }
+                                                                                            }
+                                                                         }
+                                                         }
+                                      }
+                   },
+    "$defs":  {
+                  "id":  {
+                             "type":  "string",
+                             "pattern":  "^[a-z0-9][a-z0-9._-]{0,79}$"
+                         },
+                  "text":  {
+                               "type":  "string",
+                               "minLength":  1,
+                               "maxLength":  160
+                           },
+                  "date":  {
+                               "type":  "string",
+                               "pattern":  "^\\d{4}-\\d{2}-\\d{2}$"
+                           },
+                  "textArray":  {
+                                    "type":  "array",
+                                    "maxItems":  100,
+                                    "items":  {
+                                                  "$ref":  "#/$defs/text"
+                                              }
+                                }
+              }
+}

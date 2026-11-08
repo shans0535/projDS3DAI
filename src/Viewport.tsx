@@ -1,70 +1,183 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { useEditorStore } from "./store";
-import { normalizeCompoundProfile, snapPoint, type SnapMode } from "./geometry";
 import {
-  evaluateGeometry,
-  geometryCacheKey,
-  type GeometryMesh,
-} from "./geometry-client";
-import type { HostedOpening, Roof, Stair, Vec3, Wall } from "./model";
-import { materialDefinition } from "./materials";
-const disposeObjectResources = (root: THREE.Object3D) => {
-  const materials = new Set<THREE.Material>();
-  root.traverse((object) => {
-    const renderable = object as THREE.Mesh;
-    renderable.geometry?.dispose();
-    const assigned = renderable.material;
-    if (Array.isArray(assigned))
-      assigned.forEach((material) => materials.add(material));
-    else if (assigned) materials.add(assigned);
-  });
-  for (const material of materials) {
-    for (const value of Object.values(material))
-      if (value instanceof THREE.Texture) value.dispose();
-    material.dispose();
-  }
-};
-
-const clearAndDispose = (group: THREE.Group) => {
-  disposeObjectResources(group);
-  group.clear();
-};
-
-const materialFor = (kind: string, selected: boolean) => {
-  const definition = materialDefinition(kind);
-  return new THREE.MeshStandardMaterial({
-    color: selected ? 0xe5a96a : new THREE.Color(...definition.baseColor),
-    roughness: selected ? 0.5 : definition.roughness,
-    metalness: selected ? 0 : definition.metallic,
-    emissive: selected ? 0x39200d : 0x000000,
-  });
-};
+  circleProfile,
+  normalizeCompoundProfile,
+  semicircleProfile,
+  snapPoint,
+  solidProfileSnapPoints,
+  type SnapMode,
+} from "./geometry";
+import { evaluatedGeometryCache } from "./evaluated-geometry";
+import { isGeometryRuntimeUnavailable } from "./geometry-client";
+import type { Vec3, VisualizationLight } from "./model";
+import { createArchitecturalAssemblies } from "./architectural-assemblies";
+import { createPresentationContext } from "./presentation-context";
+import {
+  browserPlaybackClock,
+  CameraPlaybackController,
+  detectWebmMime,
+  recordCanvasWebm,
+  type AnimationCommand,
+  type AnimationEvent,
+} from "./camera-animation-playback";
+import {
+  createLabelSprite,
+  createRoadMesh,
+  presentationMaterial,
+} from "./viewport-scene-builders";
+import {
+  addBaseFramingMargin,
+  applyMeterScaledUvs,
+  clearAndDispose,
+  disposeObjectResources,
+  fitOrthographicCameraToBox,
+  fitPerspectiveCameraToBox,
+  geometryFromOcct,
+  materialFor,
+  normalizeWheelDelta,
+  snapToleranceForCamera,
+  zoomCameraFromWheel,
+} from "./viewport-helpers";
+import { visualAssetLibrary } from "./visual-assets";
+import { resolveComponentInstance } from "./component-formulas";
+import { parseTypedMeasurement } from "./snapping";
+import {
+  createLocomotionState,
+  neutralLocomotionInput,
+  stepLocomotion,
+} from "./locomotion";
+import { createWalkNavigationHooks } from "./walk-navigation";
+import {
+  browserXrAdapter,
+  detectXrCapabilities,
+  XrController,
+  type XrCapabilities,
+  type XrMode,
+} from "./xr";
+import {
+  entourageAsset,
+  entourageLod,
+  entourageUrl,
+  type EntourageLod,
+} from "./entourage-assets";
 
 export type ViewMode = "perspective" | "plan" | "section";
-const geometryFromOcct = (mesh: GeometryMesh) => {
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(mesh.positions, 3),
-  );
-  geometry.setAttribute(
-    "normal",
-    new THREE.Float32BufferAttribute(mesh.normals, 3),
-  );
-  geometry.setIndex(mesh.indices);
-  geometry.computeBoundingSphere();
-  return geometry;
+export type CameraView = {
+  position: Vec3;
+  target: Vec3;
+  label: string;
 };
+
+const colorFromTemperature = (kelvin: number) => {
+  const temperature = Math.max(1000, Math.min(20000, kelvin)) / 100;
+  const red =
+    temperature <= 66
+      ? 255
+      : 329.698727446 * (temperature - 60) ** -0.1332047592;
+  const green =
+    temperature <= 66
+      ? 99.4708025861 * Math.log(temperature) - 161.1195681661
+      : 288.1221695283 * (temperature - 60) ** -0.0755148492;
+  const blue =
+    temperature >= 66
+      ? 255
+      : temperature <= 19
+        ? 0
+        : 138.5177312231 * Math.log(temperature - 10) - 305.044792731;
+  return new THREE.Color().setRGB(
+    Math.max(0, Math.min(255, red)) / 255,
+    Math.max(0, Math.min(255, green)) / 255,
+    Math.max(0, Math.min(255, blue)) / 255,
+    THREE.SRGBColorSpace,
+  );
+};
+
+export const authoredShadowBudget = (maxTextureUnits: number) =>
+  maxTextureUnits >= 24 ? 4 : maxTextureUnits >= 20 ? 2 : 0;
+
+const viewportLight = (
+  source: VisualizationLight,
+  castShadow = source.castShadow,
+): THREE.Light => {
+  const color = colorFromTemperature(source.colorTemperature);
+  if (source.kind === "point") {
+    const light = new THREE.PointLight(color, 1, 0, 2);
+    light.power = source.luminousPower;
+    light.position.set(...source.position);
+    light.castShadow = castShadow;
+    return light;
+  }
+  if (source.kind === "spot") {
+    const light = new THREE.SpotLight(
+      color,
+      1,
+      0,
+      source.coneAngle / 2,
+      source.coneBlend,
+      2,
+    );
+    light.power = source.luminousPower;
+    light.position.set(...source.position);
+    light.target.position.set(...source.target);
+    light.castShadow = castShadow;
+    light.add(light.target);
+    return light;
+  }
+  const area = Math.max(source.width * source.height, 0.0001);
+  const light = new THREE.RectAreaLight(
+    color,
+    source.luminousPower / (Math.PI * area),
+    source.width,
+    source.height,
+  );
+  light.position.set(...source.position);
+  light.lookAt(...source.target);
+  return light;
+};
+
 export function Viewport({
   viewMode = "perspective",
   sectionX = 0,
   fitToken = 0,
+  explore = false,
+  cameraView,
+  cameraToken = 0,
+  showRoofs = true,
+  isolateActiveLevel = false,
+  levelWindow = 12,
+  assetRetryToken = 0,
+  navigationMode = "orbit",
+  reducedMotion = false,
+  onNavigationExit,
+  zoomCommand = 0,
+  animationCommand,
+  onAnimationEvent,
 }: {
   viewMode?: ViewMode;
   sectionX?: number;
   fitToken?: number;
+  explore?: boolean;
+  cameraView?: CameraView;
+  cameraToken?: number;
+  showRoofs?: boolean;
+  isolateActiveLevel?: boolean;
+  levelWindow?: number;
+  assetRetryToken?: number;
+  navigationMode?: "orbit" | "pan" | "walk" | "fly";
+  reducedMotion?: boolean;
+  onNavigationExit?: () => void;
+  zoomCommand?: number;
+  animationCommand?: AnimationCommand;
+  onAnimationEvent?: (event: AnimationEvent) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -74,8 +187,12 @@ export function Viewport({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const modelGroupRef = useRef(new THREE.Group());
+  const presentationGroupRef = useRef(new THREE.Group());
+  const entourageGroupRef = useRef(new THREE.Group());
   const previewGroupRef = useRef(new THREE.Group());
-  const animationRef = useRef(0);
+  const lightGroupRef = useRef(new THREE.Group());
+  const playbackRef = useRef<CameraPlaybackController | null>(null);
+  const videoRevokeRef = useRef<(() => void) | null>(null);
   const sectionPlaneRef = useRef(
     new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
   );
@@ -85,10 +202,12 @@ export function Viewport({
   const cutTargetRef = useRef<string | null>(null);
   const dragStartRef = useRef<Vec3 | null>(null);
   const dragDeltaRef = useRef<Vec3 | null>(null);
+  const interactionPreviewKeyRef = useRef("");
   const profileRef = useRef<Vec3[]>([]);
   const pushPullRef = useRef<{
     id: string;
     startHeight: number;
+    baseElevation: number;
     startClientY: number;
   } | null>(null);
   const transformRef = useRef<{
@@ -135,17 +254,27 @@ export function Viewport({
   } | null>(null);
   const [measurement, setMeasurement] = useState("");
   const [snapMode, setSnapMode] = useState<SnapMode | null>(null);
-  const [occtMeshes, setOcctMeshes] = useState<Map<string, GeometryMesh>>(
-    () => new Map(),
-  );
-  const occtMeshesRef = useRef(occtMeshes);
-  const pendingOcctKeysRef = useRef(new Set<string>());
-  const requiredOcctKeysRef = useRef(new Set<string>());
-  const mountedRef = useRef(true);
+  const [geometryVersion, setGeometryVersion] = useState(0);
   const [hint, setHint] = useState(
-    "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+    "Touchpad: drag to orbit · choose Pan, then drag to move · pinch to zoom",
   );
+  const [hintVisible, setHintVisible] = useState(true);
+  const [xrPanelDismissed, setXrPanelDismissed] = useState(false);
+  const [geometryStatusDismissed, setGeometryStatusDismissed] = useState(false);
+  const [xrCapabilities, setXrCapabilities] = useState<XrCapabilities | null>(
+    null,
+  );
+  const [xrState, setXrState] = useState<ReturnType<
+    XrController["getState"]
+  > | null>(null);
+  const xrControllerRef = useRef<XrController | null>(null);
   const project = useEditorStore((state) => state.project);
+
+  useEffect(() => {
+    setHintVisible(true);
+    const timeout = window.setTimeout(() => setHintVisible(false), 4200);
+    return () => window.clearTimeout(timeout);
+  }, [hint]);
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const activeTool = useEditorStore((state) => state.activeTool);
   const createWall = useEditorStore((state) => state.createWall);
@@ -191,14 +320,25 @@ export function Viewport({
   const updateComponentSolidProfile = useEditorStore(
     (state) => state.updateComponentSolidProfile,
   );
+  const updateVisualizationCamera = useEditorStore(
+    (state) => state.updateVisualizationCamera,
+  );
+  const activeVisualizationCamera =
+    project.visualization.cameras.find(
+      ({ id }) => id === project.visualization.activeCameraId,
+    ) ?? project.visualization.cameras[0];
 
   useEffect(() => {
-    mountedRef.current = true;
+    const unsubscribe = evaluatedGeometryCache.subscribe(() =>
+      setGeometryVersion((version) => version + 1),
+    );
     return () => {
-      mountedRef.current = false;
-      requiredOcctKeysRef.current.clear();
+      unsubscribe();
       clearAndDispose(modelGroupRef.current);
+      clearAndDispose(presentationGroupRef.current);
+      clearAndDispose(entourageGroupRef.current);
       clearAndDispose(previewGroupRef.current);
+      clearAndDispose(lightGroupRef.current);
     };
   }, []);
 
@@ -206,54 +346,232 @@ export function Viewport({
     const host = hostRef.current;
     if (!host) return;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x191a1b);
-    scene.fog = new THREE.Fog(0x191a1b, 24, 52);
+    scene.background = new THREE.Color(0xc7d5dc);
+    scene.fog = new THREE.FogExp2(0xc7d5dc, 0.009);
     const camera =
       viewMode === "perspective"
-        ? new THREE.PerspectiveCamera(42, 1, 0.1, 200)
+        ? new THREE.PerspectiveCamera(
+            activeVisualizationCamera?.fieldOfView ?? 44,
+            1,
+            0.1,
+            200,
+          )
         : new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 200);
     if (viewMode === "plan") camera.position.set(0, 24, 0.001);
     else if (viewMode === "section") camera.position.set(sectionX + 20, 3, 0);
-    else camera.position.set(11, 9, 13);
+    else
+      camera.position.set(
+        ...(activeVisualizationCamera?.position ?? [11, 9, 13]),
+      );
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = Math.pow(
+      2,
+      project.visualization.environment.exposure,
+    );
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.localClippingEnabled = true;
     sectionPlaneRef.current.constant = sectionX;
     renderer.clippingPlanes =
       viewMode === "section" ? [sectionPlaneRef.current] : [];
     host.appendChild(renderer.domElement);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(
-      viewMode === "section" ? sectionX : 0,
-      viewMode === "plan" ? 0 : 1.5,
-      0,
-    );
+    if (viewMode === "perspective" && activeVisualizationCamera)
+      controls.target.set(...activeVisualizationCamera.target);
+    else
+      controls.target.set(
+        viewMode === "section" ? sectionX : 0,
+        viewMode === "plan" ? 0 : 1.5,
+        0,
+      );
     controls.enableDamping = true;
     controls.enableRotate = viewMode === "perspective";
-    const grid = new THREE.GridHelper(40, 80, 0x55504a, 0x303032);
-    grid.position.y = -0.012;
+    controls.enablePan = !explore;
+    controls.enableZoom = true;
+    controls.mouseButtons.LEFT =
+      navigationMode === "pan" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    controls.enabled = navigationMode === "orbit" || navigationMode === "pan";
+    controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
+    controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+    controls.touches.ONE =
+      navigationMode === "pan" ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    renderer.domElement.style.touchAction = "none";
+    controls.zoomSpeed = 1;
+    controls.zoomToCursor = true;
+    controls.minDistance = explore ? 0.5 : 1;
+    controls.maxDistance = explore ? 80 : 160;
+    controls.minZoom = 0.05;
+    controls.maxZoom = 40;
+    const onWheelZoom = (event: WheelEvent) => {
+      if (!controls.enabled || !controls.enableZoom || event.deltaY === 0)
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const deltaPixels = normalizeWheelDelta(
+        event.deltaY,
+        event.deltaMode,
+        renderer.domElement.clientHeight,
+      );
+      zoomCameraFromWheel(camera, controls.target, deltaPixels, {
+        minDistance: controls.minDistance,
+        maxDistance: controls.maxDistance,
+        minZoom: controls.minZoom,
+        maxZoom: controls.maxZoom,
+      });
+      controls.update();
+      controls.dispatchEvent({ type: "end" });
+    };
+    renderer.domElement.addEventListener("wheel", onWheelZoom, {
+      passive: false,
+      capture: true,
+    });
+    const grid = new THREE.GridHelper(40, 80, 0x6f746f, 0x9aa29b);
+    grid.position.y = -0.006;
+    grid.visible = !explore;
     scene.add(grid);
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshStandardMaterial({ color: 0x202122, roughness: 0.96 }),
+      applyMeterScaledUvs(new THREE.PlaneGeometry(120, 120)),
+      materialFor(
+        "landscape",
+        false,
+        renderer.capabilities.getMaxAnisotropy(),
+        project.visualization,
+      ),
     );
     ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.02;
+    ground.receiveShadow = true;
     ground.userData.isGround = true;
     scene.add(
       ground,
+      presentationGroupRef.current,
+      entourageGroupRef.current,
       modelGroupRef.current,
       previewGroupRef.current,
-      new THREE.HemisphereLight(0xe8dfce, 0x17191b, 1.7),
+      lightGroupRef.current,
     );
-    const sun = new THREE.DirectionalLight(0xffead0, 3.1);
-    sun.position.set(-8, 14, 7);
+    const foundation = new THREE.Mesh(
+      applyMeterScaledUvs(new RoundedBoxGeometry(18, 0.38, 20, 2, 0.06)),
+      materialFor(
+        "concrete",
+        false,
+        renderer.capabilities.getMaxAnisotropy(),
+        project.visualization,
+      ),
+    );
+    foundation.position.y = -0.23;
+    foundation.castShadow = true;
+    foundation.receiveShadow = true;
+    foundation.userData.presentationOnly = true;
+    foundation.userData.viewportRole = "foundation";
+    scene.add(foundation);
+    const sky = new THREE.HemisphereLight(
+      0xeaf3f8,
+      0x625d4f,
+      project.visualization.environment.skyIntensity * 0.35,
+    );
+    sky.userData.viewportRole = "sky";
+    scene.add(sky);
+    const environmentSettings = project.visualization.environment;
+    const sun = new THREE.DirectionalLight(
+      0xffefd5,
+      environmentSettings.sunIntensity,
+    );
+    sun.position.set(
+      -environmentSettings.sunDirection[0] * 20,
+      -environmentSettings.sunDirection[1] * 20,
+      -environmentSettings.sunDirection[2] * 20,
+    );
     sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 0.5;
+    sun.shadow.camera.far = 55;
+    sun.shadow.camera.left = -18;
+    sun.shadow.camera.right = 18;
+    sun.shadow.camera.top = 18;
+    sun.shadow.camera.bottom = -18;
+    sun.shadow.bias = -0.0002;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 2;
     scene.add(sun);
+    let environmentTarget: THREE.WebGLRenderTarget | null = null;
+    let disposed = false;
+    void visualAssetLibrary
+      .environment(
+        "/assets/visual/environment/farm_field_puresky_1k.hdr",
+        "farm-field-puresky",
+      )
+      .then((environment) => {
+        if (disposed) return;
+        environment.mapping = THREE.EquirectangularReflectionMapping;
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        environmentTarget = pmrem.fromEquirectangular(environment);
+        pmrem.dispose();
+        scene.environment = environmentTarget.texture;
+        scene.background = environment;
+        scene.backgroundRotation.y = environmentSettings.rotation;
+        scene.environmentRotation.y = environmentSettings.rotation;
+        scene.backgroundBlurriness = 0.08;
+        scene.backgroundIntensity = environmentSettings.intensity;
+        scene.environmentIntensity = environmentSettings.intensity;
+      })
+      .catch((error: unknown) => {
+        scene.userData.visualAssetError =
+          error instanceof Error ? error.message : String(error);
+        scene.userData.visualAssetStatus = "failed";
+      });
+    let composer: EffectComposer | null = null;
+    let gtaoPass: GTAOPass | null = null;
+    let outputPass: OutputPass | null = null;
+    const disposePostProcessing = () => {
+      const activeComposer = composer;
+      const activeGtaoPass = gtaoPass;
+      const activeOutputPass = outputPass;
+      composer = null;
+      gtaoPass = null;
+      outputPass = null;
+      if (activeGtaoPass) {
+        activeGtaoPass.dispose();
+        activeGtaoPass.gtaoMaterial.dispose();
+        activeGtaoPass.blendMaterial.dispose();
+      }
+      activeOutputPass?.material.dispose();
+      activeComposer?.dispose();
+    };
+    if (camera instanceof THREE.PerspectiveCamera) {
+      try {
+        composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        gtaoPass = new GTAOPass(
+          scene,
+          camera,
+          Math.max(host.clientWidth, 1),
+          Math.max(host.clientHeight, 1),
+        );
+        gtaoPass.blendIntensity = explore ? 0.72 : 0.88;
+        gtaoPass.updateGtaoMaterial({
+          radius: explore ? 0.22 : 0.3,
+          distanceExponent: 1.7,
+          thickness: 1.2,
+          distanceFallOff: 0.7,
+          samples: 12,
+        });
+        gtaoPass.updatePdMaterial({ samples: 8, rings: 2, radius: 6 });
+        composer.addPass(gtaoPass);
+        outputPass = new OutputPass();
+        composer.addPass(outputPass);
+      } catch {
+        disposePostProcessing();
+      }
+    }
     const resize = () => {
       const aspect = host.clientWidth / Math.max(host.clientHeight, 1);
       if (camera instanceof THREE.PerspectiveCamera) camera.aspect = aspect;
@@ -265,77 +583,530 @@ export function Viewport({
       }
       camera.updateProjectionMatrix();
       renderer.setSize(host.clientWidth, host.clientHeight);
+      composer?.setSize(host.clientWidth, host.clientHeight);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
     resize();
     const animate = () => {
       controls.update();
-      renderer.render(scene, camera);
-      animationRef.current = requestAnimationFrame(animate);
+      if (composer)
+        try {
+          composer.render();
+        } catch {
+          disposePostProcessing();
+          renderer.render(scene, camera);
+        }
+      else renderer.render(scene, camera);
     };
-    animate();
+    renderer.setAnimationLoop(animate);
     sceneRef.current = scene;
     cameraRef.current = camera;
     rendererRef.current = renderer;
     controlsRef.current = controls;
     return () => {
-      cancelAnimationFrame(animationRef.current);
+      disposed = true;
+      renderer.setAnimationLoop(null);
       observer.disconnect();
+      renderer.domElement.removeEventListener("wheel", onWheelZoom, true);
       controls.dispose();
       disposeObjectResources(grid);
       disposeObjectResources(ground);
+      disposeObjectResources(foundation);
+      scene.environment = null;
+      scene.background = null;
+      environmentTarget?.dispose();
+      disposePostProcessing();
       renderer.dispose();
       host.removeChild(renderer.domElement);
     };
-  }, [viewMode]);
+  }, [assetRetryToken, explore, navigationMode, viewMode]);
 
   useEffect(() => {
-    occtMeshesRef.current = occtMeshes;
-  }, [occtMeshes]);
+    if (viewMode !== "perspective") {
+      setXrCapabilities(null);
+      return;
+    }
+    const renderer = rendererRef.current;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!renderer || !camera || !controls) return;
+    const adapter = browserXrAdapter();
+    const controller = new XrController(adapter, {
+      setXrEnabled: (enabled) => {
+        renderer.xr.enabled = enabled;
+      },
+      bindSession: async (session) => {
+        await renderer.xr.setSession(session as XRSession | null);
+      },
+      captureView: () => ({
+        position: camera.position.clone(),
+        quaternion: camera.quaternion.clone(),
+        target: controls.target.clone(),
+        modelPosition: modelGroupRef.current.position.clone(),
+        modelScale: modelGroupRef.current.scale.clone(),
+        modelRotationY: modelGroupRef.current.rotation.y,
+      }),
+      restoreView: (value) => {
+        const snapshot = value as {
+          position: THREE.Vector3;
+          quaternion: THREE.Quaternion;
+          target: THREE.Vector3;
+          modelPosition: THREE.Vector3;
+          modelScale: THREE.Vector3;
+          modelRotationY: number;
+        };
+        camera.position.copy(snapshot.position);
+        camera.quaternion.copy(snapshot.quaternion);
+        controls.target.copy(snapshot.target);
+        modelGroupRef.current.position.copy(snapshot.modelPosition);
+        modelGroupRef.current.scale.copy(snapshot.modelScale);
+        modelGroupRef.current.rotation.y = snapshot.modelRotationY;
+        controls.update();
+      },
+      setDesktopControlsEnabled: (enabled) => {
+        controls.enabled = enabled;
+      },
+      applyModelTransform: (transform) => {
+        modelGroupRef.current.position.set(
+          transform.position.x,
+          transform.position.y,
+          transform.position.z,
+        );
+        modelGroupRef.current.scale.setScalar(transform.scale);
+        modelGroupRef.current.rotation.y = transform.rotationY;
+      },
+    });
+    xrControllerRef.current = controller;
+    setXrState(controller.getState());
+    const unsubscribe = controller.subscribe(setXrState);
+    let cancelled = false;
+    void detectXrCapabilities(adapter).then((capabilities) => {
+      if (!cancelled) setXrCapabilities(capabilities);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      xrControllerRef.current = null;
+      void controller.dispose();
+    };
+  }, [explore, navigationMode, viewMode]);
+
+  const startXr = (mode: XrMode) => {
+    void xrControllerRef.current?.start(mode).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (
+      explore ||
+      viewMode !== "perspective" ||
+      !(camera instanceof THREE.PerspectiveCamera) ||
+      !controls ||
+      !activeVisualizationCamera
+    )
+      return;
+    camera.position.set(...activeVisualizationCamera.position);
+    camera.fov = activeVisualizationCamera.fieldOfView;
+    camera.updateProjectionMatrix();
+    controls.target.set(...activeVisualizationCamera.target);
+    controls.update();
+  }, [activeVisualizationCamera, explore, viewMode]);
+
+  useEffect(() => {
+    if (!animationCommand) return;
+    if (animationCommand.action === "pause") {
+      playbackRef.current?.pause();
+      return;
+    }
+    if (animationCommand.action === "resume") {
+      playbackRef.current?.resume();
+      return;
+    }
+    if (animationCommand.action === "cancel") {
+      playbackRef.current?.cancel();
+      return;
+    }
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    const canvas = rendererRef.current?.domElement;
+    if (
+      !animationCommand.manifest ||
+      explore ||
+      viewMode !== "perspective" ||
+      !(camera instanceof THREE.PerspectiveCamera) ||
+      !controls ||
+      !canvas
+    ) {
+      onAnimationEvent?.({
+        kind: "unsupported",
+        message: "Playback requires the perspective modeling viewport",
+      });
+      return;
+    }
+    playbackRef.current?.cancel();
+    const target = {
+      snapshot: () => ({
+        frame: 0,
+        timeSeconds: 0,
+        position: camera.position.toArray() as Vec3,
+        target: controls.target.toArray() as Vec3,
+        fieldOfView: camera.fov,
+      }),
+      apply: (frame: { position: Vec3; target: Vec3; fieldOfView: number }) => {
+        camera.position.set(...frame.position);
+        controls.target.set(...frame.target);
+        camera.fov = frame.fieldOfView;
+        camera.updateProjectionMatrix();
+        controls.update();
+      },
+      restore: (frame: {
+        position: Vec3;
+        target: Vec3;
+        fieldOfView: number;
+      }) => {
+        camera.position.set(...frame.position);
+        controls.target.set(...frame.target);
+        camera.fov = frame.fieldOfView;
+        camera.updateProjectionMatrix();
+        controls.update();
+      },
+    };
+    const controller = new CameraPlaybackController(
+      animationCommand.manifest,
+      target,
+      browserPlaybackClock,
+      (progress) => onAnimationEvent?.({ kind: "progress", progress }),
+    );
+    playbackRef.current = controller;
+    const play = () => controller.play();
+    if (animationCommand.action === "play") {
+      void play().catch((error) =>
+        onAnimationEvent?.({
+          kind: "error",
+          message: error instanceof Error ? error.message : "Playback failed",
+        }),
+      );
+      return;
+    }
+    const mimeType = detectWebmMime(globalThis.MediaRecorder);
+    if (!mimeType || typeof canvas.captureStream !== "function") {
+      onAnimationEvent?.({
+        kind: "unsupported",
+        message: "WebM export unsupported; use manifest/frame-sequence export",
+      });
+      return;
+    }
+    videoRevokeRef.current?.();
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) {
+      onAnimationEvent?.({
+        kind: "unsupported",
+        message: "SHA-256 is unavailable",
+      });
+      return;
+    }
+    void recordCanvasWebm({
+      canvas,
+      manifest: animationCommand.manifest,
+      play,
+      requestedMimeType: mimeType,
+      environment: {
+        MediaRecorder: globalThis.MediaRecorder,
+        createObjectURL: URL.createObjectURL.bind(URL),
+        revokeObjectURL: URL.revokeObjectURL.bind(URL),
+        nowIso: () => new Date().toISOString(),
+        digest: (bytes) =>
+          subtle.digest("SHA-256", Uint8Array.from(bytes).buffer),
+      },
+    })
+      .then((result) => {
+        videoRevokeRef.current = result.revoke;
+        onAnimationEvent?.({ kind: "video", result });
+      })
+      .catch((error) =>
+        onAnimationEvent?.({
+          kind: "error",
+          message:
+            error instanceof Error ? error.message : "Video export failed",
+        }),
+      );
+  }, [animationCommand, explore, onAnimationEvent, viewMode]);
+
+  useEffect(
+    () => () => {
+      playbackRef.current?.cancel();
+      videoRevokeRef.current?.();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    if (!renderer || !scene) return;
+    const environment = project.visualization.environment;
+    renderer.toneMappingExposure = Math.pow(2, environment.exposure);
+    scene.backgroundRotation.y = environment.rotation;
+    scene.environmentRotation.y = environment.rotation;
+    scene.backgroundIntensity = environment.intensity;
+    scene.environmentIntensity = environment.intensity;
+    const sun = scene.children.find(
+      (child): child is THREE.DirectionalLight =>
+        child instanceof THREE.DirectionalLight && child.castShadow,
+    );
+    if (sun) {
+      sun.intensity = environment.sunIntensity;
+      sun.position.set(
+        -environment.sunDirection[0] * 20,
+        -environment.sunDirection[1] * 20,
+        -environment.sunDirection[2] * 20,
+      );
+    }
+    const sky = scene.children.find(
+      (child): child is THREE.HemisphereLight =>
+        child instanceof THREE.HemisphereLight &&
+        child.userData.viewportRole === "sky",
+    );
+    if (sky) sky.intensity = environment.skyIntensity * 0.35;
+  }, [project.visualization.environment]);
+
+  useEffect(() => {
+    const group = modelGroupRef.current;
+    const roadObjects = group.children.filter(
+      (child) => child.userData.viewportRole === "road-corridor",
+    );
+    roadObjects.forEach((child) => {
+      group.remove(child);
+      disposeObjectResources(child);
+    });
+    for (const road of project.roads) {
+      try {
+        group.add(createRoadMesh(road));
+      } catch {
+        /* Invalid persisted roads are rejected at the document boundary. */
+      }
+    }
+    return () =>
+      group.children
+        .filter((child) => child.userData.viewportRole === "road-corridor")
+        .forEach((child) => {
+          group.remove(child);
+          disposeObjectResources(child);
+        });
+  }, [project.roads]);
+
+  useEffect(() => {
+    const group = lightGroupRef.current;
+    const renderer = rendererRef.current;
+    clearAndDispose(group);
+    const shadowBudget = authoredShadowBudget(
+      renderer?.capabilities.maxTextures ?? 16,
+    );
+    let shadowCount = 0;
+    for (const light of project.visualization.lights)
+      if (light.enabled) {
+        const castShadow = light.castShadow && shadowCount < shadowBudget;
+        if (castShadow) shadowCount += 1;
+        const object = viewportLight(light, castShadow);
+        object.userData.lightId = light.id;
+        group.add(object);
+      }
+  }, [project.visualization.lights]);
+
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (
+      explore ||
+      viewMode !== "perspective" ||
+      !(camera instanceof THREE.PerspectiveCamera) ||
+      !controls ||
+      !activeVisualizationCamera
+    )
+      return;
+    const persistCamera = () =>
+      updateVisualizationCamera(activeVisualizationCamera.id, {
+        position: camera.position.toArray() as Vec3,
+        target: controls.target.toArray() as Vec3,
+        fieldOfView: camera.fov,
+      });
+    controls.addEventListener("end", persistCamera);
+    return () => controls.removeEventListener("end", persistCamera);
+  }, [activeVisualizationCamera, explore, updateVisualizationCamera, viewMode]);
+
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!cameraView || !camera || !controls || viewMode !== "perspective")
+      return;
+    camera.position.set(...cameraView.position);
+    controls.target.set(...cameraView.target);
+    controls.update();
+  }, [cameraToken, cameraView, viewMode]);
+
+  useEffect(() => {
+    const locomotionEnabled =
+      navigationMode === "walk" || navigationMode === "fly";
+    if ((!explore && !locomotionEnabled) || viewMode !== "perspective") return;
+    const pressed = new Set<string>();
+    let frame = 0;
+    let previous = performance.now();
+    let dragging = false;
+    let lookX = 0;
+    let lookY = 0;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    const canvas = rendererRef.current?.domElement;
+    if (!(camera instanceof THREE.PerspectiveCamera) || !controls || !canvas)
+      return;
+    const offset = controls.target.clone().sub(camera.position);
+    const walkHooks = createWalkNavigationHooks([
+      modelGroupRef.current,
+      presentationGroupRef.current,
+    ]);
+    let state = createLocomotionState(
+      {
+        position: camera.position.toArray() as Vec3,
+        yaw: Math.atan2(-offset.x, -offset.z),
+        pitch: Math.atan2(offset.y, Math.hypot(offset.x, offset.z)),
+      },
+      {
+        mode:
+          navigationMode === "fly" || (explore && !locomotionEnabled)
+            ? "fly"
+            : "walk",
+        reducedMotion,
+        speedMetersPerSecond: explore && !locomotionEnabled ? 3.2 : 2.4,
+      },
+    );
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && locomotionEnabled) {
+        pressed.clear();
+        onNavigationExit?.();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (
+        [
+          "w",
+          "a",
+          "s",
+          "d",
+          "q",
+          "e",
+          "arrowup",
+          "arrowdown",
+          "arrowleft",
+          "arrowright",
+          "shift",
+        ].includes(key)
+      ) {
+        event.preventDefault();
+        pressed.add(key);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) =>
+      pressed.delete(event.key.toLowerCase());
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      dragging = true;
+      canvas.setPointerCapture(event.pointerId);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!dragging) return;
+      lookX += event.movementX;
+      lookY += event.movementY;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      dragging = false;
+      if (canvas.hasPointerCapture(event.pointerId))
+        canvas.releasePointerCapture(event.pointerId);
+    };
+    const move = (time: number) => {
+      const delta = Math.min((time - previous) / 1000, 0.05);
+      previous = time;
+      const input = neutralLocomotionInput();
+      input.moveZ =
+        pressed.has("w") || pressed.has("arrowup")
+          ? -1
+          : pressed.has("s") || pressed.has("arrowdown")
+            ? 1
+            : 0;
+      input.moveX =
+        pressed.has("d") || pressed.has("arrowright")
+          ? 1
+          : pressed.has("a") || pressed.has("arrowleft")
+            ? -1
+            : 0;
+      input.moveY = pressed.has("e") ? 1 : pressed.has("q") ? -1 : 0;
+      input.lookX = THREE.MathUtils.clamp(lookX / 90, -1, 1);
+      input.lookY = THREE.MathUtils.clamp(lookY / 90, -1, 1);
+      input.sprint = pressed.has("shift");
+      lookX = 0;
+      lookY = 0;
+      if (pressed.size || input.lookX || input.lookY) {
+        state = stepLocomotion(
+          state,
+          input,
+          delta,
+          state.config.mode === "walk" ? walkHooks : {},
+        );
+        camera.position.set(...state.pose.position);
+        const distance = Math.max(offset.length(), 1);
+        controls.target.set(
+          state.pose.position[0] - Math.sin(state.pose.yaw) * distance,
+          state.pose.position[1] + Math.sin(state.pose.pitch) * distance,
+          state.pose.position[2] - Math.cos(state.pose.yaw) * distance,
+        );
+        controls.update();
+      }
+      frame = requestAnimationFrame(move);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    frame = requestAnimationFrame(move);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerUp);
+    };
+  }, [explore, navigationMode, onNavigationExit, reducedMotion, viewMode]);
 
   useEffect(() => {
     const geometries = [
       ...project.directSolids.map((solid) => solid.geometry),
-      ...project.componentDefinitions.flatMap((definition) =>
-        definition.solids.map((solid) => solid.geometry),
-      ),
+      ...project.componentInstances.flatMap((instance) => {
+        const definition = project.componentDefinitions.find(
+          (item) => item.id === instance.definitionId,
+        );
+        return definition
+          ? resolveComponentInstance(definition, instance).solids.map(
+              (solid) => solid.geometry,
+            )
+          : [];
+      }),
     ];
-    const required = new Map(
-      geometries.map((geometry) => [geometryCacheKey(geometry), geometry]),
-    );
-    requiredOcctKeysRef.current = new Set(required.keys());
-    setOcctMeshes((current) => {
-      if ([...current.keys()].every((key) => required.has(key))) return current;
-      return new Map([...current].filter(([key]) => required.has(key)));
-    });
-    for (const [key, geometry] of required) {
-      if (occtMeshesRef.current.has(key) || pendingOcctKeysRef.current.has(key))
-        continue;
-      pendingOcctKeysRef.current.add(key);
-      void evaluateGeometry(
-        geometry.bodyId,
-        geometry.recipeHash,
-        geometry.recipe,
-      )
-        .then((mesh) => {
-          if (
-            !mountedRef.current ||
-            !requiredOcctKeysRef.current.has(key) ||
-            geometryCacheKey(geometry) !== key
-          )
-            return;
-          setOcctMeshes((current) => {
-            if (current.has(key)) return current;
-            const next = new Map(current);
-            next.set(key, mesh);
-            return next;
-          });
-        })
-        .catch(() => undefined)
-        .finally(() => pendingOcctKeysRef.current.delete(key));
+    evaluatedGeometryCache.prune(geometries);
+    for (const geometry of geometries) {
+      const state = evaluatedGeometryCache.get(geometry);
+      if (state.status === "missing")
+        void evaluatedGeometryCache.resolve(geometry).catch(() => undefined);
     }
-  }, [project.directSolids, project.componentDefinitions]);
+  }, [
+    project.directSolids,
+    project.componentDefinitions,
+    project.componentInstances,
+  ]);
 
   useEffect(() => {
     sectionPlaneRef.current.constant = sectionX;
@@ -351,11 +1122,61 @@ export function Viewport({
 
   useEffect(() => {
     const group = modelGroupRef.current;
+    const presentationGroup = presentationGroupRef.current;
     clearAndDispose(group);
+    clearAndDispose(presentationGroup);
+    if (viewMode === "perspective") {
+      for (const primitive of createPresentationContext(project)) {
+        const material = presentationMaterial(
+          primitive.material,
+          rendererRef.current?.capabilities.getMaxAnisotropy() ?? 1,
+          project.visualization,
+        );
+        const geometry = applyMeterScaledUvs(
+          new RoundedBoxGeometry(
+            primitive.size[0],
+            primitive.size[1],
+            primitive.size[2],
+            2,
+            Math.min(0.01, Math.min(...primitive.size) * 0.2),
+          ),
+        );
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(...primitive.position);
+        mesh.rotation.y = primitive.rotationY;
+        mesh.castShadow = primitive.material !== "water";
+        mesh.receiveShadow = true;
+        mesh.userData.presentationOnly = true;
+        presentationGroup.add(mesh);
+      }
+    }
+    const levelIndexById = new Map(
+      project.levels.map((level, index) => [level.id, index]),
+    );
+    const elevationByLevelId = new Map(
+      project.levels.map((level) => [level.id, level.elevation]),
+    );
     const elevationFor = (levelId: string) =>
-      project.levels.find((item) => item.id === levelId)?.elevation ?? 0;
+      elevationByLevelId.get(levelId) ?? 0;
+    const activeLevelIndex = levelIndexById.get(project.activeLevelId) ?? -1;
+    const streamingEnabled =
+      project.levels.length > 48 && viewMode !== "perspective";
+    const visibleLevel = (levelId: string) => {
+      if (isolateActiveLevel) return levelId === project.activeLevelId;
+      if (!streamingEnabled) return true;
+      const index = levelIndexById.get(levelId);
+      return (
+        index !== undefined &&
+        Math.abs(index - activeLevelIndex) <= Math.max(1, levelWindow)
+      );
+    };
     const materialForLevel = (kind: string, id: string, levelId: string) => {
-      const material = materialFor(kind, selectedIds.includes(id));
+      const material = materialFor(
+        kind,
+        selectedIds.includes(id),
+        rendererRef.current?.capabilities.getMaxAnisotropy() ?? 1,
+        project.visualization,
+      );
       if (viewMode === "plan" && levelId !== project.activeLevelId) {
         material.transparent = true;
         material.opacity = 0.12;
@@ -371,7 +1192,10 @@ export function Viewport({
       id: string,
       wallId?: string,
     ) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+      const mesh = new THREE.Mesh(
+        applyMeterScaledUvs(new THREE.BoxGeometry(...size)),
+        material,
+      );
       mesh.position.set(...position);
       mesh.rotation.y = rotation;
       mesh.castShadow = true;
@@ -380,7 +1204,37 @@ export function Viewport({
       if (wallId) mesh.userData.wallId = wallId;
       group.add(mesh);
     };
+    for (const dataset of project.pointCloudDatasets) {
+      if (!dataset.visible) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(dataset.positions, 3),
+      );
+      geometry.computeBoundingSphere();
+      const points = new THREE.Points(
+        geometry,
+        new THREE.PointsMaterial({
+          color: 0x63c7d6,
+          size: 0.045,
+          sizeAttenuation: true,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      );
+      points.position.set(...dataset.translation);
+      if (dataset.registration) {
+        points.rotation.y = THREE.MathUtils.degToRad(
+          dataset.registration.rotationY,
+        );
+        points.scale.setScalar(dataset.registration.scale);
+      }
+      points.frustumCulled = true;
+      points.userData.pointCloudDatasetId = dataset.id;
+      group.add(points);
+    }
     for (const room of project.rooms) {
+      if (!visibleLevel(room.levelId)) continue;
       const shape = new THREE.Shape();
       room.boundary.forEach((point, index) =>
         index === 0
@@ -401,48 +1255,64 @@ export function Viewport({
       mesh.userData.elementId = room.id;
       group.add(mesh);
     }
-    for (const slab of project.slabs) {
-      const width = Math.abs(slab.end[0] - slab.start[0]);
-      const depth = Math.abs(slab.end[2] - slab.start[2]);
-      addBox(
-        [width, slab.thickness, depth],
-        [
-          (slab.start[0] + slab.end[0]) / 2,
-          elevationFor(slab.levelId) - slab.thickness / 2,
-          (slab.start[2] + slab.end[2]) / 2,
-        ],
-        0,
-        materialForLevel(slab.material, slab.id, slab.levelId),
-        slab.id,
+    for (const part of createArchitecturalAssemblies(project, "interactive")) {
+      if (!visibleLevel(part.levelId)) continue;
+      if (!showRoofs && part.role.startsWith("roof-")) continue;
+      const material = materialForLevel(
+        part.material,
+        part.ownerId,
+        part.levelId,
       );
+      const geometry =
+        part.kind === "box"
+          ? applyMeterScaledUvs(
+              new RoundedBoxGeometry(
+                part.size[0],
+                part.size[1],
+                part.size[2],
+                2,
+                Math.min(part.edgeRadius, Math.min(...part.size) * 0.24),
+              ),
+            )
+          : new THREE.BufferGeometry()
+              .setAttribute(
+                "position",
+                new THREE.Float32BufferAttribute(part.vertices.flat(), 3),
+              )
+              .setAttribute(
+                "uv",
+                new THREE.Float32BufferAttribute(part.uvs.flat(), 2),
+              )
+              .setIndex(part.indices);
+      if (part.kind === "mesh") geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, material);
+      if (part.kind === "box") {
+        mesh.position.set(...part.position);
+        mesh.rotation.y = part.rotationY;
+      }
+      mesh.castShadow = part.role !== "window-glass";
+      mesh.receiveShadow = true;
+      mesh.userData.elementId = part.ownerId;
+      mesh.userData.architecturalPartId = part.id;
+      mesh.userData.architecturalRole = part.role;
+      if (part.role === "wall-layer") mesh.userData.wallId = part.ownerId;
+      group.add(mesh);
     }
-    for (const roof of project.roofs)
-      addRoof(
-        group,
-        roof,
-        elevationFor(roof.levelId),
-        materialForLevel(roof.material, roof.id, roof.levelId),
-      );
-    for (const stair of project.stairs)
-      addStair(
-        group,
-        stair,
-        elevationFor(stair.levelId),
-        materialForLevel(stair.material, stair.id, stair.levelId),
-      );
     for (const column of project.columns)
-      addBox(
-        [column.width, column.height, column.depth],
-        [
-          column.position[0],
-          elevationFor(column.levelId) + column.height / 2,
-          column.position[2],
-        ],
-        0,
-        materialForLevel(column.material, column.id, column.levelId),
-        column.id,
-      );
+      if (visibleLevel(column.levelId))
+        addBox(
+          [column.width, column.height, column.depth],
+          [
+            column.position[0],
+            elevationFor(column.levelId) + column.height / 2,
+            column.position[2],
+          ],
+          0,
+          materialForLevel(column.material, column.id, column.levelId),
+          column.id,
+        );
     for (const beam of project.beams) {
+      if (!visibleLevel(beam.levelId)) continue;
       const dx = beam.end[0] - beam.start[0];
       const dz = beam.end[2] - beam.start[2];
       const length = Math.hypot(dx, dz);
@@ -458,6 +1328,89 @@ export function Viewport({
         materialForLevel(beam.material, beam.id, beam.levelId),
         beam.id,
       );
+    }
+    for (const reference of project.federatedModels) {
+      if (!reference.visible || !reference.content) continue;
+      const referenceGroup = new THREE.Group();
+      referenceGroup.position.set(...reference.translation);
+      referenceGroup.rotation.y = THREE.MathUtils.degToRad(reference.rotationY);
+      const material = new THREE.MeshStandardMaterial({
+        color: 0x68a8b8,
+        roughness: 0.75,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const addReferenceBox = (size: Vec3, position: Vec3, rotationY = 0) => {
+        const mesh = new THREE.Mesh(
+          applyMeterScaledUvs(new THREE.BoxGeometry(...size)),
+          material,
+        );
+        mesh.position.set(...position);
+        mesh.rotation.y = rotationY;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.federatedReferenceId = reference.id;
+        referenceGroup.add(mesh);
+      };
+      const referenceElevation = (levelId: string) =>
+        reference.content?.levels.find((level) => level.id === levelId)
+          ?.elevation ?? 0;
+      for (const wall of reference.content.walls) {
+        const dx = wall.end[0] - wall.start[0];
+        const dz = wall.end[2] - wall.start[2];
+        const length = Math.hypot(dx, dz);
+        if (length < 0.01) continue;
+        addReferenceBox(
+          [length, wall.height, wall.thickness],
+          [
+            (wall.start[0] + wall.end[0]) / 2,
+            referenceElevation(wall.levelId) + wall.height / 2,
+            (wall.start[2] + wall.end[2]) / 2,
+          ],
+          -Math.atan2(dz, dx),
+        );
+      }
+      for (const slab of reference.content.slabs)
+        addReferenceBox(
+          [
+            Math.abs(slab.end[0] - slab.start[0]),
+            slab.thickness,
+            Math.abs(slab.end[2] - slab.start[2]),
+          ],
+          [
+            (slab.start[0] + slab.end[0]) / 2,
+            referenceElevation(slab.levelId) - slab.thickness / 2,
+            (slab.start[2] + slab.end[2]) / 2,
+          ],
+        );
+      for (const column of reference.content.columns)
+        addReferenceBox(
+          [column.width, column.height, column.depth],
+          [
+            column.position[0],
+            referenceElevation(column.levelId) +
+              column.position[1] +
+              column.height / 2,
+            column.position[2],
+          ],
+        );
+      for (const beam of reference.content.beams) {
+        const dx = beam.end[0] - beam.start[0];
+        const dz = beam.end[2] - beam.start[2];
+        const length = Math.hypot(dx, dz);
+        if (length < 0.01) continue;
+        addReferenceBox(
+          [length, beam.depth, beam.width],
+          [
+            (beam.start[0] + beam.end[0]) / 2,
+            referenceElevation(beam.levelId) + beam.elevation - beam.depth / 2,
+            (beam.start[2] + beam.end[2]) / 2,
+          ],
+          -Math.atan2(dz, dx),
+        );
+      }
+      group.add(referenceGroup);
     }
     const addProfileHandles = (
       parent: THREE.Group,
@@ -507,7 +1460,7 @@ export function Viewport({
       });
     };
     for (const solid of project.directSolids) {
-      if (solid.profile.length < 3) continue;
+      if (!visibleLevel(solid.levelId) || solid.profile.length < 3) continue;
       const solidHeight =
         pushPullPreview?.id === solid.id
           ? pushPullPreview.height
@@ -535,22 +1488,39 @@ export function Viewport({
         path.closePath();
         shape.holes.push(path);
       }
-      const occtMesh =
-        !preview && pushPullPreview?.id !== solid.id
-          ? occtMeshes.get(geometryCacheKey(solid.geometry))
-          : undefined;
-      const geometry = occtMesh
-        ? geometryFromOcct(occtMesh)
-        : new THREE.ExtrudeGeometry(shape, {
+      const transient = Boolean(preview || pushPullPreview?.id === solid.id);
+      const evaluated = transient
+        ? null
+        : evaluatedGeometryCache.get(solid.geometry);
+      const authoritativeMesh =
+        evaluated?.status === "ready" ? evaluated.mesh : null;
+      const geometry = transient
+        ? new THREE.ExtrudeGeometry(shape, {
             depth: Math.max(0.01, solidHeight),
             bevelEnabled: false,
-          });
-      const mesh = new THREE.Mesh(
-        geometry,
-        materialForLevel(solid.material, solid.id, solid.levelId),
-      );
-      if (!occtMesh) mesh.rotation.x = -Math.PI / 2;
+          })
+        : authoritativeMesh
+          ? geometryFromOcct(authoritativeMesh)
+          : new THREE.SphereGeometry(0.14, 12, 8);
+      const material =
+        !transient && !authoritativeMesh
+          ? new THREE.MeshBasicMaterial({
+              color: evaluated?.status === "error" ? 0xff625f : 0xe5a96a,
+              wireframe: true,
+              depthTest: false,
+            })
+          : materialForLevel(solid.material, solid.id, solid.levelId);
+      const mesh = new THREE.Mesh(geometry, material);
+      if (transient) mesh.rotation.x = -Math.PI / 2;
       mesh.position.y = elevationFor(solid.levelId);
+      if (!transient && !authoritativeMesh) {
+        mesh.position.x =
+          profile.reduce((sum, point) => sum + point[0], 0) / profile.length;
+        mesh.position.z =
+          profile.reduce((sum, point) => sum + point[2], 0) / profile.length;
+        mesh.position.y += Math.max(0.14, solidHeight / 2);
+        mesh.userData.geometryStatus = evaluated?.status ?? "missing";
+      }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.userData.elementId = solid.id;
@@ -592,23 +1562,25 @@ export function Viewport({
       }
     }
     for (const instance of project.componentInstances) {
+      if (!visibleLevel(instance.levelId)) continue;
       const definition = project.componentDefinitions.find(
         (item) => item.id === instance.definitionId,
       );
       if (!definition) continue;
+      const resolved = resolveComponentInstance(definition, instance);
       const preview =
-        transformPreview?.id === instance.id ? transformPreview : instance;
+        transformPreview?.id === instance.id ? transformPreview : resolved;
       const instanceGroup = new THREE.Group();
       instanceGroup.position.set(
-        instance.position[0],
-        elevationFor(instance.levelId) + instance.position[1],
-        instance.position[2],
+        resolved.position[0],
+        elevationFor(instance.levelId) + resolved.position[1],
+        resolved.position[2],
       );
       instanceGroup.rotation.y = preview.rotation;
       instanceGroup.scale.set(...preview.scale);
       instanceGroup.userData.elementId = instance.id;
       instanceGroup.userData.componentInstanceId = instance.id;
-      for (const solid of definition.solids) {
+      for (const solid of resolved.solids) {
         const profileEdit =
           profilePreview?.kind === "component" &&
           profilePreview.definitionId === definition.id &&
@@ -634,20 +1606,33 @@ export function Viewport({
           path.closePath();
           shape.holes.push(path);
         }
-        const occtMesh = !profileEdit
-          ? occtMeshes.get(geometryCacheKey(solid.geometry))
-          : undefined;
-        const geometry = occtMesh
-          ? geometryFromOcct(occtMesh)
-          : new THREE.ExtrudeGeometry(shape, {
+        const evaluated = profileEdit
+          ? null
+          : evaluatedGeometryCache.get(solid.geometry);
+        const authoritativeMesh =
+          evaluated?.status === "ready" ? evaluated.mesh : null;
+        const geometry = profileEdit
+          ? new THREE.ExtrudeGeometry(shape, {
               depth: Math.max(0.01, solid.height),
               bevelEnabled: false,
-            });
-        const mesh = new THREE.Mesh(
-          geometry,
-          materialForLevel(solid.material, instance.id, instance.levelId),
-        );
-        if (!occtMesh) mesh.rotation.x = -Math.PI / 2;
+            })
+          : authoritativeMesh
+            ? geometryFromOcct(authoritativeMesh)
+            : new THREE.SphereGeometry(0.14, 12, 8);
+        const material =
+          !profileEdit && !authoritativeMesh
+            ? new THREE.MeshBasicMaterial({
+                color: evaluated?.status === "error" ? 0xff625f : 0xe5a96a,
+                wireframe: true,
+                depthTest: false,
+              })
+            : materialForLevel(solid.material, instance.id, instance.levelId);
+        const mesh = new THREE.Mesh(geometry, material);
+        if (profileEdit) mesh.rotation.x = -Math.PI / 2;
+        if (!profileEdit && !authoritativeMesh) {
+          mesh.position.set(0, Math.max(0.14, solid.height / 2), 0);
+          mesh.userData.geometryStatus = evaluated?.status ?? "missing";
+        }
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.elementId = instance.id;
@@ -696,6 +1681,7 @@ export function Viewport({
       group.add(instanceGroup);
     }
     for (const grid of project.grids) {
+      if (explore || !visibleLevel(grid.levelId)) continue;
       const y = elevationFor(grid.levelId) + 0.06;
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([
@@ -721,63 +1707,7 @@ export function Viewport({
       );
     }
     for (const wall of project.walls) {
-      const dx = wall.end[0] - wall.start[0],
-        dz = wall.end[2] - wall.start[2],
-        length = Math.hypot(dx, dz),
-        angle = -Math.atan2(dz, dx);
-      const ux = dx / length,
-        uz = dz / length;
-      const openings = project.openings
-        .filter((item) => item.hostWallId === wall.id)
-        .sort((a, b) => a.offset - b.offset);
-      let cursor = 0;
-      const placeSegment = (
-        from: number,
-        to: number,
-        y: number,
-        height: number,
-      ) => {
-        if (to - from <= 0.01 || height <= 0.01) return;
-        const center = (from + to) / 2;
-        addBox(
-          [to - from, height, wall.thickness],
-          [
-            wall.start[0] + ux * center,
-            elevationFor(wall.levelId) + y,
-            wall.start[2] + uz * center,
-          ],
-          angle,
-          materialForLevel(wall.material, wall.id, wall.levelId),
-          wall.id,
-          wall.id,
-        );
-      };
-      for (const opening of openings) {
-        const left = Math.max(cursor, opening.offset - opening.width / 2),
-          right = Math.min(length, opening.offset + opening.width / 2);
-        placeSegment(cursor, left, wall.height / 2, wall.height);
-        placeSegment(left, right, opening.sillHeight / 2, opening.sillHeight);
-        const topHeight = wall.height - opening.sillHeight - opening.height;
-        placeSegment(
-          left,
-          right,
-          opening.sillHeight + opening.height + topHeight / 2,
-          topHeight,
-        );
-        const centerX = wall.start[0] + ux * opening.offset,
-          centerZ = wall.start[2] + uz * opening.offset;
-        addOpeningVisual(
-          group,
-          opening,
-          wall,
-          [centerX, centerZ],
-          elevationFor(wall.levelId),
-          angle,
-          selectedIds.includes(opening.id),
-        );
-        cursor = right;
-      }
-      placeSegment(cursor, length, wall.height / 2, wall.height);
+      if (!visibleLevel(wall.levelId)) continue;
       if (selectedIds.includes(wall.id)) {
         for (const point of [wall.start, wall.end]) {
           const grip = new THREE.Mesh(
@@ -892,20 +1822,124 @@ export function Viewport({
     }
   }, [
     activeTool,
-    occtMeshes,
+    assetRetryToken,
+    geometryVersion,
     profilePreview,
     project,
     pushPullPreview,
     selectedIds,
     transformPreview,
     viewMode,
+    explore,
+    isolateActiveLevel,
+    levelWindow,
+    showRoofs,
   ]);
+
+  useEffect(() => {
+    const group = entourageGroupRef.current;
+    clearAndDispose(group);
+    if (
+      viewMode !== "perspective" ||
+      project.visualization.assetInstances.length === 0
+    )
+      return;
+    const camera = cameraRef.current;
+    const loader = new GLTFLoader();
+    const alive = { value: true };
+    const grouped = new Map<
+      string,
+      typeof project.visualization.assetInstances
+    >();
+    for (const instance of project.visualization.assetInstances) {
+      const asset = entourageAsset(instance.assetId);
+      if (!asset) continue;
+      const distance = camera
+        ? camera.position.distanceTo(new THREE.Vector3(...instance.position))
+        : 12;
+      const lod = entourageLod(asset, distance);
+      const key = `${instance.assetId}:${lod}`;
+      grouped.set(key, [...(grouped.get(key) ?? []), instance]);
+    }
+    for (const [key, instances] of grouped) {
+      const separator = key.lastIndexOf(":");
+      const assetId = key.slice(0, separator);
+      const lod = key.slice(separator + 1) as EntourageLod;
+      const url = entourageUrl(assetId, lod);
+      if (!url) continue;
+      visualAssetLibrary.report({
+        kind: "entourage",
+        assetId,
+        paths: [url],
+        status: "loading",
+      });
+      loader.load(
+        url,
+        (gltf) => {
+          if (!alive.value) return;
+          gltf.scene.updateMatrixWorld(true);
+          gltf.scene.traverse((object) => {
+            if (!(object instanceof THREE.Mesh)) return;
+            const geometry = object.geometry.clone();
+            geometry.applyMatrix4(object.matrixWorld);
+            const material = Array.isArray(object.material)
+              ? object.material[0].clone()
+              : object.material.clone();
+            const mesh = new THREE.InstancedMesh(
+              geometry,
+              material,
+              instances.length,
+            );
+            const matrix = new THREE.Matrix4();
+            const quaternion = new THREE.Quaternion();
+            const position = new THREE.Vector3();
+            const scale = new THREE.Vector3();
+            instances.forEach((instance, index) => {
+              position.set(...instance.position);
+              quaternion.setFromEuler(new THREE.Euler(...instance.rotation));
+              scale.set(...instance.scale);
+              matrix.compose(position, quaternion, scale);
+              mesh.setMatrixAt(index, matrix);
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.userData.assetId = assetId;
+            mesh.userData.assetLod = lod;
+            mesh.userData.instanceIds = instances.map(({ id }) => id);
+            group.add(mesh);
+          });
+          visualAssetLibrary.report({
+            kind: "entourage",
+            assetId,
+            paths: [url],
+            status: "ready",
+          });
+        },
+        undefined,
+        (error) => {
+          if (!alive.value) return;
+          visualAssetLibrary.report({
+            kind: "entourage",
+            assetId,
+            paths: [url],
+            status: "failed",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        },
+      );
+    }
+    return () => {
+      alive.value = false;
+      clearAndDispose(group);
+    };
+  }, [assetRetryToken, project.visualization.assetInstances, viewMode]);
 
   useEffect(() => {
     const renderer = rendererRef.current,
       camera = cameraRef.current,
       scene = sceneRef.current;
-    if (!renderer || !camera || !scene) return;
+    if (!renderer || !camera || !scene || explore) return;
     const canvas = renderer.domElement,
       raycaster = new THREE.Raycaster(),
       pointer = new THREE.Vector2();
@@ -926,15 +1960,21 @@ export function Viewport({
       );
     };
     const groundPoint = (event: PointerEvent) => planePoint(event);
-    const profilePoints = project.directSolids
-      .filter((solid) => solid.levelId === project.activeLevelId)
-      .flatMap((solid) => solid.profile);
+    const snapTolerance = (point: THREE.Vector3) =>
+      snapToleranceForCamera(camera, point, canvas.clientHeight);
+    const profilePoints = solidProfileSnapPoints(
+      project.directSolids.filter(
+        (solid) => solid.levelId === project.activeLevelId,
+      ),
+    );
     const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
       const preview = previewGroupRef.current;
       clearAndDispose(preview);
       const y = drawPlaneYRef.current + 0.035;
       const sourcePoints =
-        (activeTool === "line" || activeTool === "polygonOpening") &&
+        (activeTool === "line" ||
+          activeTool === "freehand" ||
+          activeTool === "polygonOpening") &&
         profileRef.current.length
           ? [...profileRef.current, end]
           : [start, end];
@@ -974,6 +2014,18 @@ export function Viewport({
         );
         (marker.material as THREE.MeshBasicMaterial).color.set(color);
         preview.add(polygon, marker);
+      } else if (activeTool === "circle" || activeTool === "arc") {
+        const profile =
+          activeTool === "circle"
+            ? circleProfile(start, end)
+            : semicircleProfile(start, end);
+        const outline = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(
+            profile.map((point) => new THREE.Vector3(point[0], y, point[2])),
+          ),
+          new THREE.LineBasicMaterial({ color: 0xe5a96a }),
+        );
+        preview.add(outline, marker);
       } else if (activeTool === "rectangle" || activeTool === "cutOpening") {
         const rectanglePoints: Vec3[] = [
           start,
@@ -1006,7 +2058,8 @@ export function Viewport({
         preview.add(rectangle, marker);
       } else preview.add(line, marker);
     };
-    const onPointerMove = (event: PointerEvent) => {
+    const processPointerMove = (event: PointerEvent) => {
+      if (navigationMode === "walk" || navigationMode === "fly") return;
       if (profileEditRef.current && activeTool === "profileEdit") {
         const edit = profileEditRef.current;
         const point = planePoint(event, edit.planeY);
@@ -1055,6 +2108,9 @@ export function Viewport({
         const outerProfile =
           edit.holeIndex === undefined ? profile : sourceSolid.profile;
         const valid = normalizeCompoundProfile(outerProfile, holes) !== null;
+        const previewKey = `profile:${edit.id}:${delta[0]}:${delta[2]}:${valid}`;
+        if (interactionPreviewKeyRef.current === previewKey) return;
+        interactionPreviewKeyRef.current = previewKey;
         setProfilePreview({
           kind: edit.kind,
           id: edit.id,
@@ -1080,6 +2136,9 @@ export function Viewport({
           const rotation =
             Math.round((transformRef.current.rotation + delta * 0.01) / step) *
             step;
+          const previewKey = `rotate:${transformRef.current.id}:${rotation}`;
+          if (interactionPreviewKeyRef.current === previewKey) return;
+          interactionPreviewKeyRef.current = previewKey;
           setTransformPreview({
             id: transformRef.current.id,
             rotation,
@@ -1097,6 +2156,9 @@ export function Viewport({
           const scale = transformRef.current.scale.map((value) =>
             Math.max(0.1, Math.round(value * factor * 10) / 10),
           ) as Vec3;
+          const previewKey = `scale:${transformRef.current.id}:${scale.join(":")}`;
+          if (interactionPreviewKeyRef.current === previewKey) return;
+          interactionPreviewKeyRef.current = previewKey;
           setTransformPreview({
             id: transformRef.current.id,
             rotation: transformRef.current.rotation,
@@ -1109,13 +2171,30 @@ export function Viewport({
       }
       if (pushPullRef.current && activeTool === "pushPull") {
         const delta = (pushPullRef.current.startClientY - event.clientY) * 0.02;
+        const unsnappedHeight = pushPullRef.current.startHeight + delta;
+        const nearbyLevel = project.levels
+          .map((level) => level.elevation - pushPullRef.current!.baseElevation)
+          .filter((height) => height >= 0.1)
+          .sort(
+            (left, right) =>
+              Math.abs(left - unsnappedHeight) -
+              Math.abs(right - unsnappedHeight),
+          )[0];
+        const snapsToLevel =
+          nearbyLevel !== undefined &&
+          Math.abs(nearbyLevel - unsnappedHeight) <= 0.12;
         const height = Math.max(
           0.1,
-          Math.round((pushPullRef.current.startHeight + delta) * 10) / 10,
+          snapsToLevel ? nearbyLevel : Math.round(unsnappedHeight * 20) / 20,
         );
+        const previewKey = `push-pull:${pushPullRef.current.id}:${height}`;
+        if (interactionPreviewKeyRef.current === previewKey) return;
+        interactionPreviewKeyRef.current = previewKey;
         setPushPullPreview({ id: pushPullRef.current.id, height });
-        setMeasurement(height.toFixed(1));
-        setHint(`Push / pull · ${height.toFixed(1)} m`);
+        setMeasurement(height.toFixed(2));
+        setHint(
+          `Push / pull · ${height.toFixed(2)} m${snapsToLevel ? " · level" : " · 0.05 m"}`,
+        );
         return;
       }
       if (dragStartRef.current && activeTool === "select") {
@@ -1164,7 +2243,7 @@ export function Viewport({
         [point.x, 0, point.z],
         project.walls,
         drawStartRef.current,
-        0.28,
+        snapTolerance(point),
         activeTool === "polygonOpening"
           ? []
           : project.grids.filter(
@@ -1178,6 +2257,9 @@ export function Viewport({
             ]
           : [...profilePoints, ...profileRef.current],
       );
+      const previewKey = `draw:${activeTool}:${result.mode}:${result.point.join(":")}`;
+      if (interactionPreviewKeyRef.current === previewKey) return;
+      interactionPreviewKeyRef.current = previewKey;
       drawEndRef.current = result.point;
       setSnapMode(result.mode);
       setMeasurement(
@@ -1190,6 +2272,8 @@ export function Viewport({
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
+      if (navigationMode === "walk" || navigationMode === "fly") return;
+      interactionPreviewKeyRef.current = "";
       cast(event);
       const modelHit = raycaster.intersectObjects(
         modelGroupRef.current.children,
@@ -1326,6 +2410,9 @@ export function Viewport({
         pushPullRef.current = {
           id: solid.id,
           startHeight: solid.height,
+          baseElevation:
+            project.levels.find((level) => level.id === solid.levelId)
+              ?.elevation ?? 0,
           startClientY: event.clientY,
         };
         setPushPullPreview({ id: solid.id, height: solid.height });
@@ -1342,7 +2429,7 @@ export function Viewport({
             [point.x, 0, point.z],
             project.walls,
             undefined,
-            0.28,
+            snapTolerance(point),
             project.grids.filter(
               (item) => item.levelId === project.activeLevelId,
             ),
@@ -1380,7 +2467,7 @@ export function Viewport({
         );
         return;
       }
-      if (activeTool === "line") {
+      if (activeTool === "line" || activeTool === "freehand") {
         const point = groundPoint(event);
         if (!point) return;
         const last = profileRef.current[profileRef.current.length - 1];
@@ -1388,7 +2475,7 @@ export function Viewport({
           [point.x, 0, point.z],
           project.walls,
           last,
-          0.28,
+          snapTolerance(point),
           project.grids.filter(
             (item) => item.levelId === project.activeLevelId,
           ),
@@ -1399,7 +2486,9 @@ export function Viewport({
           drawStartRef.current = result.point;
           drawEndRef.current = result.point;
           controlsRef.current!.enabled = false;
-          setHint("Line started · add vertices and close on the first point");
+          setHint(
+            `${activeTool === "freehand" ? "Freehand" : "Line"} started · add vertices and close on the first point`,
+          );
           return;
         }
         const first = profileRef.current[0];
@@ -1464,7 +2553,7 @@ export function Viewport({
             [point.x, 0, point.z],
             project.walls,
             undefined,
-            0.28,
+            snapTolerance(point),
             [],
             [...solid.profile, ...solid.holes.flat()],
           );
@@ -1489,7 +2578,7 @@ export function Viewport({
           [point.x, 0, point.z],
           project.walls,
           last,
-          0.28,
+          snapTolerance(point),
           [],
           [...target.profile, ...target.holes.flat(), ...profileRef.current],
         );
@@ -1566,7 +2655,7 @@ export function Viewport({
             [point.x, 0, point.z],
             project.walls,
             undefined,
-            0.28,
+            snapTolerance(point),
             [],
             [...solid.profile, ...solid.holes.flat()],
           );
@@ -1588,7 +2677,7 @@ export function Viewport({
           [point.x, 0, point.z],
           project.walls,
           drawStartRef.current,
-          0.28,
+          snapTolerance(point),
           [],
           [...target.profile, ...target.holes.flat()],
         );
@@ -1630,6 +2719,8 @@ export function Viewport({
         activeTool === "grid" ||
         activeTool === "beam" ||
         activeTool === "rectangle" ||
+        activeTool === "circle" ||
+        activeTool === "arc" ||
         activeTool === "dimension" ||
         activeTool === "section"
       ) {
@@ -1639,7 +2730,7 @@ export function Viewport({
           [point.x, 0, point.z],
           project.walls,
           drawStartRef.current ?? undefined,
-          0.28,
+          snapTolerance(point),
           project.grids.filter(
             (item) => item.levelId === project.activeLevelId,
           ),
@@ -1668,12 +2759,26 @@ export function Viewport({
                       ? createBeam(drawStartRef.current, result.point)
                       : activeTool === "rectangle"
                         ? createRectangle(drawStartRef.current, result.point)
-                        : activeTool === "dimension"
-                          ? createDimension(drawStartRef.current, result.point)
-                          : createSectionCallout(
-                              drawStartRef.current,
-                              result.point,
-                            );
+                        : activeTool === "circle"
+                          ? createProfile(
+                              circleProfile(drawStartRef.current, result.point),
+                            )
+                          : activeTool === "arc"
+                            ? createProfile(
+                                semicircleProfile(
+                                  drawStartRef.current,
+                                  result.point,
+                                ),
+                              )
+                            : activeTool === "dimension"
+                              ? createDimension(
+                                  drawStartRef.current,
+                                  result.point,
+                                )
+                              : createSectionCallout(
+                                  drawStartRef.current,
+                                  result.point,
+                                );
           drawStartRef.current = null;
           drawEndRef.current = null;
           clearAndDispose(previewGroupRef.current);
@@ -1718,6 +2823,7 @@ export function Viewport({
       }
     };
     const onPointerUp = () => {
+      interactionPreviewKeyRef.current = "";
       if (profileEditRef.current) {
         const edit = profileEditRef.current;
         const preview = profilePreview;
@@ -1811,19 +2917,33 @@ export function Viewport({
       setHint(
         viewMode === "plan"
           ? "Plan editing · drag selected geometry to move"
-          : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+          : "Touchpad: drag to orbit · choose Pan, then drag to move · pinch to zoom",
       );
+    };
+    let pointerMoveFrame = 0;
+    let pendingPointerMove: PointerEvent | null = null;
+    const onPointerMove = (event: PointerEvent) => {
+      pendingPointerMove = event;
+      if (pointerMoveFrame) return;
+      pointerMoveFrame = window.requestAnimationFrame(() => {
+        pointerMoveFrame = 0;
+        const pending = pendingPointerMove;
+        pendingPointerMove = null;
+        if (pending) processPointerMove(pending);
+      });
     };
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     return () => {
+      if (pointerMoveFrame) window.cancelAnimationFrame(pointerMoveFrame);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
   }, [
     activeTool,
+    explore,
     createAnnotation,
     createBeam,
     createColumn,
@@ -1846,6 +2966,7 @@ export function Viewport({
     project.grids,
     project.columns,
     project.beams,
+    project.federatedModels,
     project.directSolids,
     project.componentDefinitions,
     project.componentInstances,
@@ -1853,6 +2974,7 @@ export function Viewport({
     profilePreview,
     selectedIds,
     moveSelection,
+    navigationMode,
     pushPullPreview,
     select,
     transformComponentInstances,
@@ -1913,114 +3035,133 @@ export function Viewport({
     setSnapMode(null);
     if (controlsRef.current) controlsRef.current.enabled = true;
     setHint(
-      activeTool === "door" || activeTool === "window"
-        ? `Click a wall to place a ${activeTool}`
-        : activeTool === "cutOpening"
-          ? "Click a standalone solid top face, then draw a rectangular opening"
-          : activeTool === "polygonOpening"
-            ? "Click a standalone solid top face, add vertices, and close the polygon"
-            : activeTool === "pushPull"
-              ? "Drag a generic solid face vertically to push / pull"
-              : activeTool === "profileEdit"
-                ? "Select a solid or component, then drag a profile vertex or edge"
-                : activeTool === "rotate" || activeTool === "scale"
-                  ? `Drag a component instance horizontally to ${activeTool}`
-                  : activeTool === "line"
-                    ? "Click connected points and close on the first point"
-                    : activeTool === "wall" ||
-                        activeTool === "slab" ||
-                        activeTool === "roof" ||
-                        activeTool === "stair" ||
-                        activeTool === "grid" ||
-                        activeTool === "beam" ||
-                        activeTool === "rectangle" ||
-                        activeTool === "dimension" ||
-                        activeTool === "section"
-                      ? `Click on the grid to begin a ${activeTool}`
-                      : activeTool === "column"
-                        ? "Click a grid intersection or point to place a column"
-                        : activeTool === "text"
-                          ? "Click in Plan view to place a text annotation"
-                          : viewMode === "plan"
-                            ? "Plan editing · drag selected geometry to move"
-                            : viewMode === "section"
-                              ? "Orthographic section · adjust the X cut plane"
-                              : "Orbit: middle mouse · Pan: shift + middle mouse · Zoom: wheel",
+      explore
+        ? "Explore · drag to look · wheel to zoom · W/A/S/D to walk · Q/E to change height"
+        : activeTool === "door" || activeTool === "window"
+          ? `Click a wall to place a ${activeTool}`
+          : activeTool === "cutOpening"
+            ? "Click a standalone solid top face, then draw a rectangular opening"
+            : activeTool === "polygonOpening"
+              ? "Click a standalone solid top face, add vertices, and close the polygon"
+              : activeTool === "pushPull"
+                ? "Drag a generic solid face vertically to push / pull"
+                : activeTool === "profileEdit"
+                  ? "Select a solid or component, then drag a profile vertex or edge"
+                  : activeTool === "rotate" || activeTool === "scale"
+                    ? `Drag a component instance horizontally to ${activeTool}`
+                    : activeTool === "line" || activeTool === "freehand"
+                      ? "Click connected points and close on the first point"
+                      : activeTool === "wall" ||
+                          activeTool === "slab" ||
+                          activeTool === "roof" ||
+                          activeTool === "stair" ||
+                          activeTool === "grid" ||
+                          activeTool === "beam" ||
+                          activeTool === "rectangle" ||
+                          activeTool === "circle" ||
+                          activeTool === "arc" ||
+                          activeTool === "dimension" ||
+                          activeTool === "section"
+                        ? `Click on the grid to begin a ${activeTool}`
+                        : activeTool === "column"
+                          ? "Click a grid intersection or point to place a column"
+                          : activeTool === "text"
+                            ? "Click in Plan view to place a text annotation"
+                            : viewMode === "plan"
+                              ? "Plan editing · drag selected geometry to move"
+                              : viewMode === "section"
+                                ? "Orthographic section · adjust the X cut plane"
+                                : navigationMode === "pan"
+                                  ? "Pan mode · drag on the touchpad to move the view · pinch to zoom"
+                                  : "Orbit mode · drag on the touchpad to rotate · pinch to zoom",
     );
-  }, [activeTool, viewMode]);
+  }, [activeTool, explore, navigationMode, viewMode]);
   useEffect(() => {
-    if (!fitToken || !cameraRef.current || !controlsRef.current) return;
-    const componentPoints = project.componentInstances.flatMap((instance) => {
-      const definition = project.componentDefinitions.find(
-        (item) => item.id === instance.definitionId,
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    const host = hostRef.current;
+    if (!fitToken || !camera || !controls || !host) return;
+    const bounds = new THREE.Box3();
+    const visibleGroups = [modelGroupRef.current];
+    if (viewMode === "perspective")
+      visibleGroups.push(
+        presentationGroupRef.current,
+        entourageGroupRef.current,
       );
-      if (!definition) return [];
-      const cosine = Math.cos(instance.rotation);
-      const sine = Math.sin(instance.rotation);
-      return definition.solids.flatMap((solid) =>
-        [solid.profile, ...solid.holes].flatMap((loop) =>
-          loop.map((point) => {
-            const x = point[0] * instance.scale[0];
-            const z = point[2] * instance.scale[2];
-            return [
-              instance.position[0] + x * cosine + z * sine,
-              instance.position[1],
-              instance.position[2] - x * sine + z * cosine,
-            ] as Vec3;
-          }),
-        ),
+    for (const group of visibleGroups) {
+      group.updateWorldMatrix(true, true);
+      bounds.expandByObject(group, true);
+    }
+    if (bounds.isEmpty()) return;
+    const framingBounds =
+      viewMode === "perspective" ? addBaseFramingMargin(bounds) : bounds;
+    const aspect = host.clientWidth / Math.max(host.clientHeight, 1);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const fit = fitPerspectiveCameraToBox(
+        framingBounds,
+        camera.position,
+        controls.target,
+        camera.up,
+        camera.fov,
+        aspect,
       );
-    });
-    const points = [
-      ...project.walls.flatMap((wall) => [wall.start, wall.end]),
-      ...project.slabs.flatMap((slab) => [slab.start, slab.end]),
-      ...project.roofs.flatMap((roof) => [roof.start, roof.end]),
-      ...project.stairs.flatMap((stair) => [stair.start, stair.end]),
-      ...project.grids.flatMap((grid) => [grid.start, grid.end]),
-      ...project.columns.map((column) => column.position),
-      ...project.beams.flatMap((beam) => [beam.start, beam.end]),
-      ...project.directSolids.flatMap((solid) =>
-        [solid.profile, ...solid.holes].flat(),
-      ),
-      ...componentPoints,
-    ];
-    if (!points.length) return;
-    const minX = Math.min(...points.map((point) => point[0])),
-      maxX = Math.max(...points.map((point) => point[0]));
-    const minZ = Math.min(...points.map((point) => point[2])),
-      maxZ = Math.max(...points.map((point) => point[2]));
-    const center = new THREE.Vector3(
-      (minX + maxX) / 2,
-      viewMode === "plan" ? 0 : 1.5,
-      (minZ + maxZ) / 2,
-    );
-    controlsRef.current.target.copy(center);
-    if (cameraRef.current instanceof THREE.PerspectiveCamera)
-      cameraRef.current.position.set(center.x + 11, 9, center.z + 13);
-    else if (viewMode === "plan")
-      cameraRef.current.position.set(center.x, 24, center.z + 0.001);
-    else cameraRef.current.position.set(sectionX + 20, center.y, center.z);
-    controlsRef.current.update();
-  }, [
-    fitToken,
-    project.walls,
-    project.slabs,
-    project.roofs,
-    project.stairs,
-    project.grids,
-    project.columns,
-    project.beams,
-    project.directSolids,
-    project.componentDefinitions,
-    project.componentInstances,
-    sectionX,
-    viewMode,
-  ]);
+      camera.position.copy(fit.position);
+      controls.target.copy(fit.target);
+      const diagonal = bounds.getSize(new THREE.Vector3()).length();
+      camera.near = Math.max(0.05, fit.distance / 1000);
+      camera.far = Math.max(200, fit.distance + diagonal * 4);
+      controls.maxDistance = Math.max(160, fit.distance * 8);
+    } else {
+      const fit = fitOrthographicCameraToBox(
+        bounds,
+        camera.position,
+        controls.target,
+        camera.up,
+        camera.right - camera.left,
+        camera.top - camera.bottom,
+      );
+      camera.position.copy(fit.position);
+      camera.zoom = fit.zoom;
+      controls.target.copy(fit.target);
+    }
+    camera.updateProjectionMatrix();
+    controls.update();
+  }, [fitToken, viewMode]);
+  const geometryStates = [
+    ...project.directSolids.map((solid) => ({
+      label: solid.name,
+      identity: solid.geometry,
+      state: evaluatedGeometryCache.get(solid.geometry),
+    })),
+    ...project.componentDefinitions.flatMap((definition) =>
+      definition.solids.map((solid) => ({
+        label: `${definition.name}/${solid.name}`,
+        identity: solid.geometry,
+        state: evaluatedGeometryCache.get(solid.geometry),
+      })),
+    ),
+  ];
+  const pendingGeometry = geometryStates.filter(
+    ({ state }) => state.status === "missing" || state.status === "pending",
+  );
+  const failedGeometry = geometryStates.filter(
+    ({ state }) => state.status === "error",
+  );
+  const geometryRuntimeUnavailable = failedGeometry.some(
+    ({ state }) =>
+      state.status === "error" && isGeometryRuntimeUnavailable(state.error),
+  );
+  const retryFailedGeometry = () => {
+    for (const { identity } of failedGeometry)
+      void evaluatedGeometryCache.retry(identity).catch(() => undefined);
+  };
   const commitMeasurement = (event: React.FormEvent) => {
     event.preventDefault();
     const start = drawStartRef.current,
       directionPoint = drawEndRef.current;
-    const length = Number(measurement);
+    const typedLength = parseTypedMeasurement(measurement, "length");
+    const length =
+      typedLength && "meters" in typedLength ? typedLength.meters : Number.NaN;
     if (
       activeTool === "polygonOpening" ||
       !start ||
@@ -2057,18 +3198,36 @@ export function Viewport({
                   ? createBeam(start, end)
                   : activeTool === "rectangle"
                     ? createRectangle(start, end)
-                    : activeTool === "dimension"
-                      ? createDimension(start, end)
-                      : createSectionCallout(start, end);
+                    : activeTool === "circle"
+                      ? createProfile(circleProfile(start, end))
+                      : activeTool === "arc"
+                        ? createProfile(semicircleProfile(start, end))
+                        : activeTool === "dimension"
+                          ? createDimension(start, end)
+                          : createSectionCallout(start, end);
     drawStartRef.current = null;
     drawEndRef.current = null;
     clearAndDispose(previewGroupRef.current);
     setMeasurement("");
     if (controlsRef.current) controlsRef.current.enabled = true;
   };
+  useEffect(() => {
+    if (!zoomCommand) return;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    zoomCameraFromWheel(camera, controls.target, zoomCommand > 0 ? -120 : 120, {
+      minDistance: controls.minDistance,
+      maxDistance: controls.maxDistance,
+      minZoom: controls.minZoom,
+      maxZoom: controls.maxZoom,
+    });
+    controls.update();
+    controls.dispatchEvent({ type: "end" });
+  }, [zoomCommand]);
   return (
     <div
-      className={`viewport ${activeTool !== "select" ? "is-drawing" : ""}`}
+      className={`viewport ${!explore && activeTool !== "select" ? "is-drawing" : ""}`}
       ref={hostRef}
     >
       <div className="viewport-badge">
@@ -2076,21 +3235,210 @@ export function Viewport({
           ? "Plan · Orthographic"
           : viewMode === "section"
             ? `Section X ${sectionX.toFixed(1)}m · Orthographic`
-            : "Perspective"}
+            : explore
+              ? `Explore · ${cameraView?.label ?? "Free walk"}`
+              : "Perspective"}
       </div>
-      <div className="viewport-hint">
-        {hint}
-        {snapMode ? ` · snap: ${snapMode}` : ""}
-      </div>
+      {hintVisible && (
+        <div
+          className="viewport-hint"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <span>
+            {hint}
+            {snapMode ? ` · ${snapMode} inference` : ""}
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss viewport guidance"
+            onClick={() => setHintVisible(false)}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {viewMode === "perspective" &&
+        xrCapabilities &&
+        !xrPanelDismissed &&
+        (xrState?.phase === "active" ||
+          xrState?.phase === "starting" ||
+          xrState?.phase === "error" ||
+          xrCapabilities.vr === "supported" ||
+          xrCapabilities.ar === "supported") && (
+          <div className="xr-panel" role="status" aria-live="polite">
+            {xrState?.phase !== "active" && (
+              <button
+                type="button"
+                className="viewport-message-close"
+                aria-label="Dismiss immersive mode status"
+                onClick={() => setXrPanelDismissed(true)}
+              >
+                ×
+              </button>
+            )}
+            {!xrCapabilities.secureContext ? (
+              <span>XR requires a secure context (HTTPS or localhost).</span>
+            ) : !xrCapabilities.browserAvailable ? (
+              <span>WebXR is unsupported in this browser.</span>
+            ) : (
+              <>
+                {xrState?.phase === "active" ? (
+                  <>
+                    <span>{xrState.message}</span>
+                    {xrState.mode === "immersive-ar" && (
+                      <div className="xr-controls">
+                        {xrState.hitTestAvailable && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void xrControllerRef.current?.placeFromHit()
+                            }
+                          >
+                            Place
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            xrControllerRef.current?.setTransform({
+                              scale: xrState.transform.scale * 0.9,
+                            })
+                          }
+                        >
+                          − Scale
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            xrControllerRef.current?.setTransform({
+                              scale: xrState.transform.scale * 1.1,
+                            })
+                          }
+                        >
+                          + Scale
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            xrControllerRef.current?.setTransform({
+                              rotationY:
+                                xrState.transform.rotationY - Math.PI / 12,
+                            })
+                          }
+                        >
+                          Rotate left
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            xrControllerRef.current?.setTransform({
+                              rotationY:
+                                xrState.transform.rotationY + Math.PI / 12,
+                            })
+                          }
+                        >
+                          Rotate right
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void xrControllerRef.current?.end()}
+                    >
+                      Exit XR
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {xrCapabilities.vr === "supported" && (
+                      <button
+                        type="button"
+                        disabled={xrState?.phase === "starting"}
+                        onClick={() => startXr("immersive-vr")}
+                      >
+                        Enter VR
+                      </button>
+                    )}
+                    {xrCapabilities.ar === "supported" && (
+                      <button
+                        type="button"
+                        disabled={xrState?.phase === "starting"}
+                        onClick={() => startXr("immersive-ar")}
+                      >
+                        Enter AR
+                      </button>
+                    )}
+                    {xrCapabilities.vr === "unsupported" &&
+                      xrCapabilities.ar === "unsupported" && (
+                        <span>
+                          Immersive VR and AR are unsupported on this device.
+                        </span>
+                      )}
+                    {xrState?.phase === "error" && (
+                      <span>{xrState.message}</span>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      {failedGeometry.length > 0 &&
+        !geometryRuntimeUnavailable &&
+        !geometryStatusDismissed && (
+          <div
+            className={`geometry-status ${failedGeometry.length ? "error" : "pending"}`}
+            role="status"
+          >
+            <button
+              type="button"
+              className="viewport-message-close"
+              aria-label="Dismiss geometry status"
+              onClick={() => setGeometryStatusDismissed(true)}
+            >
+              ×
+            </button>
+            <strong>
+              {geometryRuntimeUnavailable
+                ? "Desktop runtime required"
+                : failedGeometry.length
+                  ? `${failedGeometry.length} authoritative ${failedGeometry.length === 1 ? "solid" : "solids"} failed`
+                  : `Evaluating ${pendingGeometry.length} authoritative ${pendingGeometry.length === 1 ? "solid" : "solids"}…`}
+            </strong>
+            {geometryRuntimeUnavailable ? (
+              <span>
+                Authoritative OCCT geometry is unavailable in browser preview.
+                Start the app with npm run tauri dev.
+              </span>
+            ) : (
+              failedGeometry[0]?.state.status === "error" && (
+                <span title={failedGeometry[0].state.error.message}>
+                  {failedGeometry[0].label}:{" "}
+                  {failedGeometry[0].state.error.message}
+                </span>
+              )
+            )}
+            {failedGeometry.length > 0 && !geometryRuntimeUnavailable && (
+              <button type="button" onClick={retryFailedGeometry}>
+                Retry OCCT
+              </button>
+            )}
+          </div>
+        )}
       {drawStartRef.current && activeTool !== "polygonOpening" && (
         <form className="measurement-entry" onSubmit={commitMeasurement}>
           <input
             autoFocus
             value={measurement}
             onChange={(event) => setMeasurement(event.target.value)}
-            aria-label="Drawing length"
+            aria-label="Drawing length with optional unit"
+            aria-describedby="drawing-length-units"
           />
-          <span>m</span>
+          <span id="drawing-length-units">
+            m, cm, mm, ft, in, or feet and inches
+          </span>
         </form>
       )}
       <div className="axis-widget">
@@ -2100,183 +3448,4 @@ export function Viewport({
       </div>
     </div>
   );
-}
-
-function createLabelSprite(
-  text: string,
-  position: [number, number, number],
-  id: string,
-  scale = 1,
-) {
-  const lines = text.split("\n");
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = lines.length > 1 ? 160 : 96;
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = "rgba(24, 25, 26, 0.88)";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.strokeStyle = "#d6d0c5";
-  context.lineWidth = 3;
-  context.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
-  context.fillStyle = "#f2eee5";
-  context.font = "500 34px sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  lines.forEach((line, index) =>
-    context.fillText(line, canvas.width / 2, 48 + index * 54),
-  );
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: new THREE.CanvasTexture(canvas),
-      transparent: true,
-      depthTest: false,
-    }),
-  );
-  sprite.position.set(...position);
-  sprite.scale.set(
-    2.8 * scale,
-    (canvas.height / canvas.width) * 2.8 * scale,
-    1,
-  );
-  sprite.userData.elementId = id;
-  sprite.renderOrder = 10;
-  return sprite;
-}
-
-function addStair(
-  group: THREE.Group,
-  stair: Stair,
-  levelElevation: number,
-  material: THREE.Material,
-) {
-  const dx = stair.end[0] - stair.start[0];
-  const dz = stair.end[2] - stair.start[2];
-  const length = Math.hypot(dx, dz);
-  if (length < 0.01) return;
-  const ux = dx / length;
-  const uz = dz / length;
-  const angle = -Math.atan2(dz, dx);
-  const count = Math.max(3, Math.round(stair.riserCount));
-  const run = Math.min(stair.treadDepth, length / count);
-  const rise = stair.height / count;
-  for (let index = 0; index < count; index++) {
-    const distance = Math.min(
-      length - run / 2,
-      index * (length / count) + run / 2,
-    );
-    const height = rise * (index + 1);
-    const tread = new THREE.Mesh(
-      new THREE.BoxGeometry(run, height, stair.width),
-      material,
-    );
-    tread.position.set(
-      stair.start[0] + ux * distance,
-      levelElevation + height / 2,
-      stair.start[2] + uz * distance,
-    );
-    tread.rotation.y = angle;
-    tread.userData.elementId = stair.id;
-    tread.castShadow = true;
-    tread.receiveShadow = true;
-    group.add(tread);
-  }
-}
-
-function addRoof(
-  group: THREE.Group,
-  roof: Roof,
-  levelElevation: number,
-  material: THREE.Material,
-) {
-  const x0 = Math.min(roof.start[0], roof.end[0]);
-  const x1 = Math.max(roof.start[0], roof.end[0]);
-  const z0 = Math.min(roof.start[2], roof.end[2]);
-  const z1 = Math.max(roof.start[2], roof.end[2]);
-  const ridge = roof.gableAxis === "x" ? (z0 + z1) / 2 : (x0 + x1) / 2;
-  const base = levelElevation + roof.baseElevation;
-  const planes: [Vec3, Vec3, Vec3, Vec3][] =
-    roof.gableAxis === "x"
-      ? [
-          [
-            [x0, base, z0],
-            [x1, base, z0],
-            [x1, base + roof.rise, ridge],
-            [x0, base + roof.rise, ridge],
-          ],
-          [
-            [x0, base + roof.rise, ridge],
-            [x1, base + roof.rise, ridge],
-            [x1, base, z1],
-            [x0, base, z1],
-          ],
-        ]
-      : [
-          [
-            [x0, base, z0],
-            [ridge, base + roof.rise, z0],
-            [ridge, base + roof.rise, z1],
-            [x0, base, z1],
-          ],
-          [
-            [ridge, base + roof.rise, z0],
-            [x1, base, z0],
-            [x1, base, z1],
-            [ridge, base + roof.rise, z1],
-          ],
-        ];
-  for (const corners of planes) {
-    const vertices = [
-      ...corners,
-      ...corners.map(([x, y, z]) => [x, y - roof.thickness, z] as Vec3),
-    ];
-    const indices = [
-      0, 1, 2, 0, 2, 3, 7, 6, 5, 7, 5, 4, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2,
-      6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0,
-    ];
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(vertices.flat(), 3),
-    );
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.userData.elementId = roof.id;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
-}
-
-function addOpeningVisual(
-  group: THREE.Group,
-  opening: HostedOpening,
-  wall: Wall,
-  center: [number, number],
-  levelElevation: number,
-  angle: number,
-  selected: boolean,
-) {
-  const depth = wall.thickness + 0.025,
-    y = levelElevation + opening.sillHeight + opening.height / 2;
-  const frame = new THREE.MeshStandardMaterial({
-    color: selected ? 0xe5a96a : 0x72533d,
-    roughness: 0.6,
-  });
-  const panel = new THREE.Mesh(
-    new THREE.BoxGeometry(opening.width - 0.08, opening.height - 0.08, depth),
-    opening.type === "window"
-      ? new THREE.MeshPhysicalMaterial({
-          color: 0x8cb4c3,
-          transparent: true,
-          opacity: 0.45,
-          roughness: 0.15,
-        })
-      : frame,
-  );
-  panel.position.set(center[0], y, center[1]);
-  panel.rotation.y = angle;
-  panel.userData.elementId = opening.id;
-  panel.castShadow = true;
-  group.add(panel);
 }

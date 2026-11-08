@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "synthetic-pdfa-case",
+  "profile": "pdf-pdfa",
+  "outcome": "pass",
+  "capability": { "id": "pdf-export", "version": "0.1.0" },
+  "runtime": { "name": "synthetic-validator", "version": "1.0.0" },
+  "metrics": { "durationMs": 1, "entities": 1 },
+  "assertions": { "pdfa.validator-pass": true },
+  "evidence": ["synthetic-validator.json"],
+  "diagnostics": []
+}

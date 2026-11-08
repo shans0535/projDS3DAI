@@ -254,6 +254,55 @@ fn validate_identifier(value: &str, path: &str, max: usize) -> Result<(), String
     Ok(())
 }
 
+fn validate_distinct_points(values: &[Value], path: &str, closed: bool) -> Result<(), String> {
+    for (index, point) in values.iter().enumerate() {
+        vector3(point, &format!("{path}[{index}]"))?;
+        if index > 0 {
+            let current = point.as_array().expect("validated vector");
+            let previous = values[index - 1].as_array().expect("validated vector");
+            let distance = current
+                .iter()
+                .zip(previous)
+                .map(|(left, right)| {
+                    (left.as_f64().expect("validated number")
+                        - right.as_f64().expect("validated number"))
+                    .powi(2)
+                })
+                .sum::<f64>()
+                .sqrt();
+            if distance <= 1e-7 {
+                return Err(format!("Geometry {path} has adjacent duplicate points"));
+            }
+        }
+    }
+    if closed {
+        let first = values
+            .first()
+            .expect("non-empty")
+            .as_array()
+            .expect("validated vector");
+        let last = values
+            .last()
+            .expect("non-empty")
+            .as_array()
+            .expect("validated vector");
+        let distance = first
+            .iter()
+            .zip(last)
+            .map(|(left, right)| {
+                (left.as_f64().expect("validated number")
+                    - right.as_f64().expect("validated number"))
+                .powi(2)
+            })
+            .sum::<f64>()
+            .sqrt();
+        if distance <= 1e-7 {
+            return Err(format!("Geometry {path} repeats its first point"));
+        }
+    }
+    Ok(())
+}
+
 fn validate_loop(value: &Value, path: &str, points: &mut usize) -> Result<(), String> {
     let loop_points = value
         .as_array()
@@ -263,10 +312,7 @@ fn validate_loop(value: &Value, path: &str, points: &mut usize) -> Result<(), St
     if *points > MAX_PROFILE_POINTS {
         return Err("Geometry recipe exceeds the profile point limit".into());
     }
-    for (index, point) in loop_points.iter().enumerate() {
-        vector3(point, &format!("{path}[{index}]"))?;
-    }
-    Ok(())
+    validate_distinct_points(loop_points, path, true)
 }
 
 fn validate_recipe(value: &Value, depth: usize, points: &mut usize) -> Result<(), String> {
@@ -286,6 +332,61 @@ fn validate_recipe(value: &Value, depth: usize, points: &mut usize) -> Result<()
             let height = finite_number(required(recipe, "height")?, "recipe.height")?;
             if height.abs() <= 1e-7 {
                 return Err("Geometry extrusion height is too small".into());
+            }
+        }
+        "revolve" => {
+            validate_loop(required(recipe, "profile")?, "recipe.profile", points)?;
+            let holes = required(recipe, "holes")?
+                .as_array()
+                .ok_or("Geometry recipe.holes must be an array")?;
+            for (index, hole) in holes.iter().enumerate() {
+                validate_loop(hole, &format!("recipe.holes[{index}]"), points)?;
+            }
+            vector3(required(recipe, "axisOrigin")?, "recipe.axisOrigin")?;
+            vector3(required(recipe, "axisDirection")?, "recipe.axisDirection")?;
+            let direction = required(recipe, "axisDirection")?
+                .as_array()
+                .expect("validated vector");
+            let magnitude = direction
+                .iter()
+                .map(|value| value.as_f64().expect("validated number").powi(2))
+                .sum::<f64>()
+                .sqrt();
+            if magnitude <= 1e-7 {
+                return Err("Geometry revolve axis direction is too small".into());
+            }
+            let angle = finite_number(required(recipe, "angle")?, "recipe.angle")?;
+            if angle.abs() <= 1e-7 || angle.abs() > 2.0 * std::f64::consts::PI {
+                return Err("Geometry revolve angle is out of range".into());
+            }
+        }
+        "sweep" => {
+            validate_loop(required(recipe, "profile")?, "recipe.profile", points)?;
+            let path = required(recipe, "path")?
+                .as_array()
+                .filter(|items| items.len() >= 2)
+                .ok_or("Geometry sweep path requires at least two points")?;
+            *points += path.len();
+            if *points > MAX_PROFILE_POINTS {
+                return Err("Geometry recipe exceeds the profile point limit".into());
+            }
+            validate_distinct_points(path, "recipe.path", false)?;
+        }
+        "loft" => {
+            let sections = required(recipe, "sections")?
+                .as_array()
+                .filter(|items| items.len() >= 2)
+                .ok_or("Geometry loft requires at least two sections")?;
+            let mut vertex_count = None;
+            for (index, section) in sections.iter().enumerate() {
+                validate_loop(section, &format!("recipe.sections[{index}]"), points)?;
+                let count = section.as_array().expect("validated section").len();
+                if vertex_count
+                    .replace(count)
+                    .is_some_and(|expected| expected != count)
+                {
+                    return Err("Geometry loft sections require matching vertex counts".into());
+                }
             }
         }
         "transform" => {
@@ -418,6 +519,15 @@ fn validate_mesh(response: &Map<String, Value>) -> Result<(), String> {
         let token = string_field(range, "topologyToken")?;
         if !token.starts_with('r') || !token.contains(":f") {
             return Err("Geometry response contains an invalid topology token".into());
+        }
+        if let Some(stable_id) = range.get("stableTopologyId") {
+            validate_identifier(
+                stable_id
+                    .as_str()
+                    .ok_or("Geometry stableTopologyId must be a string")?,
+                "stableTopologyId",
+                64,
+            )?;
         }
         let start = required(range, "indexStart")?
             .as_u64()
@@ -556,6 +666,49 @@ mod tests {
     }
 
     #[test]
+    fn validates_bounded_revolve_recipes() {
+        let mut request = extrusion_request();
+        request["recipe"] = serde_json::json!({
+            "kind": "revolve",
+            "profile": [[1,0,0], [2,0,0], [2,1,0], [1,1,0]],
+            "holes": [],
+            "axisOrigin": [0,0,0],
+            "axisDirection": [0,1,0],
+            "angle": std::f64::consts::TAU
+        });
+        assert!(validate_request(&request).is_ok());
+        request["recipe"]["axisDirection"] = serde_json::json!([0, 0, 0]);
+        assert!(validate_request(&request).is_err());
+        request["recipe"]["axisDirection"] = serde_json::json!([0, 1, 0]);
+        request["recipe"]["angle"] = Value::from(std::f64::consts::TAU + 0.1);
+        assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
+    fn validates_bounded_sweep_and_loft_recipes() {
+        let mut request = extrusion_request();
+        request["recipe"] = serde_json::json!({
+            "kind": "sweep",
+            "profile": [[-1,0,-1], [1,0,-1], [1,0,1], [-1,0,1]],
+            "path": [[0,0,0], [0,2,0], [2,3,0]]
+        });
+        assert!(validate_request(&request).is_ok());
+        request["recipe"]["path"] = serde_json::json!([[0, 0, 0]]);
+        assert!(validate_request(&request).is_err());
+
+        request["recipe"] = serde_json::json!({
+            "kind": "loft",
+            "sections": [
+                [[-1,0,-1], [1,0,-1], [1,0,1], [-1,0,1]],
+                [[-2,3,-2], [2,3,-2], [2,3,2], [-2,3,2]]
+            ]
+        });
+        assert!(validate_request(&request).is_ok());
+        request["recipe"]["sections"][1] = serde_json::json!([[0, 3, 0], [1, 3, 0], [0, 3, 1]]);
+        assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
     fn rejects_mismatched_or_invalid_mesh_responses() {
         let request = extrusion_request();
         let response = serde_json::json!({
@@ -564,9 +717,21 @@ mod tests {
             "bounds": [0,0,0,1,1,1],
             "massProperties": {"volume":1,"surfaceArea":6,"centerOfMass":[0.5,0.5,0.5],"bounds":[0,0,0,1,1,1],"faceCount":6},
             "positions": [0,0,0,1,0,0,0,1,0], "normals": [0,0,1,0,0,1,0,0,1],
-            "indices": [0,1,2], "faceRanges": [{"topologyToken":"r1:f0","indexStart":0,"indexCount":3}]
+            "indices": [0,1,2], "faceRanges": [{"topologyToken":"r1:f0","stableTopologyId":"face-0123456789abcdef","indexStart":0,"indexCount":3}]
         });
         assert!(validate_response(&request, response).is_err());
+
+        let mut valid = serde_json::json!({
+            "ok": true, "protocolVersion": 2, "requestId": "test-1",
+            "bodyId": "body-1", "recipeHash": "fnv1a64-0123456789abcdef", "bodyRevision": 1,
+            "bounds": [0,0,0,1,1,1],
+            "massProperties": {"volume":1,"surfaceArea":6,"centerOfMass":[0.5,0.5,0.5],"bounds":[0,0,0,1,1,1],"faceCount":6},
+            "positions": [0,0,0,1,0,0,0,1,0], "normals": [0,0,1,0,0,1,0,0,1],
+            "indices": [0,1,2], "faceRanges": [{"topologyToken":"r1:f0","stableTopologyId":"face-0123456789abcdef","indexStart":0,"indexCount":3}]
+        });
+        assert!(validate_response(&request, valid.clone()).is_ok());
+        valid["faceRanges"][0]["stableTopologyId"] = serde_json::json!("invalid/id");
+        assert!(validate_response(&request, valid).is_err());
     }
 
     #[test]

@@ -1,10 +1,19 @@
 import { create } from "zustand";
+import { editorEntityRegistry } from "./entity-registry";
 import {
-  constrainOpenings,
-  detectRooms,
-  normalizeCompoundProfile,
-  normalizeProfile,
-} from "./geometry";
+  previewComponentAuthoring,
+  type ComponentAuthoringOperation,
+} from "./component-authoring";
+import { constrainOpenings, detectRooms } from "./geometry";
+import {
+  applyPointCloudIcpPreview,
+  type PointCloudIcpPreview,
+} from "./point-cloud";
+import {
+  pointCloudSourceSha256,
+  type PointCloudCrsPreview,
+} from "./point-cloud-crs";
+import { sha256Canonical } from "./crs-sidecar";
 import type {
   AlignedDimension,
   Beam,
@@ -14,6 +23,7 @@ import type {
   DirectSolid,
   DrawingSheet,
   EditorTool,
+  SheetView,
   GeometryRecipe,
   GridAxis,
   HostedOpening,
@@ -28,7 +38,12 @@ import type {
   Stair,
   StructuralMaterial,
   TextAnnotation,
+  TerrainPoint,
+  RoadCorridor,
   Vec3,
+  VisualizationCamera,
+  VisualizationEnvironment,
+  VisualizationRenderProfile,
   Wall,
 } from "./model";
 import {
@@ -37,10 +52,33 @@ import {
   synchronizeExtrusionGeometry,
 } from "./model";
 import {
+  finalizeProjectChange,
+  nextProjectRevision,
+  prepareProjectDocument,
+} from "./project-document";
+import {
   applyModelTransaction,
+  type ModelCommand,
   type ModelTransaction,
   type TransactionResult,
 } from "./model-command";
+import { createInitialProject } from "./initial-project";
+import { transitionIssue, type CollaborationRole } from "./collaboration";
+import {
+  addTerrainPoint,
+  flattenTerrainRegion,
+  gradeTerrainCorridor,
+  removeTerrainPoint,
+  updateTerrainPoint,
+  type TerrainEditResult,
+  type TerrainFalloff,
+} from "./terrain";
+import {
+  applyRoadGradingPreview,
+  previewRoadGrading,
+  validateRoadCorridor,
+  type RoadGradingPreview,
+} from "./road-corridor";
 
 const now = () => new Date().toISOString();
 const translated = (point: Vec3, delta: Vec3): Vec3 => [
@@ -56,7 +94,8 @@ const translatedSolid = (solid: DirectSolid, delta: Vec3): DirectSolid => {
       hole.map((point) => translated(point, delta)),
     ),
   };
-  if (solid.geometry.recipe.kind === "extrusion") return moved;
+  if (solid.geometry.recipe.kind === "extrusion")
+    return synchronizeExtrusionGeometry(moved);
   const recipe: GeometryRecipe = {
     kind: "transform",
     source: structuredClone(solid.geometry.recipe),
@@ -73,94 +112,6 @@ const translatedSolid = (solid: DirectSolid, delta: Vec3): DirectSolid => {
       recipe,
     },
   };
-};
-const starterWalls: Wall[] = [
-  {
-    id: "wall-north",
-    name: "North wall",
-    start: [-4, 0, -3],
-    end: [4, 0, -3],
-    height: 3,
-    thickness: 0.22,
-    material: "plaster",
-    levelId: "level-ground",
-  },
-  {
-    id: "wall-east",
-    name: "East wall",
-    start: [4, 0, -3],
-    end: [4, 0, 3],
-    height: 3,
-    thickness: 0.22,
-    material: "plaster",
-    levelId: "level-ground",
-  },
-  {
-    id: "wall-west",
-    name: "West wall",
-    start: [-4, 0, 3],
-    end: [-4, 0, -3],
-    height: 3,
-    thickness: 0.22,
-    material: "concrete",
-    levelId: "level-ground",
-  },
-];
-const initialProject: Project = {
-  schemaVersion: 2,
-  id: crypto.randomUUID(),
-  name: "Courtyard House 01",
-  units: "metric",
-  level: { id: "level-ground", name: "Ground floor", elevation: 0 },
-  levels: [{ id: "level-ground", name: "Ground floor", elevation: 0 }],
-  activeLevelId: "level-ground",
-  walls: starterWalls,
-  slabs: [
-    {
-      id: "slab-ground",
-      name: "Ground slab",
-      start: [-4, 0, -3],
-      end: [4, 0, 3],
-      thickness: 0.18,
-      material: "concrete",
-      levelId: "level-ground",
-    },
-  ],
-  roofs: [],
-  openings: [],
-  rooms: [],
-  stairs: [],
-  grids: [],
-  columns: [],
-  beams: [],
-  directSolids: [],
-  componentDefinitions: [],
-  componentInstances: [],
-  dimensions: [],
-  annotations: [],
-  roomTags: [],
-  sectionCallouts: [],
-  sheets: [
-    {
-      id: "sheet-a101",
-      number: "A-101",
-      name: "Plans and sections",
-      paper: "A3",
-      revision: "00",
-      views: [
-        {
-          id: "view-ground-plan",
-          name: "Ground floor plan",
-          kind: "plan",
-          levelId: "level-ground",
-          scale: 100,
-          position: [20, 20],
-          size: [270, 220],
-        },
-      ],
-    },
-  ],
-  updatedAt: now(),
 };
 
 type EntityPatch = {
@@ -197,7 +148,21 @@ type EditorState = {
   select: (id: string | null, additive?: boolean) => void;
   selectAll: () => void;
   replaceProject: (project: Project) => void;
+  replaceProjectUndoable: (project: Project) => void;
   setActiveLevel: (id: string) => void;
+  updateVisualizationCamera: (
+    id: string,
+    patch: Partial<
+      Pick<VisualizationCamera, "position" | "target" | "fieldOfView">
+    >,
+  ) => void;
+  updateVisualizationEnvironment: (
+    patch: Partial<VisualizationEnvironment>,
+  ) => void;
+  updateRenderProfile: (
+    id: VisualizationRenderProfile["id"],
+    patch: Partial<Omit<VisualizationRenderProfile, "id">>,
+  ) => void;
   createLevel: () => void;
   duplicateLevel: (id: string) => void;
   updateLevel: (
@@ -236,11 +201,115 @@ type EditorState = {
   createDimension: (start: Vec3, end: Vec3) => void;
   createAnnotation: (position: Vec3) => void;
   createSectionCallout: (start: Vec3, end: Vec3) => void;
+  updateSite: (
+    patch: Partial<NonNullable<Project["site"]>["location"]>,
+  ) => void;
+  updateGeoreference: (
+    georeference: NonNullable<Project["site"]>["georeference"],
+  ) => void;
+  updateSiteAnalysisInstant: (analysisInstant: string) => void;
+  updateClimateSummary: (
+    climateSummary: NonNullable<Project["site"]>["climateSummary"] | undefined,
+  ) => void;
+  replaceTerrainPoints: (
+    points: NonNullable<Project["site"]>["terrainPoints"],
+  ) => void;
+  addTerrainPoint: (point: TerrainPoint) => TerrainEditResult;
+  updateTerrainPoint: (id: string, position: Vec3) => TerrainEditResult;
+  removeTerrainPoint: (id: string) => TerrainEditResult;
+  flattenTerrainRegion: (
+    center: [number, number],
+    radius: number,
+    targetElevation: number,
+    falloff?: TerrainFalloff,
+    minimumAffected?: number,
+  ) => TerrainEditResult;
+  gradeTerrainCorridor: (
+    start: [number, number],
+    end: [number, number],
+    startElevation: number,
+    endElevation: number,
+    width: number,
+    minimumAffected?: number,
+  ) => TerrainEditResult;
+  createRoad: (road: RoadCorridor) => void;
+  updateRoad: (id: string, road: RoadCorridor) => void;
+  removeRoad: (id: string) => void;
+  previewRoadGrading: (id: string) => RoadGradingPreview;
+  applyRoadGrading: (preview: RoadGradingPreview) => void;
+  applyCoordinationIssueImport: (issues: Project["coordinationIssues"]) => void;
+  addIdsValidationRun: (run: Project["idsValidationRuns"][number]) => void;
+  addPointCloudDataset: (
+    dataset: Project["pointCloudDatasets"][number],
+  ) => void;
+  updatePointCloudDataset: (
+    id: string,
+    patch: Partial<
+      Pick<
+        Project["pointCloudDatasets"][number],
+        "visible" | "translation" | "registration"
+      >
+    >,
+  ) => void;
+  applyPointCloudIcp: (preview: PointCloudIcpPreview) => void;
+  applyPointCloudCrsPreview: (preview: PointCloudCrsPreview) => Promise<void>;
+  removePointCloudDataset: (id: string) => void;
+  addFederatedModel: (reference: Project["federatedModels"][number]) => void;
+  updateFederatedModel: (
+    id: string,
+    patch: Partial<
+      Pick<
+        Project["federatedModels"][number],
+        | "translation"
+        | "rotationY"
+        | "visible"
+        | "content"
+        | "sourceChecksum"
+        | "reloadedAt"
+      >
+    >,
+  ) => void;
+  removeFederatedModel: (id: string) => void;
+  createCoordinationIssue: (
+    issue: Project["coordinationIssues"][number],
+  ) => void;
+  updateCoordinationIssue: (
+    id: string,
+    patch: Partial<
+      Pick<
+        Project["coordinationIssues"][number],
+        "status" | "priority" | "assignedTo"
+      >
+    >,
+  ) => void;
+  transitionCoordinationIssue: (
+    id: string,
+    status: Project["coordinationIssues"][number]["status"],
+    role: CollaborationRole,
+    actor: string,
+  ) => boolean;
+  addCoordinationComment: (id: string, author: string, text: string) => void;
+  updatePublishing: (publishing: Project["publishing"]) => void;
   updateSheet: (
     id: string,
-    patch: Partial<Pick<DrawingSheet, "name" | "number" | "revision">>,
+    patch: Partial<
+      Pick<DrawingSheet, "name" | "number" | "revision" | "revisions">
+    >,
   ) => void;
-  addSheetView: (sheetId: string, kind: "plan" | "section") => void;
+  updateSheetView: (
+    sheetId: string,
+    viewId: string,
+    patch: Partial<
+      Pick<
+        SheetView,
+        "scale" | "position" | "size" | "cropCenter" | "locked" | "displayStyle"
+      >
+    >,
+  ) => void;
+  addSheetView: (
+    sheetId: string,
+    kind: "plan" | "section" | "schedule",
+  ) => void;
   createOpening: (
     type: HostedOpening["type"],
     wallId: string,
@@ -260,6 +329,10 @@ type EditorState = {
     ids: string[],
     patch: Partial<Pick<ComponentInstance, "position" | "rotation" | "scale">>,
   ) => void;
+  authorComponent: (
+    operation: ComponentAuthoringOperation,
+  ) =>
+    { ok: true; affectedInstanceIds: string[] } | { ok: false; error: string };
   updateDirectSolidProfile: (id: string, profile: Vec3[]) => void;
   updateComponentSolidProfile: (
     definitionId: string,
@@ -318,29 +391,45 @@ function normalized(project: Project, previousRooms = project.rooms): Project {
     updatedAt: now(),
   };
 }
-const commit = (state: EditorState, project: Project) => ({
-  project: normalized(project, state.project.rooms),
+const applyEditorCommand = (project: Project, command: ModelCommand) =>
+  applyModelTransaction(project, {
+    schemaVersion: 1,
+    source: "user",
+    commands: [command],
+  });
+const commit = (
+  state: EditorState,
+  project: Project,
+  clock: () => number = Date.now,
+) => ({
+  project: finalizeProjectChange(
+    state.project,
+    normalized(project, state.project.rooms),
+    clock,
+  ),
   history: [...state.history, state.project].slice(-50),
   future: [],
 });
-const allIds = (project: Project) =>
-  [
-    ...project.walls,
-    ...project.slabs,
-    ...project.roofs,
-    ...project.openings,
-    ...project.rooms,
-    ...project.stairs,
-    ...project.grids,
-    ...project.columns,
-    ...project.beams,
-    ...project.directSolids,
-    ...project.componentInstances,
-    ...project.dimensions,
-    ...project.annotations,
-    ...project.roomTags,
-    ...project.sectionCallouts,
-  ].map((item) => item.id);
+const withTerrainPoints = (
+  project: Project,
+  terrainPoints: TerrainPoint[],
+): Project => ({
+  ...project,
+  site: {
+    ...(project.site ?? {
+      location: {
+        latitude: 0,
+        longitude: 0,
+        elevation: 0,
+        trueNorth: 0,
+        timeZone: "UTC",
+      },
+      terrainPoints: [],
+    }),
+    terrainPoints,
+  },
+});
+
 function pruneDefinitions(project: Project): Project {
   const used = new Set(
     project.componentInstances.map((item) => item.definitionId),
@@ -695,8 +784,8 @@ function duplicateIds(project: Project, ids: Set<string>) {
   };
 }
 
-export const useEditorStore = create<EditorState>((set) => ({
-  project: initialProject,
+export const useEditorStore = create<EditorState>((set, get) => ({
+  project: createInitialProject(),
   selectedId: null,
   selectedIds: [],
   activeTool: "select",
@@ -718,14 +807,14 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   selectAll: () =>
     set((state) => {
-      const selectedIds = allIds(state.project);
+      const selectedIds = [...editorEntityRegistry(state.project).ids];
       return {
         selectedIds,
         selectedId: selectedIds[selectedIds.length - 1] ?? null,
       };
     }),
   replaceProject: (project) => {
-    const restored = normalizeProject(project);
+    const restored = prepareProjectDocument(project);
     set({
       project: normalized(restored, restored.rooms),
       selectedId: null,
@@ -734,6 +823,15 @@ export const useEditorStore = create<EditorState>((set) => ({
       future: [],
     });
   },
+  replaceProjectUndoable: (project) =>
+    set((state) => {
+      const restored = prepareProjectDocument(project);
+      return {
+        ...commit(state, normalized(restored, restored.rooms)),
+        selectedId: null,
+        selectedIds: [],
+      };
+    }),
   setActiveLevel: (id) =>
     set((state) =>
       state.project.levels.some((item) => item.id === id)
@@ -747,6 +845,50 @@ export const useEditorStore = create<EditorState>((set) => ({
             selectedIds: [],
           }
         : state,
+    ),
+  updateVisualizationCamera: (id, patch) =>
+    set((state) => {
+      const camera = state.project.visualization.cameras.find(
+        (item) => item.id === id,
+      );
+      if (!camera) return state;
+      const updated = { ...camera, ...patch };
+      if (JSON.stringify(updated) === JSON.stringify(camera)) return state;
+      return commit(state, {
+        ...state.project,
+        visualization: {
+          ...state.project.visualization,
+          cameras: state.project.visualization.cameras.map((item) =>
+            item.id === id ? updated : item,
+          ),
+        },
+      });
+    }),
+  updateVisualizationEnvironment: (patch) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        visualization: {
+          ...state.project.visualization,
+          environment: {
+            ...state.project.visualization.environment,
+            ...patch,
+          },
+        },
+      }),
+    ),
+  updateRenderProfile: (id, patch) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        visualization: {
+          ...state.project.visualization,
+          renderProfiles: state.project.visualization.renderProfiles.map(
+            (profile) =>
+              profile.id === id ? { ...profile, ...patch } : profile,
+          ),
+        },
+      }),
     ),
   createLevel: () =>
     set((state) => {
@@ -803,6 +945,29 @@ export const useEditorStore = create<EditorState>((set) => ({
             name: `${item.name} copy`,
             levelId: level.id,
           }));
+      const directSolids = state.project.directSolids
+        .filter((item) => item.levelId === id)
+        .map((item) => {
+          const nextId = crypto.randomUUID();
+          if (item.geometry.recipe.kind === "extrusion")
+            return synchronizeExtrusionGeometry(
+              {
+                ...item,
+                geometry: undefined,
+                id: nextId,
+                name: `${item.name} copy`,
+                levelId: level.id,
+              },
+              nextId,
+            );
+          return {
+            ...item,
+            id: nextId,
+            name: `${item.name} copy`,
+            levelId: level.id,
+            geometry: { ...item.geometry, bodyId: nextId, revision: 1 },
+          };
+        });
       const openings = state.project.openings
         .filter((item) => item.levelId === id && wallMap.has(item.hostWallId))
         .map((item) => ({
@@ -825,10 +990,7 @@ export const useEditorStore = create<EditorState>((set) => ({
           grids: [...state.project.grids, ...copy(state.project.grids)],
           columns: [...state.project.columns, ...copy(state.project.columns)],
           beams: [...state.project.beams, ...copy(state.project.beams)],
-          directSolids: [
-            ...state.project.directSolids,
-            ...copy(state.project.directSolids),
-          ],
+          directSolids: [...state.project.directSolids, ...directSolids],
           componentInstances: [
             ...state.project.componentInstances,
             ...copy(state.project.componentInstances),
@@ -1100,24 +1262,21 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   createProfile: (points) =>
     set((state) => {
-      const profile = normalizeProfile(points);
-      if (!profile) return state;
-      const solid = synchronizeExtrusionGeometry({
-        id: crypto.randomUUID(),
-        name: `Direct solid ${state.project.directSolids.length + 1}`,
-        profile,
-        holes: [],
+      const id = crypto.randomUUID();
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "create_direct_solid",
+        id,
+        profile: points,
         height: 0.2,
-        material: "concrete" as const,
+        material: "concrete",
         levelId: state.project.activeLevelId,
       });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          directSolids: [...state.project.directSolids, solid],
-        }),
-        selectedId: solid.id,
-        selectedIds: [solid.id],
+        ...commit(state, result.project),
+        selectedId: id,
+        selectedIds: [id],
       };
     }),
   createRectangle: (start, end) => {
@@ -1147,64 +1306,64 @@ export const useEditorStore = create<EditorState>((set) => ({
   },
   createPolygonHole: (id, points) =>
     set((state) => {
-      const source = state.project.directSolids.find((item) => item.id === id);
+      const source = editorEntityRegistry(state.project).getAs(
+        "directSolid",
+        id,
+      );
       if (!source) return state;
-      const compound = normalizeCompoundProfile(source.profile, [
-        ...source.holes,
-        points,
-      ]);
-      if (!compound) return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_direct_solid",
+        entityId: id,
+        holes: [...source.holes, points],
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          directSolids: state.project.directSolids.map((item) =>
-            item.id === id ? { ...item, ...compound } : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: id,
         selectedIds: [id],
       };
     }),
   updateDirectSolidHole: (id, holeIndex, points) =>
     set((state) => {
-      const source = state.project.directSolids.find((item) => item.id === id);
+      const source = editorEntityRegistry(state.project).getAs(
+        "directSolid",
+        id,
+      );
       if (!source || !source.holes[holeIndex]) return state;
       const holes = source.holes.map((hole, index) =>
         index === holeIndex ? points : hole,
       );
-      const compound = normalizeCompoundProfile(source.profile, holes);
-      if (
-        !compound ||
-        JSON.stringify(compound.holes) === JSON.stringify(source.holes)
-      )
-        return state;
+      if (JSON.stringify(holes) === JSON.stringify(source.holes)) return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_direct_solid",
+        entityId: id,
+        holes,
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          directSolids: state.project.directSolids.map((item) =>
-            item.id === id ? { ...item, ...compound } : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: id,
         selectedIds: [id],
       };
     }),
   deleteDirectSolidHole: (id, holeIndex) =>
     set((state) => {
-      const source = state.project.directSolids.find((item) => item.id === id);
+      const source = editorEntityRegistry(state.project).getAs(
+        "directSolid",
+        id,
+      );
       if (!source || !source.holes[holeIndex]) return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_direct_solid",
+        entityId: id,
+        holes: source.holes.filter((_, index) => index !== holeIndex),
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          directSolids: state.project.directSolids.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  holes: item.holes.filter((_, index) => index !== holeIndex),
-                }
-              : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: id,
         selectedIds: [id],
       };
@@ -1219,27 +1378,17 @@ export const useEditorStore = create<EditorState>((set) => ({
       const holes = source.holes.map((hole, index) =>
         index === holeIndex ? points : hole,
       );
-      const compound = normalizeCompoundProfile(source.profile, holes);
-      if (
-        !compound ||
-        JSON.stringify(compound.holes) === JSON.stringify(source.holes)
-      )
-        return state;
+      if (JSON.stringify(holes) === JSON.stringify(source.holes)) return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_component_solid",
+        definitionId,
+        solidId,
+        holes,
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          componentDefinitions: state.project.componentDefinitions.map(
-            (item) =>
-              item.id === definitionId
-                ? {
-                    ...item,
-                    solids: item.solids.map((solid) =>
-                      solid.id === solidId ? { ...solid, ...compound } : solid,
-                    ),
-                  }
-                : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: state.selectedId,
         selectedIds: state.selectedIds,
       };
@@ -1251,28 +1400,16 @@ export const useEditorStore = create<EditorState>((set) => ({
       );
       const source = definition?.solids.find((item) => item.id === solidId);
       if (!source || !source.holes[holeIndex]) return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_component_solid",
+        definitionId,
+        solidId,
+        holes: source.holes.filter((_, index) => index !== holeIndex),
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          componentDefinitions: state.project.componentDefinitions.map(
-            (item) =>
-              item.id === definitionId
-                ? {
-                    ...item,
-                    solids: item.solids.map((solid) =>
-                      solid.id === solidId
-                        ? {
-                            ...solid,
-                            holes: solid.holes.filter(
-                              (_, index) => index !== holeIndex,
-                            ),
-                          }
-                        : solid,
-                    ),
-                  }
-                : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: state.selectedId,
         selectedIds: state.selectedIds,
       };
@@ -1335,6 +1472,455 @@ export const useEditorStore = create<EditorState>((set) => ({
         selectedIds: [callout.id],
       };
     }),
+  updateSite: (patch) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        site: {
+          ...(state.project.site ?? {
+            location: {
+              latitude: 0,
+              longitude: 0,
+              elevation: 0,
+              trueNorth: 0,
+              timeZone: "UTC",
+            },
+            terrainPoints: [],
+          }),
+          location: {
+            ...(state.project.site?.location ?? {
+              latitude: 0,
+              longitude: 0,
+              elevation: 0,
+              trueNorth: 0,
+              timeZone: "UTC",
+            }),
+            ...patch,
+          },
+        },
+      }),
+    ),
+  updateGeoreference: (georeference) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        site: {
+          ...(state.project.site ?? {
+            location: {
+              latitude: 0,
+              longitude: 0,
+              elevation: 0,
+              trueNorth: 0,
+              timeZone: "UTC",
+            },
+            terrainPoints: [],
+          }),
+          georeference,
+        },
+      }),
+    ),
+  updateSiteAnalysisInstant: (analysisInstant) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        site: {
+          ...(state.project.site ?? {
+            location: {
+              latitude: 0,
+              longitude: 0,
+              elevation: 0,
+              trueNorth: 0,
+              timeZone: "UTC",
+            },
+            terrainPoints: [],
+          }),
+          analysisInstant,
+        },
+      }),
+    ),
+  applyCoordinationIssueImport: (issues) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        coordinationIssues: structuredClone(issues),
+      }),
+    ),
+  addIdsValidationRun: (run) =>
+    set((state) =>
+      state.project.idsValidationRuns.some(({ id }) => id === run.id)
+        ? state
+        : commit(state, {
+            ...state.project,
+            idsValidationRuns: [...state.project.idsValidationRuns, run],
+          }),
+    ),
+  replaceTerrainPoints: (points) =>
+    set((state) =>
+      commit(state, withTerrainPoints(state.project, structuredClone(points))),
+    ),
+  addTerrainPoint: (point) => {
+    const current = get();
+    const result = addTerrainPoint(
+      current.project.site?.terrainPoints ?? [],
+      point,
+    );
+    set((state) =>
+      commit(state, withTerrainPoints(state.project, result.points)),
+    );
+    return result;
+  },
+  updateTerrainPoint: (id, position) => {
+    const current = get();
+    const result = updateTerrainPoint(
+      current.project.site?.terrainPoints ?? [],
+      id,
+      position,
+    );
+    set((state) =>
+      commit(state, withTerrainPoints(state.project, result.points)),
+    );
+    return result;
+  },
+  removeTerrainPoint: (id) => {
+    const current = get();
+    const result = removeTerrainPoint(
+      current.project.site?.terrainPoints ?? [],
+      id,
+    );
+    set((state) =>
+      commit(state, withTerrainPoints(state.project, result.points)),
+    );
+    return result;
+  },
+  flattenTerrainRegion: (
+    center,
+    radius,
+    elevation,
+    falloff,
+    minimumAffected,
+  ) => {
+    const current = get();
+    const result = flattenTerrainRegion(
+      current.project.site?.terrainPoints ?? [],
+      center,
+      radius,
+      elevation,
+      falloff,
+      minimumAffected,
+    );
+    set((state) =>
+      commit(state, withTerrainPoints(state.project, result.points)),
+    );
+    return result;
+  },
+  gradeTerrainCorridor: (
+    start,
+    end,
+    startElevation,
+    endElevation,
+    width,
+    minimumAffected,
+  ) => {
+    const current = get();
+    const result = gradeTerrainCorridor(
+      current.project.site?.terrainPoints ?? [],
+      start,
+      end,
+      startElevation,
+      endElevation,
+      width,
+      minimumAffected,
+    );
+    set((state) =>
+      commit(state, withTerrainPoints(state.project, result.points)),
+    );
+    return result;
+  },
+  createRoad: (road) => {
+    if (validateRoadCorridor(road).length)
+      throw new Error(validateRoadCorridor(road).join("; "));
+    const copy = structuredClone(road);
+    set((state) => {
+      if (state.project.roads.some(({ id }) => id === copy.id))
+        throw new Error(`Road ID already exists: ${copy.id}`);
+      return commit(state, {
+        ...state.project,
+        roads: [...state.project.roads, copy],
+      });
+    });
+  },
+  updateRoad: (id, road) => {
+    if (id !== road.id) throw new Error("Road ID is immutable");
+    if (validateRoadCorridor(road).length)
+      throw new Error(validateRoadCorridor(road).join("; "));
+    const copy = structuredClone(road);
+    set((state) => {
+      if (!state.project.roads.some((item) => item.id === id))
+        throw new Error(`Road not found: ${id}`);
+      return commit(state, {
+        ...state.project,
+        roads: state.project.roads.map((item) =>
+          item.id === id ? copy : item,
+        ),
+      });
+    });
+  },
+  removeRoad: (id) =>
+    set((state) => {
+      if (!state.project.roads.some((road) => road.id === id))
+        throw new Error(`Road not found: ${id}`);
+      return commit(state, {
+        ...state.project,
+        roads: state.project.roads.filter((road) => road.id !== id),
+      });
+    }),
+  previewRoadGrading: (id) => {
+    const state = get(),
+      road = state.project.roads.find((item) => item.id === id);
+    if (!road) throw new Error(`Road not found: ${id}`);
+    return previewRoadGrading(
+      road,
+      state.project.site?.terrainPoints ?? [],
+      state.project.updatedAt,
+    );
+  },
+  applyRoadGrading: (preview) =>
+    set((state) => {
+      const road = state.project.roads.find(
+        (item) => item.id === preview.roadId,
+      );
+      if (!road) throw new Error(`Road not found: ${preview.roadId}`);
+      const terrain = state.project.site?.terrainPoints ?? [];
+      return commit(
+        state,
+        withTerrainPoints(
+          state.project,
+          applyRoadGradingPreview(
+            state.project.updatedAt,
+            road,
+            terrain,
+            preview,
+          ),
+        ),
+      );
+    }),
+  addPointCloudDataset: (dataset) =>
+    set((state) =>
+      state.project.pointCloudDatasets.some(({ id }) => id === dataset.id)
+        ? state
+        : commit(state, {
+            ...state.project,
+            pointCloudDatasets: [...state.project.pointCloudDatasets, dataset],
+          }),
+    ),
+  updatePointCloudDataset: (id, patch) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        pointCloudDatasets: state.project.pointCloudDatasets.map((dataset) =>
+          dataset.id === id ? { ...dataset, ...patch } : dataset,
+        ),
+      }),
+    ),
+  applyPointCloudIcp: (preview) =>
+    set((state) => {
+      const source = state.project.pointCloudDatasets.find(
+        ({ id }) => id === preview.sourceDatasetId,
+      );
+      const target = state.project.pointCloudDatasets.find(
+        ({ id }) => id === preview.targetDatasetId,
+      );
+      if (!source || !target)
+        throw new Error("ICP preview datasets are no longer available");
+      const applied = applyPointCloudIcpPreview(source, target, preview);
+      return commit(state, {
+        ...state.project,
+        pointCloudDatasets: state.project.pointCloudDatasets.map((dataset) =>
+          dataset.id === source.id ? applied : dataset,
+        ),
+      });
+    }),
+  applyPointCloudCrsPreview: async (preview) => {
+    const before = get();
+    const dataset = before.project.pointCloudDatasets.find(
+      ({ id }) => id === preview.datasetId,
+    );
+    if (!dataset) throw new Error("CRS preview dataset is no longer available");
+    if (
+      preview.schemaVersion !== 1 ||
+      preview.sourceSha256 !== (await pointCloudSourceSha256(dataset))
+    )
+      throw new Error("CRS preview is stale; the source dataset changed");
+    if (
+      preview.pointCount !== dataset.pointCount ||
+      preview.positions.length !== dataset.pointCount * 3 ||
+      preview.outputSha256 !== (await sha256Canonical(preview.positions))
+    )
+      throw new Error("CRS preview output binding is invalid");
+    const minimum = preview.positions.slice(0, 3) as [number, number, number];
+    const maximum = [...minimum] as [number, number, number];
+    if (!minimum.every(Number.isFinite))
+      throw new Error("CRS preview contains non-finite coordinates");
+    for (let index = 3; index < preview.positions.length; index += 3)
+      for (let axis = 0; axis < 3; axis += 1) {
+        const value = preview.positions[index + axis];
+        if (!Number.isFinite(value))
+          throw new Error("CRS preview contains non-finite coordinates");
+        minimum[axis] = Math.min(minimum[axis], value);
+        maximum[axis] = Math.max(maximum[axis], value);
+      }
+    set((state) => {
+      const current = state.project.pointCloudDatasets.find(
+        ({ id }) => id === preview.datasetId,
+      );
+      if (!current || current !== dataset)
+        throw new Error("CRS preview is stale; the source dataset changed");
+      return commit(state, {
+        ...state.project,
+        pointCloudDatasets: state.project.pointCloudDatasets.map((item) =>
+          item.id === preview.datasetId
+            ? {
+                ...item,
+                positions: preview.positions,
+                bounds: { minimum, maximum },
+                coordinateReferenceSystem: preview.targetCrs,
+                crsAdapterProvenance: preview.provenance,
+              }
+            : item,
+        ),
+      });
+    });
+  },
+  removePointCloudDataset: (id) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        pointCloudDatasets: state.project.pointCloudDatasets.filter(
+          (dataset) => dataset.id !== id,
+        ),
+      }),
+    ),
+  updateClimateSummary: (climateSummary) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        site: {
+          ...(state.project.site ?? {
+            location: {
+              latitude: 0,
+              longitude: 0,
+              elevation: 0,
+              trueNorth: 0,
+              timeZone: "UTC",
+            },
+            terrainPoints: [],
+          }),
+          climateSummary,
+        },
+      }),
+    ),
+  addFederatedModel: (reference) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        federatedModels: [...state.project.federatedModels, reference],
+      }),
+    ),
+  updateFederatedModel: (id, patch) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        federatedModels: state.project.federatedModels.map((reference) =>
+          reference.id === id ? { ...reference, ...patch } : reference,
+        ),
+      }),
+    ),
+  removeFederatedModel: (id) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        federatedModels: state.project.federatedModels.filter(
+          (reference) => reference.id !== id,
+        ),
+      }),
+    ),
+  createCoordinationIssue: (issue) =>
+    set((state) =>
+      state.project.coordinationIssues.some(({ id }) => id === issue.id)
+        ? state
+        : commit(state, {
+            ...state.project,
+            coordinationIssues: [
+              ...state.project.coordinationIssues,
+              {
+                ...issue,
+                revision: issue.revision ?? 0,
+                events: issue.events ?? [],
+              },
+            ],
+          }),
+    ),
+  updateCoordinationIssue: (id, patch) =>
+    set((state) => {
+      const { status: _status, ...metadata } = patch;
+      if (
+        !state.project.coordinationIssues.some((issue) => issue.id === id) ||
+        !Object.keys(metadata).length
+      )
+        return state;
+      return commit(state, {
+        ...state.project,
+        coordinationIssues: state.project.coordinationIssues.map((issue) =>
+          issue.id === id
+            ? { ...issue, ...metadata, updatedAt: new Date().toISOString() }
+            : issue,
+        ),
+      });
+    }),
+  transitionCoordinationIssue: (id, status, role, actor) => {
+    let accepted = false;
+    set((state) => {
+      const current = state.project.coordinationIssues.find(
+        (issue) => issue.id === id,
+      );
+      if (!current) return state;
+      const result = transitionIssue(current, status, role, actor);
+      if (!result.ok) return state;
+      accepted = true;
+      return commit(state, {
+        ...state.project,
+        coordinationIssues: state.project.coordinationIssues.map((issue) =>
+          issue.id === id ? result.issue : issue,
+        ),
+      });
+    });
+    return accepted;
+  },
+  addCoordinationComment: (id, author, text) =>
+    set((state) =>
+      commit(state, {
+        ...state.project,
+        coordinationIssues: state.project.coordinationIssues.map((issue) =>
+          issue.id === id
+            ? {
+                ...issue,
+                updatedAt: new Date().toISOString(),
+                comments: [
+                  ...issue.comments,
+                  {
+                    id: crypto.randomUUID(),
+                    author,
+                    text,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+              }
+            : issue,
+        ),
+      }),
+    ),
+  updatePublishing: (publishing) =>
+    set((state) => commit(state, { ...state.project, publishing })),
   updateSheet: (id, patch) =>
     set((state) =>
       commit(state, {
@@ -1344,7 +1930,7 @@ export const useEditorStore = create<EditorState>((set) => ({
         ),
       }),
     ),
-  addSheetView: (sheetId, kind) =>
+  updateSheetView: (sheetId, viewId, patch) =>
     set((state) =>
       commit(state, {
         ...state.project,
@@ -1352,24 +1938,103 @@ export const useEditorStore = create<EditorState>((set) => ({
           sheet.id === sheetId
             ? {
                 ...sheet,
-                views: [
-                  ...sheet.views,
-                  {
-                    id: crypto.randomUUID(),
-                    name: `${state.project.level.name} ${kind}`,
-                    kind,
-                    levelId: state.project.activeLevelId,
-                    scale: 100,
-                    position: [kind === "plan" ? 20 : 220, 20],
-                    size: [kind === "plan" ? 180 : 160, 180],
-                    ...(kind === "section" ? { sectionX: 0 } : {}),
-                  },
-                ],
+                views: sheet.views.map((view) =>
+                  view.id === viewId ? { ...view, ...patch } : view,
+                ),
               }
             : sheet,
         ),
       }),
     ),
+  addSheetView: (sheetId, kind) =>
+    set((state) => {
+      const sheet = state.project.sheets.find((item) => item.id === sheetId);
+      if (!sheet) return state;
+      const placements: Array<[[number, number], [number, number]]> =
+        kind === "schedule"
+          ? [
+              [
+                [18, 20],
+                [365, 210],
+              ],
+              [
+                [18, 20],
+                [180, 210],
+              ],
+              [
+                [205, 20],
+                [178, 210],
+              ],
+            ]
+          : [
+              [
+                [15, 18],
+                [185, 170],
+              ],
+              [
+                [210, 18],
+                [185, 170],
+              ],
+              [
+                [15, 195],
+                [220, 45],
+              ],
+              [
+                [300, 20],
+                [100, 210],
+              ],
+            ];
+      const overlaps = (position: [number, number], size: [number, number]) =>
+        sheet.views.some(
+          (view) =>
+            position[0] < view.position[0] + view.size[0] &&
+            position[0] + size[0] > view.position[0] &&
+            position[1] < view.position[1] + view.size[1] &&
+            position[1] + size[1] > view.position[1],
+        );
+      const placement = placements.find(
+        ([position, size]) => !overlaps(position, size),
+      );
+      if (!placement) return state;
+      const [position, size] = placement;
+      const callout = state.project.sectionCallouts.find(
+        (item) => item.levelId === state.project.activeLevelId,
+      );
+      return commit(state, {
+        ...state.project,
+        sheets: state.project.sheets.map((item) =>
+          item.id === sheetId
+            ? {
+                ...item,
+                views: [
+                  ...item.views,
+                  {
+                    id: crypto.randomUUID(),
+                    name:
+                      kind === "schedule"
+                        ? "Project quantity takeoff"
+                        : `${state.project.level.name} ${kind}`,
+                    kind,
+                    levelId: state.project.activeLevelId,
+                    scale: 100,
+                    position,
+                    size,
+                    ...(kind === "section"
+                      ? {
+                          ...(callout ? { sectionCalloutId: callout.id } : {}),
+                          sectionX: 0,
+                        }
+                      : {}),
+                    ...(kind === "schedule"
+                      ? { scheduleScope: "project" as const }
+                      : {}),
+                  },
+                ],
+              }
+            : item,
+        ),
+      });
+    }),
   createOpening: (type, hostWallId, offset) =>
     set((state) => {
       if (!state.project.walls.some((item) => item.id === hostWallId))
@@ -1398,6 +2063,16 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   updateEntity: (id, patch) =>
     set((state) => {
+      const directSolid = editorEntityRegistry(state.project).getAs(
+        "directSolid",
+        id,
+      );
+      if (
+        directSolid &&
+        "height" in patch &&
+        directSolid.geometry.recipe.kind !== "extrusion"
+      )
+        return state;
       const project = {
         ...state.project,
         walls: state.project.walls.map((item) =>
@@ -1427,9 +2102,13 @@ export const useEditorStore = create<EditorState>((set) => ({
         beams: state.project.beams.map((item) =>
           item.id === id ? ({ ...item, ...patch } as Beam) : item,
         ),
-        directSolids: state.project.directSolids.map((item) =>
-          item.id === id ? ({ ...item, ...patch } as DirectSolid) : item,
-        ),
+        directSolids: state.project.directSolids.map((item) => {
+          if (item.id !== id) return item;
+          const updated = { ...item, ...patch } as DirectSolid;
+          return "height" in patch && item.geometry.recipe.kind === "extrusion"
+            ? synchronizeExtrusionGeometry(updated)
+            : updated;
+        }),
         componentInstances: state.project.componentInstances.map((item) =>
           item.id === id ? ({ ...item, ...patch } as ComponentInstance) : item,
         ),
@@ -1581,8 +2260,9 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   duplicateComponentInstance: (id) =>
     set((state) => {
-      const source = state.project.componentInstances.find(
-        (item) => item.id === id,
+      const source = editorEntityRegistry(state.project).getAs(
+        "componentInstance",
+        id,
       );
       if (!source) return state;
       const instance: ComponentInstance = {
@@ -1602,8 +2282,9 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   explodeComponentInstance: (id) =>
     set((state) => {
-      const instance = state.project.componentInstances.find(
-        (item) => item.id === id,
+      const instance = editorEntityRegistry(state.project).getAs(
+        "componentInstance",
+        id,
       );
       const definition = state.project.componentDefinitions.find(
         (item) => item.id === instance?.definitionId,
@@ -1611,21 +2292,14 @@ export const useEditorStore = create<EditorState>((set) => ({
       if (!instance || !definition) return state;
       const cosine = Math.cos(instance.rotation);
       const sine = Math.sin(instance.rotation);
-      const solids: DirectSolid[] = definition.solids.map((solid) => ({
-        ...solid,
-        id: crypto.randomUUID(),
-        name: `${solid.name} exploded`,
-        profile: solid.profile.map((point) => {
-          const x = point[0] * instance.scale[0];
-          const z = point[2] * instance.scale[2];
-          return [
-            instance.position[0] + x * cosine + z * sine,
-            0,
-            instance.position[2] - x * sine + z * cosine,
-          ];
-        }),
-        holes: solid.holes.map((hole) =>
-          hole.map((point) => {
+      const solids: DirectSolid[] = definition.solids.map((solid) => {
+        const id = crypto.randomUUID();
+        return synchronizeExtrusionGeometry({
+          ...solid,
+          geometry: undefined,
+          id,
+          name: `${solid.name} exploded`,
+          profile: solid.profile.map((point) => {
             const x = point[0] * instance.scale[0];
             const z = point[2] * instance.scale[2];
             return [
@@ -1634,10 +2308,21 @@ export const useEditorStore = create<EditorState>((set) => ({
               instance.position[2] - x * sine + z * cosine,
             ];
           }),
-        ),
-        height: solid.height * instance.scale[1],
-        levelId: instance.levelId,
-      }));
+          holes: solid.holes.map((hole) =>
+            hole.map((point) => {
+              const x = point[0] * instance.scale[0];
+              const z = point[2] * instance.scale[2];
+              return [
+                instance.position[0] + x * cosine + z * sine,
+                0,
+                instance.position[2] - x * sine + z * cosine,
+              ];
+            }),
+          ),
+          height: solid.height * instance.scale[1],
+          levelId: instance.levelId,
+        });
+      });
       const project = pruneDefinitions({
         ...state.project,
         directSolids: [...state.project.directSolids, ...solids],
@@ -1669,23 +2354,47 @@ export const useEditorStore = create<EditorState>((set) => ({
         selectedIds: state.selectedIds,
       };
     }),
+  authorComponent: (operation) => {
+    let result:
+      | { ok: true; affectedInstanceIds: string[] }
+      | { ok: false; error: string } = { ok: false, error: "Authoring failed" };
+    set((state) => {
+      try {
+        const preview = previewComponentAuthoring(state.project, operation);
+        result = { ok: true, affectedInstanceIds: preview.affectedInstanceIds };
+        return {
+          ...commit(state, preview.project),
+          selectedId: state.selectedId,
+          selectedIds: state.selectedIds,
+        };
+      } catch (error) {
+        result = {
+          ok: false,
+          error: error instanceof Error ? error.message : "Authoring failed",
+        };
+        return state;
+      }
+    });
+    return result;
+  },
   updateDirectSolidProfile: (id, points) =>
     set((state) => {
-      const source = state.project.directSolids.find((item) => item.id === id);
+      const source = editorEntityRegistry(state.project).getAs(
+        "directSolid",
+        id,
+      );
       if (!source) return state;
-      const compound = normalizeCompoundProfile(points, source.holes);
-      if (
-        !compound ||
-        JSON.stringify(compound.profile) === JSON.stringify(source.profile)
-      )
+      if (JSON.stringify(points) === JSON.stringify(source.profile))
         return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_direct_solid",
+        entityId: id,
+        profile: points,
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          directSolids: state.project.directSolids.map((item) =>
-            item.id === id ? { ...item, ...compound } : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: id,
         selectedIds: [id],
       };
@@ -1697,27 +2406,18 @@ export const useEditorStore = create<EditorState>((set) => ({
       );
       const source = definition?.solids.find((item) => item.id === solidId);
       if (!source) return state;
-      const compound = normalizeCompoundProfile(points, source.holes);
-      if (
-        !compound ||
-        JSON.stringify(compound.profile) === JSON.stringify(source.profile)
-      )
+      if (JSON.stringify(points) === JSON.stringify(source.profile))
         return state;
+      const result = applyEditorCommand(state.project, {
+        schemaVersion: 1,
+        type: "edit_component_solid",
+        definitionId,
+        solidId,
+        profile: points,
+      });
+      if (!result.ok) return state;
       return {
-        ...commit(state, {
-          ...state.project,
-          componentDefinitions: state.project.componentDefinitions.map(
-            (item) =>
-              item.id === definitionId
-                ? {
-                    ...item,
-                    solids: item.solids.map((solid) =>
-                      solid.id === solidId ? { ...solid, ...compound } : solid,
-                    ),
-                  }
-                : item,
-          ),
-        }),
+        ...commit(state, result.project),
         selectedId: state.selectedId,
         selectedIds: state.selectedIds,
       };
@@ -1726,8 +2426,9 @@ export const useEditorStore = create<EditorState>((set) => ({
     let committed = false;
     set((state) => {
       if (state.selectedIds.length !== 2) return state;
+      const registry = editorEntityRegistry(state.project);
       const operands = state.selectedIds.map((id) =>
-        state.project.directSolids.find((solid) => solid.id === id),
+        registry.getAs("directSolid", id),
       );
       if (
         !operands[0] ||
@@ -1763,11 +2464,47 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((state) => {
       outcome = applyModelTransaction(state.project, transaction);
       if (!outcome.ok) return state;
+      let nextProject = outcome.project;
+      if (transaction.source === "ai") {
+        const appliedAt = nextProjectRevision(state.project.updatedAt);
+        nextProject = {
+          ...nextProject,
+          aiAuditRecords: [
+            ...nextProject.aiAuditRecords,
+            {
+              id: crypto.randomUUID(),
+              label: transaction.label?.trim() || "AI model transaction",
+              source: "ai",
+              appliedAt,
+              baseRevision: state.project.updatedAt,
+              resultingRevision: appliedAt,
+              commandTypes: transaction.commands.map((command) => command.type),
+              affectedIds: outcome.affectedIds,
+              ...(transaction.aiImageProvenance?.length
+                ? { imageProvenance: transaction.aiImageProvenance }
+                : {}),
+            },
+          ],
+        };
+      }
       return {
-        ...commit(state, outcome.project),
+        ...commit(
+          state,
+          nextProject,
+          transaction.source === "ai"
+            ? () =>
+                Date.parse(
+                  nextProject.aiAuditRecords[
+                    nextProject.aiAuditRecords.length - 1
+                  ].resultingRevision,
+                )
+            : Date.now,
+        ),
         selectedId: outcome.affectedIds[outcome.affectedIds.length - 1] ?? null,
         selectedIds: outcome.affectedIds.filter((id) =>
-          allIds(outcome.ok ? outcome.project : state.project).includes(id),
+          editorEntityRegistry(
+            outcome.ok ? outcome.project : state.project,
+          ).has(id),
         ),
       };
     });
@@ -1778,7 +2515,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const previous = state.history[state.history.length - 1];
       return previous
         ? {
-            project: previous,
+            project: finalizeProjectChange(state.project, previous),
             history: state.history.slice(0, -1),
             future: [state.project, ...state.future],
             selectedId: null,
@@ -1791,7 +2528,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const next = state.future[0];
       return next
         ? {
-            project: next,
+            project: finalizeProjectChange(state.project, next),
             history: [...state.history, state.project],
             future: state.future.slice(1),
             selectedId: null,

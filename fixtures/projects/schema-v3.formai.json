@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 3,
+  "id": "compatibility-golden",
+  "name": "Compatibility Golden Project",
+  "units": "metric",
+  "level": {
+    "id": "level-ground",
+    "name": "Ground",
+    "elevation": 0
+  },
+  "levels": [
+    {
+      "id": "level-ground",
+      "name": "Ground",
+      "elevation": 0
+    }
+  ],
+  "activeLevelId": "level-ground",
+  "bimTypes": [],
+  "propertySets": [],
+  "walls": [
+    {
+      "id": "wall-1",
+      "name": "Golden wall",
+      "start": [0, 0, 0],
+      "end": [4, 0, 0],
+      "height": 3,
+      "thickness": 0.2,
+      "material": "concrete",
+      "levelId": "level-ground"
+    }
+  ],
+  "slabs": [],
+  "roofs": [],
+  "openings": [],
+  "rooms": [],
+  "stairs": [],
+  "grids": [],
+  "columns": [],
+  "beams": [],
+  "directSolids": [],
+  "componentDefinitions": [],
+  "componentInstances": [],
+  "dimensions": [],
+  "annotations": [],
+  "roomTags": [],
+  "sectionCallouts": [],
+  "federatedModels": [],
+  "coordinationIssues": [],
+  "aiAuditRecords": [],
+  "idsValidationRuns": [],
+  "pointCloudDatasets": [],
+  "roads": [],
+  "authoring": {
+    "version": 1,
+    "tags": [],
+    "scenes": [],
+    "style": {},
+    "sectionPlanes": [],
+    "embeddedAssets": []
+  },
+  "site": {
+    "location": {
+      "latitude": 0,
+      "longitude": 0,
+      "elevation": 0,
+      "trueNorth": 0,
+      "timeZone": "UTC"
+    },
+    "terrainPoints": [
+      {
+        "id": "terrain-1",
+        "position": [0, 0, 0]
+      }
+    ]
+  },
+  "publishing": {
+    "activeProfileId": "profile-iso-a3",
+    "profiles": [
+      {
+        "id": "profile-iso-a3",
+        "name": "ISO A3 office standard",
+        "titleBlockTemplateId": "title-block-iso-a3",
+        "titleBlockTemplateName": "ISO A3 landscape",
+        "paper": {
+          "widthMm": 420,
+          "heightMm": 297,
+          "marginsMm": {
+            "top": 10,
+            "right": 10,
+            "bottom": 10,
+            "left": 10
+          }
+        },
+        "requiredMetadata": ["projectNumber", "client", "author"],
+        "metadata": {
+          "projectNumber": "UNASSIGNED",
+          "client": "UNASSIGNED",
+          "author": "UNASSIGNED"
+        }
+      }
+    ]
+  },
+  "drawingIssues": [],
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "number": "A-101",
+      "name": "Plans and sections",
+      "paper": "A3",
+      "revision": "00",
+      "views": [
+        {
+          "id": "view-1",
+          "name": "Ground floor plan",
+          "kind": "plan",
+          "levelId": "level-ground",
+          "scale": 100,
+          "position": [20, 20],
+          "size": [270, 220]
+        }
+      ]
+    }
+  ],
+  "visualization": {
+    "activeCameraId": "camera-default",
+    "cameras": [
+      {
+        "id": "camera-default",
+        "name": "Default perspective",
+        "position": [12.5, 7.4, 14.5],
+        "target": [0, 2.45, 0.15],
+        "fieldOfView": 44
+      }
+    ],
+    "environment": {
+      "environmentAssetId": "farm-field-puresky",
+      "rotation": 1.0681415022205298,
+      "intensity": 0.85,
+      "sunDirection": [-0.52, -0.78, -0.34],
+      "sunIntensity": 2.2,
+      "skyIntensity": 0.85,
+      "exposure": 0
+    },
+    "renderProfiles": [
+      {
+        "id": "preview",
+        "name": "Preview",
+        "width": 960,
+        "height": 540,
+        "sampleLimit": 16,
+        "maxPathDepth": 6,
+        "denoise": true,
+        "progressiveIntervalMs": 750,
+        "backend": "auto"
+      },
+      {
+        "id": "final",
+        "name": "Photoreal Final",
+        "width": 3840,
+        "height": 2160,
+        "sampleLimit": 512,
+        "maxPathDepth": 16,
+        "denoise": true,
+        "progressiveIntervalMs": 3000,
+        "backend": "auto"
+      }
+    ],
+    "activeRenderProfileId": "preview",
+    "materialBindings": [
+      {
+        "sourceMaterial": "plaster",
+        "visualMaterialId": "plaster"
+      },
+      {
+        "sourceMaterial": "concrete",
+        "visualMaterialId": "concrete"
+      },
+      {
+        "sourceMaterial": "timber",
+        "visualMaterialId": "timber"
+      },
+      {
+        "sourceMaterial": "steel",
+        "visualMaterialId": "steel"
+      }
+    ],
+    "lights": [],
+    "assetInstances": []
+  },
+  "skpScene": {
+    "version": 1,
+    "tags": [
+      {
+        "id": "skp-tag-untagged",
+        "name": "Untagged",
+        "visible": true
+      }
+    ],
+    "definitions": [],
+    "roots": [],
+    "pages": [],
+    "styles": [],
+    "sectionPlanes": [],
+    "materialMappings": []
+  },
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}

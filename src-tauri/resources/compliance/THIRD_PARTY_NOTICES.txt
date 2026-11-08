@@ -19,8 +19,12 @@ LuxCoreRender 2.11.2 — Apache-2.0 (separately replaceable rendering runtime)
 Intel Embree 4.4.1 — Apache-2.0 (LuxCore CPU ray-tracing runtime)
 Intel Open Image Denoise 2.5.0 — Apache-2.0 (LuxCore integrated denoising runtime)
 oneTBB 2023.0.0 — Apache-2.0 (LuxCore task runtime)
+Poly Haven starter textures and Farm Field (Pure Sky) HDRI — CC0-1.0
 
-Exact npm, Cargo, and staged-runtime versions are recorded by scripts/generate-sbom.mjs in a CycloneDX SBOM. AI model weights are never silently bundled: staging requires source and license provenance plus a SHA-256 hash.
+VISUAL ASSET NOTICE
+FORM/AI Studio bundles pinned 1K material maps and an HDR environment from Poly Haven under CC0-1.0. Exact source asset pages, authors, upstream MD5 values, local SHA-256 values, and file sizes are recorded in public/assets/visual/provenance.json. Poly Haven: https://polyhaven.com — license: https://polyhaven.com/license
+
+Exact npm, Cargo, staged-runtime, and visual-asset versions are recorded by scripts/generate-sbom.mjs in a CycloneDX SBOM. AI model weights are never silently bundled: staging requires source and license provenance plus a SHA-256 hash.
 
 LUXCORE RENDER NOTICE
 FORM/AI Studio distributes LuxCoreRender as a separately replaceable native worker runtime. The packaged render directory includes LuxCoreRender 2.11.2, Embree 4.4.1, Intel Open Image Denoise 2.5.0, and oneTBB 2023.0.0 binaries under Apache-2.0, plus the full Apache license, this notice, per-file SHA-256 provenance, and the runtime checksum manifest.

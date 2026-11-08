@@ -1,0 +1,30 @@
+{
+  "projectId": "openbim-conformance-project",
+  "issue": {
+    "id": "synthetic-bcf",
+    "title": "Synthetic coordination issue",
+    "description": "Original in-repository fixture",
+    "status": "open",
+    "priority": "medium",
+    "assignedTo": "",
+    "comments": [],
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "viewpoint": {
+      "id": "orthogonal",
+      "name": "Plan",
+      "position": [1, 8, 2],
+      "target": [1, 0, 2],
+      "fieldOfView": 44,
+      "projection": "orthogonal",
+      "viewToWorldScale": 25,
+      "upVector": [0, 0, -1]
+    },
+    "components": {
+      "selection": ["wall-1", "beam-1"],
+      "visibility": { "defaultVisibility": false, "exceptions": ["wall-1"] },
+      "coloring": [{ "color": "FF000080", "components": ["beam-1"] }]
+    },
+    "snapshot": { "mimeType": "image/png", "data": "iVBORw0KGgoAAAAA" }
+  }
+}

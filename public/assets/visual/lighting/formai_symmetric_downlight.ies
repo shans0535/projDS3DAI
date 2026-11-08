@@ -1,0 +1,15 @@
+IESNA:LM-63-2002
+[TEST] FORMAI-SYMMETRIC-DOWNLIGHT-001
+[TESTLAB] FORM AI Studio deterministic fixture
+[ISSUEDATE] 2026-10-24
+[MANUFAC] FORM AI Studio
+[LUMCAT] formai-symmetric-downlight
+[LUMINAIRE] Symmetric recessed architectural downlight
+[LAMPCAT] Integrated LED
+[LAMP] 3000K LED
+TILT=NONE
+1 1000 1 9 1 1 2 0.12 0.12 0.05
+1 1 10
+0 10 20 30 40 50 60 75 90
+0
+1000 970 880 750 590 410 250 90 0

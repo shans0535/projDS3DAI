@@ -1,0 +1,191 @@
+﻿{
+    "schemaVersion":  1,
+    "provider":  "Poly Haven",
+    "providerUrl":  "https://polyhaven.com",
+    "license":  "CC0-1.0",
+    "licenseUrl":  "https://polyhaven.com/license",
+    "apiAccessedAt":  "2026-10-23T15:28:17Z",
+    "assets":  [
+                   {
+                       "id":  "plastered_wall_05",
+                       "target":  "plaster",
+                       "name":  "Plastered Wall 05",
+                       "type":  "texture",
+                       "source":  "https://polyhaven.com/a/plastered_wall_05",
+                       "authors":  {
+                                       "Charlotte Baglioni":  "All"
+                                   },
+                       "dimensions":  [
+                                          2000,
+                                          2000
+                                      ],
+                       "files":  [
+                                     {
+                                         "role":  "Diffuse",
+                                         "path":  "public/assets/visual/plaster/albedo.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/plastered_wall_05/plastered_wall_05_diff_1k.jpg",
+                                         "upstreamMd5":  "b3802ea845531b87adaa61ae23a0ed27",
+                                         "sha256":  "b10e2fc12c6f6bb8a355fe7c5d6eab19222337414ce055df0701e75f5f603764",
+                                         "bytes":  557082
+                                     },
+                                     {
+                                         "role":  "nor_gl",
+                                         "path":  "public/assets/visual/plaster/normal.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/plastered_wall_05/plastered_wall_05_nor_gl_1k.jpg",
+                                         "upstreamMd5":  "0aa2e198b82e3b0d5705f39a510f1041",
+                                         "sha256":  "560ca5b81f8c37a1bf9d44f9d20adc983d1cad3a7c6aa23835a1e1c1b63da98f",
+                                         "bytes":  1051165
+                                     },
+                                     {
+                                         "role":  "Rough",
+                                         "path":  "public/assets/visual/plaster/roughness.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/plastered_wall_05/plastered_wall_05_rough_1k.jpg",
+                                         "upstreamMd5":  "af53d26402047d4235ac9adeaed0dc8b",
+                                         "sha256":  "5e9439a03d2895acc902596a6a899509bb2b42dfb16ab4ea10a2a6a22c1329cf",
+                                         "bytes":  149189
+                                     }
+                                 ]
+                   },
+                   {
+                       "id":  "concrete_floor_01",
+                       "target":  "concrete",
+                       "name":  "Concrete Floor 01",
+                       "type":  "texture",
+                       "source":  "https://polyhaven.com/a/concrete_floor_01",
+                       "authors":  {
+                                       "Rob Tuytel":  "All"
+                                   },
+                       "dimensions":  [
+                                          2000,
+                                          2000
+                                      ],
+                       "files":  [
+                                     {
+                                         "role":  "Diffuse",
+                                         "path":  "public/assets/visual/concrete/albedo.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_01/concrete_floor_01_diff_1k.jpg",
+                                         "upstreamMd5":  "187065cfc20a35eb421eac6d4f38c58f",
+                                         "sha256":  "db7c800f1464359b5f359fc743e82ac51b34e014fdfd53844f4af34bb1949229",
+                                         "bytes":  755740
+                                     },
+                                     {
+                                         "role":  "nor_gl",
+                                         "path":  "public/assets/visual/concrete/normal.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_01/concrete_floor_01_nor_gl_1k.jpg",
+                                         "upstreamMd5":  "3862d48eb9495b302652cac825738876",
+                                         "sha256":  "28be1f6fa82eeab137c84954bf7ea0f5d8a4434352d01c29f15e20926eb7227e",
+                                         "bytes":  909898
+                                     },
+                                     {
+                                         "role":  "Rough",
+                                         "path":  "public/assets/visual/concrete/roughness.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_floor_01/concrete_floor_01_rough_1k.jpg",
+                                         "upstreamMd5":  "3d374d86d7a43b93eed95d0d8957759c",
+                                         "sha256":  "f5239e1c6db5f0ddb4c2397e881a5938ab511386aab19a23c20d40f4ab2c181b",
+                                         "bytes":  354529
+                                     }
+                                 ]
+                   },
+                   {
+                       "id":  "oak_wood_planks",
+                       "target":  "timber",
+                       "name":  "Oak Wood Planks",
+                       "type":  "texture",
+                       "source":  "https://polyhaven.com/a/oak_wood_planks",
+                       "authors":  {
+                                       "Dimitrios Savva":  "All"
+                                   },
+                       "dimensions":  [
+                                          1200.0000476837158,
+                                          1200.0000476837158
+                                      ],
+                       "files":  [
+                                     {
+                                         "role":  "Diffuse",
+                                         "path":  "public/assets/visual/timber/albedo.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/oak_wood_planks/oak_wood_planks_diff_1k.jpg",
+                                         "upstreamMd5":  "e9e25ac7abcc482f73214fda23e2de25",
+                                         "sha256":  "f715ed3e4346e94f971ef8dd61221ff6cc774886c20f65381e01e1dc0bb0a634",
+                                         "bytes":  696814
+                                     },
+                                     {
+                                         "role":  "nor_gl",
+                                         "path":  "public/assets/visual/timber/normal.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/oak_wood_planks/oak_wood_planks_nor_gl_1k.jpg",
+                                         "upstreamMd5":  "6a71c23551887b77b29623bb871aefbf",
+                                         "sha256":  "b4272cb2818f8f33f2620a2dc093c962f34920e9d485a4e132eb6d69de1ba950",
+                                         "bytes":  392213
+                                     },
+                                     {
+                                         "role":  "Rough",
+                                         "path":  "public/assets/visual/timber/roughness.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/oak_wood_planks/oak_wood_planks_rough_1k.jpg",
+                                         "upstreamMd5":  "3609ef0a3155ae90b69395431bf8cec1",
+                                         "sha256":  "10ced559145df3c537bf1ccef6dc767ef6c47e134c21a9650bab261fa95ecacf",
+                                         "bytes":  845590
+                                     }
+                                 ]
+                   },
+                   {
+                       "id":  "grass_ground",
+                       "target":  "landscape",
+                       "name":  "Grass Ground",
+                       "type":  "texture",
+                       "source":  "https://polyhaven.com/a/grass_ground",
+                       "authors":  {
+                                       "Charlotte Baglioni":  "All"
+                                   },
+                       "dimensions":  [
+                                          2509.999990463257,
+                                          2509.999990463257
+                                      ],
+                       "files":  [
+                                     {
+                                         "role":  "Diffuse",
+                                         "path":  "public/assets/visual/landscape/albedo.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg",
+                                         "upstreamMd5":  "299047258586c762735b7284d3c662c3",
+                                         "sha256":  "a79cc5ed65af0f80261b39a383b64a8c5272c5144d724deb43dbc29f0e4cd19b",
+                                         "bytes":  876584
+                                     },
+                                     {
+                                         "role":  "nor_gl",
+                                         "path":  "public/assets/visual/landscape/normal.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_nor_gl_1k.jpg",
+                                         "upstreamMd5":  "d518c5b2af6f2c0297bc807b351f511f",
+                                         "sha256":  "7000e2ccd479bb7b66dcdf4faef7b47554324566886314ca620cbf03e274e826",
+                                         "bytes":  1310516
+                                     },
+                                     {
+                                         "role":  "Rough",
+                                         "path":  "public/assets/visual/landscape/roughness.jpg",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_rough_1k.jpg",
+                                         "upstreamMd5":  "2e6afca246cf6b80bdb53f46fe7e5ce5",
+                                         "sha256":  "111341f948b7e073edf7ac6add8777e1bf10df8959400df3863243e89bbc8c08",
+                                         "bytes":  328190
+                                     }
+                                 ]
+                   },
+                   {
+                       "id":  "farm_field_puresky",
+                       "target":  "environment",
+                       "name":  "Farm Field (Pure Sky)",
+                       "type":  "hdri",
+                       "source":  "https://polyhaven.com/a/farm_field_puresky",
+                       "authors":  {
+                                       "Dimitrios Savva":  "Photography",
+                                       "Jarod Guest":  "Processing & Sky Edits"
+                                   },
+                       "files":  [
+                                     {
+                                         "role":  "environment",
+                                         "path":  "public/assets/visual/environment/farm_field_puresky_1k.hdr",
+                                         "source":  "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/farm_field_puresky_1k.hdr",
+                                         "upstreamMd5":  "d9bb5cb9cbdbf253fd062846e1ec196a",
+                                         "sha256":  "a3e7b058b8dcfc9c28cc99bea27c17090312768a5ea5417b0b7df27037b1a3b9",
+                                         "bytes":  1341057
+                                     }
+                                 ]
+                   }
+               ]
+}

@@ -1,6 +1,7 @@
 mod protocol;
 mod settings;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use reqwest::{
     Client, StatusCode,
     header::{CONTENT_RANGE, RANGE},
@@ -25,15 +26,21 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::runtime_integrity::{executable_overrides_allowed, verify_packaged_executable};
 use protocol::{extract_json, model_transaction_schema, prepare_request, validate_proposal};
 use settings::{
     cloud_allowed, credential_entry, get_credential, has_credential, load_settings_from,
-    save_settings_to, validate_openai_base_url,
+    openai_destination, save_settings_to, validate_openai_base_url,
 };
 
 const MAX_CONTEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_IMAGE_COUNT: usize = 4;
+const MAX_IMAGE_BYTES: usize = 6 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION: u32 = 4096;
+const MAX_IMAGE_PIXELS: u64 = 12_000_000;
 const MAX_ERROR_BYTES: usize = 64 * 1024;
 const AI_TIMEOUT: Duration = Duration::from_secs(90);
 const ACCELERATED_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -95,6 +102,7 @@ pub struct ProviderCapability {
     id: AiProviderId,
     available: bool,
     credential_configured: bool,
+    supports_images: bool,
     message: String,
 }
 
@@ -103,6 +111,8 @@ pub struct ProviderCapability {
 pub struct AiCapabilities {
     active_provider: AiProviderId,
     cloud_allowed: bool,
+    openai_destination_origin: String,
+    openai_destination_host: String,
     model: AiModelStatus,
     providers: Vec<ProviderCapability>,
 }
@@ -124,6 +134,24 @@ pub struct AiModelStatus {
 pub struct AiProposalRequest {
     prompt: String,
     context_json: String,
+    #[serde(default)]
+    images: Vec<AiImageAttachment>,
+    #[serde(default)]
+    image_consent: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AiImageAttachment {
+    id: String,
+    purpose: String,
+    media_type: String,
+    width: u32,
+    height: u32,
+    bytes: usize,
+    sha256: String,
+    project_revision: String,
+    data_base64: String,
 }
 
 pub struct AiService {
@@ -191,13 +219,27 @@ enum LocalBackend {
 struct LocalRuntime {
     path: PathBuf,
     backend: LocalBackend,
+    manifest_path: Option<&'static str>,
+}
+
+impl LocalRuntime {
+    fn verify_before_launch(&self) -> Result<(), String> {
+        match self.manifest_path {
+            Some(manifest_path) => verify_packaged_executable(&self.path, manifest_path),
+            None if executable_overrides_allowed() => Ok(()),
+            None => Err("Custom AI executable overrides are disabled by release policy".into()),
+        }
+    }
 }
 
 fn runtime_candidates(app: &AppHandle) -> Vec<LocalRuntime> {
-    if let Some(path) = std::env::var_os("FORMAI_LLAMA_CLI") {
+    if executable_overrides_allowed()
+        && let Some(path) = std::env::var_os("FORMAI_LLAMA_CLI")
+    {
         return vec![LocalRuntime {
             path: path.into(),
             backend: LocalBackend::Custom,
+            manifest_path: None,
         }];
     }
     let mut roots = Vec::new();
@@ -214,14 +256,12 @@ fn runtime_candidates(app: &AppHandle) -> Vec<LocalRuntime> {
         runtimes.push(LocalRuntime {
             path: root.join("vulkan").join("llama-cli.exe"),
             backend: LocalBackend::Vulkan,
+            manifest_path: Some("ai/vulkan/llama-cli.exe"),
         });
         runtimes.push(LocalRuntime {
             path: root.join("cpu").join("llama-cli.exe"),
             backend: LocalBackend::Cpu,
-        });
-        runtimes.push(LocalRuntime {
-            path: root.join("llama-cli.exe"),
-            backend: LocalBackend::Cpu,
+            manifest_path: Some("ai/cpu/llama-cli.exe"),
         });
     }
     runtimes
@@ -317,6 +357,7 @@ async fn run_local_backend(
         .pointer("/context/project/revision")
         .and_then(Value::as_str)
         .ok_or("Local AI request is missing the project revision")?;
+    runtime.verify_before_launch()?;
     let mut command = Command::new(&runtime.path);
     command.arg("--model").arg(model);
     match runtime.backend {
@@ -452,22 +493,92 @@ fn safe_http_error(status: StatusCode, body: &[u8]) -> String {
     format!("AI provider returned HTTP {}: {bounded}", status.as_u16())
 }
 
+fn validate_images(images: &[AiImageAttachment], revision: &str) -> Result<(), String> {
+    if images.len() > MAX_IMAGE_COUNT {
+        return Err("At most 4 images may be attached".into());
+    }
+    let mut total = 0usize;
+    for image in images {
+        if image.id.len() > 80
+            || !["screenshot", "render", "reference"].contains(&image.purpose.as_str())
+            || image.media_type != "image/png"
+            || image.sha256.len() != 64
+            || !image.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            || image.project_revision != revision
+        {
+            return Err("Image attachment contract is invalid or stale".into());
+        }
+        if image.width == 0
+            || image.height == 0
+            || image.width > MAX_IMAGE_DIMENSION
+            || image.height > MAX_IMAGE_DIMENSION
+            || u64::from(image.width) * u64::from(image.height) > MAX_IMAGE_PIXELS
+        {
+            return Err("Image dimensions exceed bounded limits".into());
+        }
+        let decoded = BASE64
+            .decode(&image.data_base64)
+            .map_err(|_| "Image payload is not valid base64")?;
+        if decoded.len() != image.bytes
+            || decoded.len() > MAX_IMAGE_BYTES
+            || !decoded.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10])
+        {
+            return Err("Image payload does not match its sanitized PNG declaration".into());
+        }
+        if format!("{:x}", Sha256::digest(&decoded)) != image.sha256 {
+            return Err("Image hash verification failed".into());
+        }
+        total = total
+            .checked_add(decoded.len())
+            .ok_or("Image byte total overflow")?;
+    }
+    if total > MAX_TOTAL_IMAGE_BYTES {
+        return Err("Image attachments exceed the 12 MiB request limit".into());
+    }
+    Ok(())
+}
+
+fn enforce_image_policy(
+    provider: AiProviderId,
+    images: &[AiImageAttachment],
+    consent: bool,
+) -> Result<(), String> {
+    if images.is_empty() {
+        return Ok(());
+    }
+    if provider == AiProviderId::Local {
+        return Err("The installed local provider is text-only; images were not sent".into());
+    }
+    if !consent {
+        return Err("External image transmission requires explicit per-request consent".into());
+    }
+    Ok(())
+}
+
+fn openai_image_blocks(images: &[AiImageAttachment]) -> Vec<Value> {
+    images.iter().map(|image| json!({"type":"input_image","image_url":format!("data:image/png;base64,{}", image.data_base64),"detail":"high"})).collect()
+}
+
 async fn openai_proposal(
     service: &AiService,
     settings: &AiSettings,
     request: &Value,
+    images: &[AiImageAttachment],
     token: &CancellationToken,
 ) -> Result<Value, String> {
     let endpoint = validate_openai_base_url(&settings.openai_base_url)?
         .join("responses")
         .map_err(|_| "OpenAI-compatible endpoint is invalid")?;
     let secret = get_credential(AiProviderId::OpenaiCompatible)?;
+    let content = std::iter::once(json!({"type":"input_text","text":request.to_string()}))
+        .chain(openai_image_blocks(images))
+        .collect::<Vec<_>>();
     let future = service.client.post(endpoint).bearer_auth(secret).json(&json!({
         "model": settings.openai_model,
         "store": false,
         "input": [
             {"role": "system", "content": INSTRUCTION},
-            {"role": "user", "content": request.to_string()}
+            {"role": "user", "content": content}
         ],
         "text": {"format": {"type": "json_schema", "name": "model_transaction", "strict": false, "schema": model_transaction_schema(None)}}
     })).send();
@@ -507,6 +618,7 @@ async fn anthropic_proposal(
     service: &AiService,
     settings: &AiSettings,
     request: &Value,
+    images: &[AiImageAttachment],
     token: &CancellationToken,
 ) -> Result<Value, String> {
     let secret = get_credential(AiProviderId::Anthropic)?;
@@ -517,7 +629,7 @@ async fn anthropic_proposal(
             "model": settings.anthropic_model,
             "max_tokens": 4096,
             "system": INSTRUCTION,
-            "messages": [{"role": "user", "content": request.to_string()}],
+            "messages": [{"role": "user", "content": images.iter().map(|image| json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":image.data_base64}})).chain(std::iter::once(json!({"type":"text","text":request.to_string()}))).collect::<Vec<_>>()}],
             "output_config": {"format": {"type": "json_schema", "schema": model_transaction_schema(None)}}
         })).send();
     let response = tokio::select! {
@@ -725,9 +837,13 @@ pub fn ai_capabilities(app: AppHandle) -> Result<AiCapabilities, String> {
         .iter()
         .any(|runtime| runtime.backend == LocalBackend::Vulkan);
     let allowed = cloud_allowed();
+    let (openai_destination_origin, openai_destination_host) =
+        openai_destination(&settings.openai_base_url)?;
     Ok(AiCapabilities {
         active_provider: settings.provider,
         cloud_allowed: allowed,
+        openai_destination_origin,
+        openai_destination_host,
         model: AiModelStatus {
             name: MODEL_NAME,
             installed: model.is_some(),
@@ -742,6 +858,7 @@ pub fn ai_capabilities(app: AppHandle) -> Result<AiCapabilities, String> {
                 id: AiProviderId::Local,
                 available: local,
                 credential_configured: false,
+                supports_images: false,
                 message: if local && accelerated {
                     "Local llama.cpp assistant available; Vulkan preferred with CPU fallback"
                 } else if local {
@@ -755,6 +872,7 @@ pub fn ai_capabilities(app: AppHandle) -> Result<AiCapabilities, String> {
                 id: AiProviderId::OpenaiCompatible,
                 available: allowed && has_credential(AiProviderId::OpenaiCompatible),
                 credential_configured: has_credential(AiProviderId::OpenaiCompatible),
+                supports_images: true,
                 message: if allowed {
                     "OpenAI-compatible provider"
                 } else {
@@ -766,6 +884,7 @@ pub fn ai_capabilities(app: AppHandle) -> Result<AiCapabilities, String> {
                 id: AiProviderId::Anthropic,
                 available: allowed && has_credential(AiProviderId::Anthropic),
                 credential_configured: has_credential(AiProviderId::Anthropic),
+                supports_images: true,
                 message: if allowed {
                     "Anthropic provider"
                 } else {
@@ -784,7 +903,12 @@ pub async fn propose_ai_transaction(
     request: AiProposalRequest,
 ) -> Result<Value, String> {
     let settings = load_settings_from(&settings_path(&app)?)?;
-    let (provider_request, revision) = prepare_request(&request.prompt, &request.context_json)?;
+    let (mut provider_request, revision) = prepare_request(&request.prompt, &request.context_json)?;
+    validate_images(&request.images, &revision)?;
+    if !request.images.is_empty() {
+        provider_request["imageContext"] = json!(request.images.iter().map(|image| json!({"id":image.id,"purpose":image.purpose,"mediaType":image.media_type,"width":image.width,"height":image.height,"bytes":image.bytes,"sha256":image.sha256,"projectRevision":image.project_revision})).collect::<Vec<_>>());
+    }
+    enforce_image_policy(settings.provider, &request.images, request.image_consent)?;
     if settings.provider != AiProviderId::Local && !cloud_allowed() {
         return Err("Cloud AI is disabled by policy".into());
     }
@@ -793,10 +917,24 @@ pub async fn propose_ai_transaction(
         match settings.provider {
             AiProviderId::Local => local_proposal(&app, &provider_request, &token).await,
             AiProviderId::OpenaiCompatible => {
-                openai_proposal(&service, &settings, &provider_request, &token).await
+                openai_proposal(
+                    &service,
+                    &settings,
+                    &provider_request,
+                    &request.images,
+                    &token,
+                )
+                .await
             }
             AiProviderId::Anthropic => {
-                anthropic_proposal(&service, &settings, &provider_request, &token).await
+                anthropic_proposal(
+                    &service,
+                    &settings,
+                    &provider_request,
+                    &request.images,
+                    &token,
+                )
+                .await
             }
         }
     })
@@ -840,8 +978,10 @@ mod tests {
             std::env::temp_dir().join(format!("formai-ai-settings-dir-{}", std::process::id()));
         let path = directory.join("settings.json");
         let _ = fs::remove_dir_all(&directory);
-        let mut settings = AiSettings::default();
-        settings.context_scope = AiContextScope::Summary;
+        let settings = AiSettings {
+            context_scope: AiContextScope::Summary,
+            ..AiSettings::default()
+        };
         save_settings_to(&path, &settings).unwrap();
         assert_eq!(load_settings_from(&path).unwrap(), settings);
         let text = fs::read_to_string(&path).unwrap();
@@ -855,6 +995,10 @@ mod tests {
         assert!(validate_openai_base_url("http://localhost:11434/v1").is_ok());
         assert!(validate_openai_base_url("http://127.0.0.1:1234/v1").is_ok());
         assert!(validate_openai_base_url("http://example.com/v1").is_err());
+        assert_eq!(
+            openai_destination("https://EXAMPLE.com:443/v1").unwrap(),
+            ("https://example.com".into(), "example.com".into())
+        );
         assert!(validate_openai_base_url("https://user:secret@example.com/v1").is_err());
     }
 
@@ -919,6 +1063,32 @@ mod tests {
         .to_string();
         assert!(prepare_request("x", &unknown_tool).is_err());
         assert!(prepare_request("x", &"x".repeat(MAX_CONTEXT_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn enforces_multimodal_provider_and_consent_policy() {
+        let image = AiImageAttachment {
+            id: "img-1".into(),
+            purpose: "screenshot".into(),
+            media_type: "image/png".into(),
+            width: 1,
+            height: 1,
+            bytes: 8,
+            sha256: "0".repeat(64),
+            project_revision: "r1".into(),
+            data_base64: BASE64.encode([137, 80, 78, 71, 13, 10, 26, 10]),
+        };
+        assert!(
+            enforce_image_policy(AiProviderId::Local, std::slice::from_ref(&image), false)
+                .unwrap_err()
+                .contains("text-only")
+        );
+        assert!(
+            enforce_image_policy(AiProviderId::Anthropic, std::slice::from_ref(&image), false)
+                .unwrap_err()
+                .contains("consent")
+        );
+        assert!(enforce_image_policy(AiProviderId::OpenaiCompatible, &[image], true).is_ok());
     }
 
     #[test]

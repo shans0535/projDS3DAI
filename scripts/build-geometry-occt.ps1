@@ -6,18 +6,26 @@ param(
 $ErrorActionPreference = 'Stop'
 $Repository = Split-Path -Parent $PSScriptRoot
 $OcctRoot = Join-Path $Repository '.cache\occt\8.0.1\sdk\opencascade-8.0.1-vc14-64'
-$Cmake = 'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-if (-not (Test-Path $Cmake)) {
-  $Cmake = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+$CmakeCommand = Get-Command cmake.exe -ErrorAction SilentlyContinue
+$Cmake = if ($CmakeCommand) { $CmakeCommand.Source } else { $null }
+if (-not $Cmake) {
+  $Cmake = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Filter cmake.exe -Recurse -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty FullName
 }
-if (-not (Test-Path $Cmake)) { throw 'Visual Studio CMake was not found.' }
+if (-not $Cmake -or -not (Test-Path $Cmake)) {
+  throw 'CMake was not found. Install Kitware.CMake with winget and restart the shell.'
+}
 if (-not (Test-Path (Join-Path $OcctRoot 'inc\BRepPrimAPI_MakeBox.hxx'))) {
   throw 'OCCT 8.0.1 SDK is missing. Run scripts/setup-geometry-occt.ps1 first.'
 }
 
 $Source = Join-Path $Repository 'native\geometry-occt'
 $Build = Join-Path $Source 'build'
-& $Cmake -S $Source -B $Build -G 'Visual Studio 18 2026' -A x64 "-DOCCT_ROOT=$($OcctRoot -replace '\\','/')"
+$Configure = @('-S', $Source, '-B', $Build, "-DOCCT_ROOT=$($OcctRoot -replace '\\','/')")
+if (-not (Test-Path (Join-Path $Build 'CMakeCache.txt'))) {
+  $Configure += @('-A', 'x64')
+}
+& $Cmake @Configure
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
 & $Cmake --build $Build --config $Configuration --parallel
 if ($LASTEXITCODE -ne 0) { throw 'Native geometry build failed.' }

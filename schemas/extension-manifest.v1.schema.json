@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://formai.local/schemas/extension-manifest.v1.schema.json",
+  "title": "FORM AI extension manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "version",
+    "name",
+    "entrypoint",
+    "permissions",
+    "contributes"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 80
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+      "maxLength": 64
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "entrypoint": {
+      "type": "string",
+      "pattern": "^(?![./]|.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9][A-Za-z0-9._/-]*\\.js$",
+      "maxLength": 160
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 4,
+      "items": {
+        "enum": [
+          "readProject",
+          "proposeModelTransaction",
+          "registerCommands",
+          "registerPanels"
+        ]
+      }
+    },
+    "contributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands", "panels"],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/command" }
+        },
+        "panels": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/panel" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "contributionId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 100
+    },
+    "label": {
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/contributionId" },
+        "title": { "$ref": "#/$defs/label" }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/contributionId" },
+        "title": { "$ref": "#/$defs/label" }
+      }
+    }
+  }
+}

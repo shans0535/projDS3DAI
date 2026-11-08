@@ -47,6 +47,68 @@ describe("AI proposal impact review", () => {
     expect(project.walls[0].material).toBe("plaster");
   });
 
+  it("deterministically summarizes expanded BIM and documentation creation", () => {
+    const project = createEmptyProject("Expanded review");
+    project.updatedAt = "r1";
+    project.rooms.push({
+      id: "room-1",
+      signature: "room",
+      name: "Office",
+      boundary: [
+        [0, 0, 0],
+        [4, 0, 0],
+        [4, 0, 4],
+      ],
+      area: 8,
+      perimeter: 12,
+      finish: "plaster",
+      levelId: project.activeLevelId,
+    });
+    const transaction = {
+      schemaVersion: 1 as const,
+      expectedUpdatedAt: "r1",
+      commands: [
+        {
+          schemaVersion: 1 as const,
+          type: "create_column" as const,
+          id: "column-1",
+          position: [1, 0, 1] as [number, number, number],
+        },
+        {
+          schemaVersion: 1 as const,
+          type: "create_dimension" as const,
+          id: "dimension-1",
+          start: [0, 0, 0] as [number, number, number],
+          end: [4, 0, 0] as [number, number, number],
+        },
+        {
+          schemaVersion: 1 as const,
+          type: "create_annotation" as const,
+          id: "note-1",
+          position: [2, 0, 2] as [number, number, number],
+          text: "Review",
+        },
+        {
+          schemaVersion: 1 as const,
+          type: "create_room_tag" as const,
+          id: "tag-1",
+          roomId: "room-1",
+          position: [2, 0, 2] as [number, number, number],
+        },
+      ],
+    };
+    expect(analyzeProposal(project, transaction)).toMatchObject({
+      valid: true,
+      created: ["Column 1", "Dimension 1", "Note 1", "Room Tag 1"],
+      changed: [],
+      deleted: [],
+    });
+    expect(analyzeProposal(project, transaction)).toEqual(
+      analyzeProposal(project, transaction),
+    );
+    expect(project.columns).toEqual([]);
+  });
+
   it("reports stale and destructive proposals", () => {
     const project = createEmptyProject("Proposal review");
     project.updatedAt = "r1";

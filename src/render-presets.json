@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "presets": {
+    "preview": {
+      "defaults": {
+        "width": 960,
+        "height": 540,
+        "sampleLimit": 16,
+        "maxPathDepth": 6,
+        "denoise": true,
+        "progressiveIntervalMs": 750,
+        "backend": "auto"
+      }
+    },
+    "final": {
+      "defaults": {
+        "width": 3840,
+        "height": 2160,
+        "sampleLimit": 512,
+        "maxPathDepth": 16,
+        "denoise": true,
+        "progressiveIntervalMs": 3000,
+        "backend": "auto"
+      }
+    }
+  },
+  "bounds": {
+    "width": { "minimum": 320, "maximum": 8192 },
+    "height": { "minimum": 240, "maximum": 8192 },
+    "sampleLimit": { "minimum": 1, "maximum": 8192 },
+    "maxPathDepth": { "minimum": 1, "maximum": 64 },
+    "progressiveIntervalMs": { "minimum": 100, "maximum": 60000 },
+    "backends": ["auto", "gpu", "cpu"]
+  }
+}

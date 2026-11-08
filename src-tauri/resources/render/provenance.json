@@ -2,17 +2,6 @@
     "schemaVersion":  1,
     "components":  [
                        {
-                           "name":  "FORM AI render worker",
-                           "source":  "native/render-worker at the current repository revision",
-                           "license":  "FORM AI Studio commercial distribution terms",
-                           "files":  [
-                                         {
-                                             "file":  "formai-render-worker.exe",
-                                             "sha256":  "804e36be3679566df5e2b90f40fb9a3862c871063cda5d462b0a1b4a06901a33"
-                                         }
-                                     ]
-                       },
-                       {
                            "name":  "LuxCoreRender runtime",
                            "source":  "https://github.com/LuxCoreRender/LuxCore/releases/tag/samples-v2.11.2; source commit b872186d2fe995a762f73708c606847eed55843e",
                            "version":  "2.11.2 (LuxCoreDeps 2.2.3)",
@@ -58,6 +47,17 @@
                                          {
                                              "file":  "THIRD_PARTY_NOTICES.txt",
                                              "sha256":  "e8cc753f9066ed4ab7db48d351d1e07811e0cc6b1c06db3309810bcd242dcce9"
+                                         }
+                                     ]
+                       },
+                       {
+                           "name":  "FORM AI render worker",
+                           "source":  "native/render-worker at the current repository revision",
+                           "license":  "FORM AI Studio commercial distribution terms",
+                           "files":  [
+                                         {
+                                             "file":  "formai-render-worker.exe",
+                                             "sha256":  "22c2e186928a68c84749f24e4affec982fd2ddeff120a3d96674ce020e79f96d"
                                          }
                                      ]
                        }

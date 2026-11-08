@@ -16,11 +16,21 @@
         "width": 1440,
         "height": 900,
         "minWidth": 1060,
-        "minHeight": 680
+        "minHeight": 680,
+        "zoomHotkeysEnabled": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "img-src": "'self' asset: http://asset.localhost blob: data:",
+        "style-src": "'self'"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$APPCACHE/renders/**/*"]
+      }
     }
   },
   "bundle": {
@@ -30,7 +40,8 @@
       "resources/geometry-occt/": "geometry-occt/",
       "resources/render/": "render/",
       "resources/ai/": "ai/",
-      "resources/compliance/": "compliance/"
+      "resources/compliance/": "compliance/",
+      "../public/assets/visual/": "visual/"
     },
     "icon": [
       "icons/32x32.png",

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "suiteId": "user-local-qualification",
+  "suiteVersion": "1.0.0",
+  "reportTimestamp": "2026-10-26T00:00:00Z",
+  "cases": [
+    {
+      "id": "synthetic-pdfa-case",
+      "profile": "pdf-pdfa",
+      "source": {
+        "type": "user-supplied-local",
+        "vendor": "Synthetic",
+        "product": "FORM AI qualification example",
+        "version": "1.0.0",
+        "obtainedAt": "2026-10-26T00:00:00Z"
+      },
+      "license": {
+        "expression": "LicenseRef-User-Supplied",
+        "owner": "FORM AI synthetic fixture"
+      },
+      "input": {
+        "path": "inputs/synthetic.pdf",
+        "sha256": "370968779610ca61932ff3c6b351cc26151f4977687293915d971e6f5bf3e51c",
+        "mediaType": "application/pdf"
+      },
+      "result": {
+        "path": "results/synthetic.json",
+        "sha256": "c58c8a7b87cd721026ee40690d00eff1c0ecd2079b07562df71d982f9a004f64",
+        "mediaType": "application/json"
+      },
+      "expectedOutcome": "pass",
+      "requiredAssertions": ["pdfa.validator-pass"],
+      "limits": {
+        "maxInputBytes": 67108864,
+        "maxResultBytes": 1048576,
+        "maxDurationMs": 120000,
+        "maxEntities": 100000,
+        "maxEvidenceItems": 32
+      }
+    }
+  ]
+}

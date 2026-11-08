@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 2,
+  "id": "compatibility-golden",
+  "name": "Compatibility Golden Project",
+  "units": "metric",
+  "level": {
+    "id": "level-ground",
+    "name": "Ground",
+    "elevation": 0
+  },
+  "levels": [
+    {
+      "id": "level-ground",
+      "name": "Ground",
+      "elevation": 0
+    }
+  ],
+  "activeLevelId": "level-ground",
+  "bimTypes": [],
+  "propertySets": [],
+  "walls": [
+    {
+      "id": "wall-1",
+      "name": "Golden wall",
+      "start": [0, 0, 0],
+      "end": [4, 0, 0],
+      "height": 3,
+      "thickness": 0.2,
+      "material": "concrete",
+      "levelId": "level-ground"
+    }
+  ],
+  "slabs": [],
+  "roofs": [],
+  "openings": [],
+  "rooms": [],
+  "stairs": [],
+  "grids": [],
+  "columns": [],
+  "beams": [],
+  "directSolids": [],
+  "componentDefinitions": [],
+  "componentInstances": [],
+  "dimensions": [],
+  "annotations": [],
+  "roomTags": [],
+  "sectionCallouts": [],
+  "federatedModels": [],
+  "coordinationIssues": [],
+  "site": {
+    "location": {
+      "latitude": 0,
+      "longitude": 0,
+      "elevation": 0,
+      "trueNorth": 0,
+      "timeZone": "UTC"
+    },
+    "terrainPoints": [
+      {
+        "id": "terrain-1",
+        "position": [0, 0, 0]
+      }
+    ]
+  },
+  "publishing": {
+    "activeProfileId": "profile-iso-a3",
+    "profiles": [
+      {
+        "id": "profile-iso-a3",
+        "name": "ISO A3 office standard",
+        "titleBlockTemplateId": "title-block-iso-a3",
+        "titleBlockTemplateName": "ISO A3 landscape",
+        "paper": {
+          "widthMm": 420,
+          "heightMm": 297,
+          "marginsMm": {
+            "top": 10,
+            "right": 10,
+            "bottom": 10,
+            "left": 10
+          }
+        },
+        "requiredMetadata": ["projectNumber", "client", "author"],
+        "metadata": {
+          "projectNumber": "UNASSIGNED",
+          "client": "UNASSIGNED",
+          "author": "UNASSIGNED"
+        }
+      }
+    ]
+  },
+  "drawingIssues": [],
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "number": "A-101",
+      "name": "Plans and sections",
+      "paper": "A3",
+      "revision": "00",
+      "views": [
+        {
+          "id": "view-1",
+          "name": "Ground floor plan",
+          "kind": "plan",
+          "levelId": "level-ground",
+          "scale": 100,
+          "position": [20, 20],
+          "size": [270, 220]
+        }
+      ]
+    }
+  ],
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}

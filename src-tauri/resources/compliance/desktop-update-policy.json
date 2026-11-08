@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "channel": "offline",
+  "minimumSupportedVersion": "0.1.0",
+  "signatureRequired": true,
+  "endpoint": null,
+  "rolloutPercent": 0,
+  "maximumDeferralDays": 30,
+  "rollbackAllowed": true,
+  "compatibleProjectSchemas": [1, 2, 3]
+}

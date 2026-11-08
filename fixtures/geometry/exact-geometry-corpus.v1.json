@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "operationVersion": 1,
+  "license": "MIT",
+  "source": "FORM AI repository-controlled synthetic qualification corpus",
+  "licensedOcctProductionQualification": "externally-blocked",
+  "cases": [
+    {
+      "id": "surface-offset-planar",
+      "domain": "surface",
+      "operation": "offset",
+      "parameters": { "distance": 0.125 },
+      "expected": "valid-surface"
+    },
+    {
+      "id": "solid-shell-box",
+      "domain": "solid",
+      "operation": "shell",
+      "parameters": { "distance": 0.2, "removeFaceIds": ["face:top"] },
+      "expected": "valid-solid"
+    },
+    {
+      "id": "solid-chamfer-edge",
+      "domain": "solid",
+      "operation": "chamfer",
+      "parameters": { "radius": 0.1, "edgeIds": ["edge:0"] },
+      "expected": "valid-solid"
+    },
+    {
+      "id": "solid-fillet-edge",
+      "domain": "solid",
+      "operation": "fillet",
+      "parameters": { "radius": 0.15, "edgeIds": ["edge:1"] },
+      "expected": "valid-solid"
+    },
+    {
+      "id": "solid-split-tool",
+      "domain": "solid",
+      "operation": "split",
+      "parameters": { "toolBodyId": "tool" },
+      "expected": "two-solids"
+    },
+    {
+      "id": "surface-trim-tool",
+      "domain": "surface",
+      "operation": "trim",
+      "parameters": { "toolBodyId": "tool" },
+      "expected": "valid-surface"
+    },
+    {
+      "id": "solid-intersection",
+      "domain": "solid",
+      "operation": "intersect",
+      "parameters": { "toolBodyId": "tool" },
+      "expected": "valid-solid"
+    },
+    {
+      "id": "repair-sew-shell",
+      "domain": "surface",
+      "operation": "repair",
+      "parameters": {},
+      "expected": "healed-shell"
+    }
+  ]
+}
