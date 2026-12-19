@@ -19,9 +19,8 @@ const samples: Array<[ConstructionSampleId, string, number]> = [
 ];
 
 describe("construction coordination sample templates", () => {
-  it.each(samples)(
-    "validates %s and requires evidence for qualification",
-    (id, name, levelCount) => {
+  it("validates all construction samples and requires evidence for qualification", () => {
+    for (const [id, name, levelCount] of samples) {
       const project = createConstructionSample(id);
       expect(project.name).toBe(name);
       expect(project.levels).toHaveLength(levelCount);
@@ -36,8 +35,8 @@ describe("construction coordination sample templates", () => {
       expect(
         createConstructionPackage(project).documents.drawingRegister.length,
       ).toBe(project.sheets.length);
-    },
-  );
+    }
+  });
 
   it("creates independent project instances", () => {
     const first = createConstructionSample("civic-hospital");

@@ -177,93 +177,89 @@ describe("provider-neutral CRS sidecar boundary", () => {
     ).toBe("GRID_MISSING");
   });
 
-  it.each([
-    [
-      "malformed",
-      new FakeTransport((response) => {
-        response.extra = true;
-      }),
-      "MALFORMED",
-    ],
-    [
-      "wrong revision",
-      new FakeTransport((response) => {
-        response.protocolVersion = 2;
-      }),
-      "WRONG_REVISION",
-    ],
-    [
-      "wrong ID",
-      new FakeTransport((response) => {
-        response.requestId = "wrong";
-      }),
-      "ID_MISMATCH",
-    ],
-    [
-      "request hash mismatch",
-      new FakeTransport((response) => {
-        response.requestSha256 = "0".repeat(64);
-      }),
-      "HASH_MISMATCH",
-    ],
-    [
-      "input hash mismatch",
-      new FakeTransport((response) => {
-        response.inputSha256 = "0".repeat(64);
-      }),
-      "HASH_MISMATCH",
-    ],
-    [
-      "output hash mismatch",
-      new FakeTransport((response) => {
-        response.outputSha256 = "0".repeat(64);
-      }),
-      "HASH_MISMATCH",
-    ],
-    [
-      "non-finite output",
-      new FakeTransport((response) => {
-        (response.output as { coordinates: number[][] }).coordinates[0][0] =
-          Number.NaN;
-      }),
-      "NONFINITE",
-    ],
-    [
-      "provenance mismatch",
-      new FakeTransport((response) => {
-        (response.provenance as Record<string, unknown>).engineVersion =
-          "hostile";
-      }),
-      "PROVENANCE_MISMATCH",
-    ],
-    [
-      "error diagnostic",
-      new FakeTransport((response) => {
-        response.diagnostics = [
-          { severity: "error", code: "FAILED", message: "failed" },
-        ];
-      }),
-      "SIDECAR_DIAGNOSTIC",
-    ],
-    [
-      "unsupported authority",
-      new FakeTransport(undefined, {
-        ...advertisement,
-        supportedAuthorities: ["IGNF"],
-      }),
-      "UNSUPPORTED",
-    ],
-  ])("fails closed for %s", async (_name, transport, expected) => {
-    expect(
-      await codeOf(
-        transformWithCrsSidecar(
-          transport as CrsSidecarTransport,
-          source,
-          target,
-          input,
-        ),
-      ),
-    ).toBe(expected);
+  it("fails closed on malformed, mismatched, non-finite, or unsupported sidecar responses", async () => {
+    const cases: Array<[string, CrsSidecarTransport, string]> = [
+      [
+        "malformed",
+        new FakeTransport((response) => {
+          response.extra = true;
+        }),
+        "MALFORMED",
+      ],
+      [
+        "wrong revision",
+        new FakeTransport((response) => {
+          response.protocolVersion = 2;
+        }),
+        "WRONG_REVISION",
+      ],
+      [
+        "wrong ID",
+        new FakeTransport((response) => {
+          response.requestId = "wrong";
+        }),
+        "ID_MISMATCH",
+      ],
+      [
+        "request hash mismatch",
+        new FakeTransport((response) => {
+          response.requestSha256 = "0".repeat(64);
+        }),
+        "HASH_MISMATCH",
+      ],
+      [
+        "input hash mismatch",
+        new FakeTransport((response) => {
+          response.inputSha256 = "0".repeat(64);
+        }),
+        "HASH_MISMATCH",
+      ],
+      [
+        "output hash mismatch",
+        new FakeTransport((response) => {
+          response.outputSha256 = "0".repeat(64);
+        }),
+        "HASH_MISMATCH",
+      ],
+      [
+        "non-finite output",
+        new FakeTransport((response) => {
+          (response.output as { coordinates: number[][] }).coordinates[0][0] =
+            Number.NaN;
+        }),
+        "NONFINITE",
+      ],
+      [
+        "provenance mismatch",
+        new FakeTransport((response) => {
+          (response.provenance as Record<string, unknown>).engineVersion =
+            "hostile";
+        }),
+        "PROVENANCE_MISMATCH",
+      ],
+      [
+        "error diagnostic",
+        new FakeTransport((response) => {
+          response.diagnostics = [
+            { severity: "error", code: "FAILED", message: "failed" },
+          ];
+        }),
+        "SIDECAR_DIAGNOSTIC",
+      ],
+      [
+        "unsupported authority",
+        new FakeTransport(undefined, {
+          ...advertisement,
+          supportedAuthorities: ["IGNF"],
+        }),
+        "UNSUPPORTED",
+      ],
+    ];
+    for (const [_name, transport, expected] of cases) {
+      expect(
+        await codeOf(transformWithCrsSidecar(transport, source, target, input)),
+      ).toBe(expected);
+    }
   });
 
   it("rejects malformed, non-finite, out-of-area, oversized, unsupported GeoJSON and absent grids before execution", async () => {

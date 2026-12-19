@@ -40,30 +40,23 @@ describe("extension manifest v1", () => {
     );
   });
 
-  it.each([
-    ["unknown fields", { ...manifest(), extra: true }],
-    ["unsafe IDs", manifest({ id: "Acme/Tools" })],
-    ["non-semver versions", manifest({ version: "01.2.3" })],
-    ["control characters", manifest({ name: "Acme\ntools" })],
-    ["unknown permissions", manifest({ permissions: ["filesystem"] })],
-    [
-      "duplicate permissions",
+  it("rejects malformed, unsafe, duplicate, and oversized manifests", () => {
+    const invalid: unknown[] = [
+      { ...manifest(), extra: true },
+      manifest({ id: "Acme/Tools" }),
+      manifest({ version: "01.2.3" }),
+      manifest({ name: "Acme\ntools" }),
+      manifest({ permissions: ["filesystem"] }),
       manifest({ permissions: ["readProject", "readProject"] }),
-    ],
-    ["path traversal", manifest({ entrypoint: "../main.js" })],
-    ["absolute paths", manifest({ entrypoint: "C:/main.js" })],
-    ["URLs", manifest({ entrypoint: "https://example.test/main.js" })],
-    [
-      "unscoped contribution IDs",
+      manifest({ entrypoint: "../main.js" }),
+      manifest({ entrypoint: "C:/main.js" }),
+      manifest({ entrypoint: "https://example.test/main.js" }),
       manifest({
         contributes: {
           commands: [{ id: "other.inspect", title: "Inspect" }],
           panels: [],
         },
       }),
-    ],
-    [
-      "undeclared command contribution",
       manifest({
         permissions: ["readProject"],
         contributes: {
@@ -71,12 +64,10 @@ describe("extension manifest v1", () => {
           panels: [],
         },
       }),
-    ],
-  ])("rejects %s", (_label, value) => {
-    expect(() => parseExtensionManifest(value)).toThrow();
-  });
+    ];
+    for (const value of invalid)
+      expect(() => parseExtensionManifest(value)).toThrow();
 
-  it("bounds contributions and rejects duplicates", () => {
     const commands = Array.from(
       { length: MAX_EXTENSION_COMMANDS + 1 },
       (_, index) => ({

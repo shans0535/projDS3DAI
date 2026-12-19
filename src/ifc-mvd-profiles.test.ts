@@ -66,9 +66,10 @@ describe("IFC MVD profiles", () => {
     });
   });
 
-  it.each(Object.keys(IFC_MVD_PROFILES) as IfcMvdProfileId[])(
-    "accepts a complete deterministic %s inventory",
-    (profileId) => {
+  it("accepts complete deterministic inventories for all four MVD profiles", () => {
+    for (const profileId of Object.keys(
+      IFC_MVD_PROFILES,
+    ) as IfcMvdProfileId[]) {
       expect(
         preflightIfcMvdProfile(profileId, inventoryFor(profileId)),
       ).toEqual({
@@ -78,8 +79,8 @@ describe("IFC MVD profiles", () => {
         conforms: true,
         diagnostics: [],
       });
-    },
-  );
+    }
+  });
 
   it("reports required, forbidden, and schema rules deterministically", () => {
     const inventory = inventoryFor("ifc4-reference");

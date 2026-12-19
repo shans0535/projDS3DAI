@@ -72,13 +72,13 @@ function tokenTransport(
 }
 
 describe("configurable backend identity provider reference handler", () => {
-  it.each([
-    ["issuer", "https://other.example.test"],
-    ["clientId", "other-client"],
-    ["redirectUri", "https://other.example.test/callback"],
-  ])(
-    "rejects authorization %s mismatch against immutable configuration",
-    async (field, value) => {
+  it("rejects authorization issuer, clientId, and redirectUri mismatches against immutable configuration", async () => {
+    const mismatches = [
+      ["issuer", "https://other.example.test"],
+      ["clientId", "other-client"],
+      ["redirectUri", "https://other.example.test/callback"],
+    ] as const;
+    for (const [field, value] of mismatches) {
       const handler = new BackendIdentityProviderHandler(
         configuration,
         verifier,
@@ -87,8 +87,8 @@ describe("configurable backend identity provider reference handler", () => {
       await expect(
         handler.authorize(authorizationRequest({ [field]: value })),
       ).rejects.toThrow(/does not match/i);
-    },
-  );
+    }
+  });
 
   it("binds the authorization URL and backend token request to configured values", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];

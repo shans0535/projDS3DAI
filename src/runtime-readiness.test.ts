@@ -132,21 +132,14 @@ describe("runtime readiness", () => {
     ).toMatchObject({ status: "degraded", verifiedFallback: null });
   });
 
-  it.each([
-    ["unknown fields", () => ({ ...input(), fabricated: true })],
-    [
-      "unbounded latency",
+  it("rejects malformed, unbounded, stale, and duplicate probes", () => {
+    const cases: Array<() => unknown> = [
+      () => ({ ...input(), fabricated: true }),
       () => input({ "ifc-service": { latencyMs: Number.MAX_SAFE_INTEGER } }),
-    ],
-    [
-      "stale observation",
       () =>
         input({
           "occt-geometry": { observedAt: "2026-10-26T10:00:00.000Z" },
         }),
-    ],
-    [
-      "stale provenance",
       () =>
         input({
           "ai-provider": {
@@ -158,19 +151,13 @@ describe("runtime readiness", () => {
             },
           },
         }),
-    ],
-    [
-      "duplicate capability",
       () => {
         const value = input();
         value.probes[1] = probe("occt-geometry");
         return value;
       },
-    ],
-  ])(
-    "rejects malformed, unbounded, or stale probes: %s",
-    (_label, makeInput) => {
+    ];
+    for (const makeInput of cases)
       expect(() => assessRuntimeReadiness(makeInput())).toThrow();
-    },
-  );
+  });
 });
