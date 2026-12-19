@@ -15,7 +15,8 @@ Windows 10/11 on x64 is the supported desktop and commercial release target. Nat
 - `npm install` installs the frontend and Tauri tooling.
 - `npm run dev` starts the Vite frontend.
 - `npm run tauri dev` starts the desktop application.
-- `npm test` runs the TypeScript unit suite, including deterministic project performance budgets.
+- `npm run test:core` runs the focused modeling suite for geometry, snapping, viewport helpers, editor state and performance budgets.
+- `npm test` runs the full TypeScript suite used by CI, including the core tests, reference building and project templates.
 - `npm run verify:contracts` audits shared contract ownership and legacy-schema replacement metadata.
 - `npm run verify:capabilities` fails when a qualified capability lacks implementation or required evidence IDs.
 - `npm run verify:fixtures` validates the v2 fixture-governance manifest, non-redistributable local references, safe paths, and required model/point/archive benchmark profiles.
