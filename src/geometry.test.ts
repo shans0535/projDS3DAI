@@ -258,3 +258,55 @@ describe("architectural geometry", () => {
     expect(result[0].sillHeight).toBe(0);
   });
 });
+
+describe("precision snapping", () => {
+  it("intersects short segments independently of the model length tolerance", () => {
+    const short: Wall[] = [
+      { ...walls[0], end: [0.04, 0, 0] },
+      { ...walls[1], start: [0.015, 0, -0.02], end: [0.015, 0, 0.02] },
+    ];
+    const result = snapPoint([0.016, 0, 0.001], short, undefined, 0.003);
+    expect(result.mode).toBe("intersection");
+    expect(result.point[0]).toBeCloseTo(0.015, 10);
+    expect(result.point[2]).toBe(0);
+    expect(snapPoint([0.008, 0, 0.001], short, undefined, 0.002).mode).toBe(
+      "edge",
+    );
+  });
+
+  it("extends construction grids across finite walls only", () => {
+    const grid: GridAxis = {
+      id: "axis",
+      name: "A",
+      levelId: "ground",
+      start: [1, 0, 20],
+      end: [1, 0, 21],
+    };
+    expect(
+      snapPoint([1.02, 0, 0.01], [walls[0]], undefined, 0.1, [grid]),
+    ).toEqual({ point: [1, 0, 0], mode: "intersection" });
+    grid.start[0] = grid.end[0] = 4.05;
+    expect(
+      snapPoint([4.05, 0, 0], [walls[0]], undefined, 0.1, [grid]).mode,
+    ).toBe("endpoint");
+  });
+
+  it("keeps endpoint ties stable and ignores degenerate axes", () => {
+    const wall = walls[0];
+    expect(
+      snapPoint(wall.start, [wall, walls[3]], undefined, 0, [
+        { ...wall, end: wall.start },
+      ]).mode,
+    ).toBe("endpoint");
+  });
+
+  it("supports fine drawing increments without quantizing actual geometry", () => {
+    const raw: [number, number, number] = [1.2342, 0, -0.0568];
+    expect(snapPoint(raw, [], undefined, 0.01, [], [], 0.001).point).toEqual([
+      1.234, 0, -0.057,
+    ]);
+    expect(snapPoint(raw, [], undefined, 0.01, [], [raw], 0.001).point).toEqual(
+      raw,
+    );
+  });
+});
