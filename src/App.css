@@ -1,22 +1,22 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap");
-
 :root {
-  font-family: "Manrope", sans-serif;
-  color: #ddd8cf;
-  background: #151617;
+  --ui: "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  font-family: var(--ui);
+  color: #e1e7ee;
+  background: #101317;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --ink: #151617;
-  --panel: #1d1e1f;
-  --panel-2: #232425;
-  --line: #343536;
-  --line-soft: #2a2b2c;
-  --muted: #88867f;
-  --paper: #ddd8cf;
-  --accent: #de9b5b;
-  --accent-soft: #4d3423;
+  --ink: #101317;
+  --panel: #1b2026;
+  --panel-2: #252c35;
+  --line: #353e48;
+  --line-soft: #2c333b;
+  --muted: #a0acbb;
+  --paper: #e1e7ee;
+  --accent: #ffb36b;
+  --accent-soft: #483224;
   --surface-raised: #242526;
-  --surface-overlay: #1b1c1df2;
+  --surface-overlay: #191e25f2;
   --shadow-panel: 0 18px 48px #0007;
   --radius-control: 5px;
   --radius-panel: 9px;
@@ -64,9 +64,9 @@ button {
   height: 100%;
   min-width: 680px;
   display: grid;
-  grid-template-columns: 172px minmax(0, 1fr);
-  grid-template-rows: 56px minmax(0, 1fr) 32px;
-  grid-template-areas: "header header" "navigation surface" "status status";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 54px 43px minmax(0, 1fr) 34px;
+  grid-template-areas: "header" "navigation" "surface" "status";
   background: var(--ink);
 }
 .app-bar {
@@ -81,56 +81,52 @@ button {
 }
 .workspace-nav {
   grid-area: navigation;
-  min-height: 0;
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 16px 10px 12px;
-  overflow-y: auto;
-  border-right: 1px solid #292b2d;
-  background: #18191a;
+  align-items: stretch;
+  gap: 3px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
 }
 .workspace-nav-heading {
-  padding: 6px 10px 9px;
-  color: #6f6d68;
-  font: 500 9px "DM Mono";
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  display: none;
 }
 .workspace-nav button {
-  min-height: 42px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 11px;
-  border: 1px solid transparent;
-  border-radius: 5px;
+  gap: 8px;
+  padding: 0 clamp(8px, 1.2vw, 22px);
+  border: 0;
   background: transparent;
-  color: #989790;
+  color: #b8c3d0;
   font-size: 12px;
-  font-weight: 600;
-  text-align: left;
+  font-weight: 550;
+  white-space: nowrap;
   cursor: pointer;
 }
 .workspace-nav button:hover {
-  color: #ddd8cf;
-  background: #222324;
+  background: var(--panel-2);
+  color: white;
 }
 .workspace-nav button.active {
-  border-color: #3d4144;
-  background: #242628;
-  color: #eee9e1;
-  box-shadow: inset 2px 0 var(--accent);
+  color: var(--accent);
+  background: #ffad5810;
+  box-shadow: inset 0 -2px var(--accent);
 }
 .workspace-nav .nav-command {
-  margin-top: auto;
-  border-color: #303132;
-  color: #77756f;
+  margin-left: auto;
+  align-self: center;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ink);
+  padding: 0 10px;
 }
 .workspace-nav kbd {
-  margin-left: auto;
-  color: #77746e;
-  font: 500 8px "DM Mono";
+  font: 11px var(--mono);
+  color: var(--muted);
+  margin-left: 12px;
 }
 .workspace-breadcrumb {
   display: flex;
@@ -174,7 +170,7 @@ button {
   overflow: hidden;
   border: 1px solid #555047;
   border-radius: 10px;
-  background: #1b1c1d;
+  background: #191e25;
   box-shadow: 0 28px 90px #000d;
 }
 .command-palette > label {
@@ -195,7 +191,7 @@ button {
 }
 .command-palette kbd {
   color: #77746e;
-  font: 500 9px "DM Mono";
+  font: 500 9px var(--mono);
 }
 .command-palette [role="listbox"] {
   max-height: 390px;
@@ -241,7 +237,7 @@ button {
   align-items: center;
   border-bottom: 1px solid var(--line);
   padding: 0 13px 0 15px;
-  background: #191a1b;
+  background: #15191f;
   z-index: 5;
 }
 .brand {
@@ -251,16 +247,9 @@ button {
   align-items: center;
 }
 .brand-mark {
-  width: 30px;
-  height: 30px;
   display: grid;
   place-items: center;
-  border: 1px solid #55504a;
   color: var(--accent);
-  transform: rotate(45deg);
-}
-.brand-mark svg {
-  transform: rotate(-45deg);
 }
 .brand strong {
   font-size: 14px;
@@ -273,7 +262,7 @@ button {
 }
 .brand small {
   display: block;
-  color: #77756f;
+  color: #a1acb9;
   font-size: 9px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -304,7 +293,7 @@ button {
   border-radius: 4px;
 }
 .project-switcher:hover:not(:disabled) {
-  background: #232425;
+  background: #252c35;
 }
 .project-switcher:disabled {
   cursor: default;
@@ -322,7 +311,7 @@ button {
   background: #7e9d78;
 }
 .save-state {
-  color: #77756f;
+  color: #a1acb9;
   font-size: 10px;
   display: flex;
   align-items: center;
@@ -370,7 +359,7 @@ button {
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: #151617;
+  background: #101317;
 }
 .panel-visibility-controls .icon-button {
   width: 28px;
@@ -453,21 +442,34 @@ button {
   cursor: pointer;
 }
 .workspace {
+  --tree: clamp(212px, 18vw, 300px);
+  --inspector: clamp(255px, 21vw, 350px);
   min-height: 0;
   display: grid;
-  grid-template-columns: 52px 228px minmax(480px, 1fr) 272px;
+  grid-template-columns: 90px var(--tree) minmax(0, 1fr) var(--inspector);
 }
 .workspace.model-structure-hidden {
-  grid-template-columns: 52px minmax(480px, 1fr) 272px;
+  --tree: 0px;
 }
 .workspace.inspector-hidden {
-  grid-template-columns: 52px 228px minmax(480px, 1fr);
+  --inspector: 0px;
 }
-.workspace.model-structure-hidden.inspector-hidden {
-  grid-template-columns: 52px minmax(480px, 1fr);
+.scene-panel {
+  grid-column: 2;
+}
+.canvas-area {
+  grid-column: 3;
+  min-width: 0;
+}
+.properties-panel {
+  grid-column: 4;
+  overflow: auto;
+}
+.properties-panel > * {
+  flex-shrink: 0;
 }
 .tool-rail {
-  background: #191a1b;
+  background: #15191f;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -479,11 +481,12 @@ button {
 }
 .tool-group {
   display: grid;
+  grid-template-columns: repeat(2, 36px);
   gap: 3px;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 8px 4px;
+  padding: 0 5px 4px;
   scrollbar-width: none;
 }
 .tool-group::-webkit-scrollbar {
@@ -498,7 +501,7 @@ button {
   display: grid;
   place-items: center;
   position: relative;
-  color: #918f88;
+  color: #b9c4d2;
   cursor: pointer;
 }
 .tool-button:hover {
@@ -512,7 +515,7 @@ button {
 .tool-button.active:before {
   content: "";
   position: absolute;
-  left: -8px;
+  left: 0;
   height: 20px;
   width: 2px;
   background: var(--accent);
@@ -521,14 +524,14 @@ button {
   position: absolute;
   right: 2px;
   bottom: 0;
-  font: 500 7px "DM Mono";
-  opacity: 0.45;
+  font: 500 7px var(--mono);
+  opacity: 0.75;
 }
 .tool-button::after {
   content: attr(data-tooltip);
   position: fixed;
   z-index: 50;
-  left: 58px;
+  left: 93px;
   min-width: max-content;
   padding: 6px 8px;
   border: 1px solid #49443e;
@@ -536,7 +539,7 @@ button {
   background: #242526f5;
   color: #e2ded6;
   box-shadow: 0 8px 24px #0009;
-  font: 500 9px "Manrope";
+  font: 500 9px var(--ui);
   letter-spacing: 0;
   pointer-events: none;
   opacity: 0;
@@ -599,7 +602,7 @@ select:focus-visible {
   border-bottom: 1px solid var(--line-soft);
 }
 .eyebrow {
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   color: var(--accent);
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -628,7 +631,7 @@ select:focus-visible {
 .panel-tabs button {
   border: 0;
   background: none;
-  color: #6f6e69;
+  color: #9ca8b6;
   font-size: 10px;
   font-weight: 600;
   position: relative;
@@ -658,10 +661,10 @@ select:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  border: 1px solid #38393a;
+  border: 1px solid #39434e;
   border-radius: 4px;
-  background: #191a1b;
-  color: #6f6e69;
+  background: #15191f;
+  color: #9ca8b6;
 }
 .model-search:focus-within {
   border-color: #765238;
@@ -689,10 +692,10 @@ select:focus-visible {
 }
 .model-filter button {
   height: 24px;
-  border: 1px solid #343536;
+  border: 1px solid #353e48;
   border-radius: 3px;
   background: transparent;
-  color: #77756f;
+  color: #a1acb9;
   cursor: pointer;
   font-size: 8px;
 }
@@ -727,8 +730,8 @@ select:focus-visible {
 .resource-summary {
   display: block;
   margin: 2px 3px 10px;
-  color: #77756f;
-  font: 500 8px "DM Mono";
+  color: #a1acb9;
+  font: 500 8px var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -765,7 +768,7 @@ select:focus-visible {
 .resource-card small,
 .material-card small {
   color: #6f6d67;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
   text-transform: capitalize;
 }
 .resource-swatch,
@@ -880,12 +883,12 @@ select:focus-visible {
   gap: 7px;
   padding: 0 7px;
   border-radius: 3px;
-  color: #a7a49d;
+  color: #c8d1dc;
   font-size: 10px;
   white-space: nowrap;
 }
 .tree-row svg {
-  color: #74726d;
+  color: #99a6b6;
   flex: none;
 }
 .tree-row span {
@@ -896,8 +899,8 @@ select:focus-visible {
   flex: 1;
 }
 .tree-row small {
-  font: 400 8px "DM Mono";
-  color: #66655f;
+  font: 400 8px var(--mono);
+  color: #95a2b2;
 }
 .tree-row.level {
   padding-left: 19px;
@@ -920,10 +923,10 @@ select:focus-visible {
   padding: 4px 7px 9px 41px;
 }
 .level-actions button {
-  border: 1px solid #38393a;
+  border: 1px solid #39434e;
   border-radius: 3px;
-  background: #222324;
-  color: #85837d;
+  background: #262e37;
+  color: #a1adba;
   padding: 4px 7px;
   font-size: 8px;
   cursor: pointer;
@@ -964,7 +967,7 @@ select:focus-visible {
   border: 0;
 }
 .model-stats strong {
-  font: 500 10px "DM Mono";
+  font: 500 10px var(--mono);
   display: block;
 }
 .model-stats span {
@@ -978,7 +981,7 @@ select:focus-visible {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #191a1b;
+  background: #15191f;
 }
 .viewport {
   position: absolute;
@@ -991,7 +994,7 @@ select:focus-visible {
   display: grid;
   grid-template-rows: 42px minmax(0, 1fr);
   gap: 14px;
-  background: radial-gradient(circle at 50% 20%, #2a2b2c, #171819 58%);
+  background: radial-gradient(circle at 50% 20%, #2c333b, #171819 58%);
 }
 .sheet-controls {
   justify-self: center;
@@ -1011,7 +1014,7 @@ select:focus-visible {
 .sheet-controls button {
   border: 1px solid #3a3b3c;
   border-radius: 3px;
-  background: #222324;
+  background: #262e37;
   color: #b8b4ac;
   min-height: 30px;
   padding: 0 10px;
@@ -1041,7 +1044,7 @@ select:focus-visible {
   padding: 12px;
   border: 1px solid #4a4741;
   border-radius: 7px;
-  background: #1d1e1ff5;
+  background: #1b2026f5;
   box-shadow: var(--shadow-panel);
   font-size: 10px;
 }
@@ -1118,7 +1121,7 @@ select:focus-visible {
   position: absolute;
   right: 5px;
   bottom: 3px;
-  font: 500 5px "DM Mono";
+  font: 500 5px var(--mono);
 }
 .sheet-view .section-cut {
   fill: #171717;
@@ -1127,7 +1130,7 @@ select:focus-visible {
 .sheet-schedule {
   margin-top: 8px;
   border-top: 1px solid #222;
-  font: 500 4.5px "DM Mono";
+  font: 500 4.5px var(--mono);
 }
 .sheet-schedule-row {
   display: grid;
@@ -1179,7 +1182,7 @@ select:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font: 500 3.5px "DM Mono";
+  font: 500 3.5px var(--mono);
 }
 .workspace-load-state {
   display: grid;
@@ -1201,8 +1204,8 @@ select:focus-visible {
   display: grid;
   place-items: center;
   color: #8a8881;
-  background: #191a1b;
-  font: 500 9px "DM Mono";
+  background: #15191f;
+  font: 500 9px var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -1219,7 +1222,7 @@ select:focus-visible {
   padding: 15px;
   border: 1px solid #4a4239;
   border-radius: 7px;
-  background: linear-gradient(145deg, #222324f2, #18191af2);
+  background: linear-gradient(145deg, #262e37f2, #14181df2);
   box-shadow: 0 18px 50px #0009;
   backdrop-filter: blur(16px);
 }
@@ -1236,8 +1239,8 @@ select:focus-visible {
 .explore-panel header span,
 .explore-panel label > span {
   display: block;
-  color: #85837d;
-  font: 500 8px "DM Mono";
+  color: #a1adba;
+  font: 500 8px var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -1303,8 +1306,8 @@ select:focus-visible {
   margin-top: 13px;
   padding-top: 11px;
   border-top: 1px solid #333435;
-  color: #77756f;
-  font: 400 8px/1.8 "DM Mono";
+  color: #a1acb9;
+  font: 400 8px/1.8 var(--mono);
 }
 .explore-panel kbd {
   padding: 2px 4px;
@@ -1325,8 +1328,8 @@ select:focus-visible {
   border: 1px solid #3a3b3c;
   border-radius: 4px;
   background: #202122e8;
-  color: #85837d;
-  font: 500 8px "DM Mono";
+  color: #a1adba;
+  font: 500 8px var(--mono);
   text-transform: uppercase;
 }
 .section-control input {
@@ -1351,7 +1354,7 @@ select:focus-visible {
   left: 16px;
   top: 16px;
   z-index: 2;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   background: #202122c9;
@@ -1372,7 +1375,7 @@ select:focus-visible {
   border-radius: 3px;
   background: #211e1be8;
   box-shadow: 0 6px 20px #0007;
-  font: 400 8px/1.45 "DM Mono";
+  font: 400 8px/1.45 var(--mono);
 }
 .geometry-status strong {
   color: #e8b77e;
@@ -1399,7 +1402,7 @@ select:focus-visible {
   color: #f0b0a8;
   padding: 4px 7px;
   cursor: pointer;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 .geometry-status .viewport-message-close,
 .xr-panel .viewport-message-close {
@@ -1438,7 +1441,7 @@ select:focus-visible {
   border-radius: 3px;
   background: #291c1bf2;
   box-shadow: 0 6px 20px #0008;
-  font: 400 8px/1.45 "DM Mono";
+  font: 400 8px/1.45 var(--mono);
 }
 .visual-asset-status strong {
   color: #f08c80;
@@ -1465,13 +1468,13 @@ select:focus-visible {
   color: #f0b0a8;
   padding: 4px 7px;
   cursor: pointer;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 .visual-asset-summary {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #77756f;
+  color: #a1acb9;
 }
 .status-bar .project-health-trigger {
   gap: 6px;
@@ -1498,13 +1501,13 @@ select:focus-visible {
   background: transparent;
   color: #efb276;
   padding: 0 8px;
-  font: 500 11px "DM Mono";
+  font: 500 11px var(--mono);
   text-align: right;
 }
 .measurement-entry span {
   padding-right: 9px;
-  color: #77756f;
-  font: 500 8px "DM Mono";
+  color: #a1acb9;
+  font: 500 8px var(--mono);
 }
 .xr-panel {
   position: absolute;
@@ -1519,9 +1522,9 @@ select:focus-visible {
   padding: 7px;
   border: 1px solid #3b3c3d;
   border-radius: 3px;
-  background: #18191aeb;
+  background: #14181deb;
   color: #aaa69e;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 .xr-panel button {
   border: 1px solid #66533f;
@@ -1550,9 +1553,9 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
   color: #8a8881;
-  background: #18191ad9;
+  background: #14181dd9;
   border: 1px solid #313233;
   padding: 5px 6px 5px 10px;
   border-radius: 3px;
@@ -1567,7 +1570,7 @@ select:focus-visible {
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: #77756f;
+  color: #a1acb9;
   cursor: pointer;
   font: 15px/1 sans-serif;
 }
@@ -1590,7 +1593,7 @@ select:focus-visible {
   scrollbar-width: none;
   scroll-snap-type: x proximity;
   overscroll-behavior-x: contain;
-  background: #1b1c1df2;
+  background: #191e25f2;
   border: 1px solid #404142;
   display: flex;
   border-radius: 7px;
@@ -1654,7 +1657,7 @@ select:focus-visible {
 }
 .render-settings-heading small {
   color: #d09560;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
   text-transform: uppercase;
 }
 .high-rise-systems {
@@ -1677,7 +1680,7 @@ select:focus-visible {
   border-radius: 4px;
   background: #171819;
   color: #817e77;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
 }
 .tower-impact b {
   color: #deb07d;
@@ -1700,7 +1703,7 @@ select:focus-visible {
 .qualification-gate > small {
   justify-self: end;
   color: #85827c;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 .qualification-gate strong {
   font-size: 11px;
@@ -1769,7 +1772,7 @@ select:focus-visible {
 .qualification-evidence summary {
   padding: 8px;
   color: #b3a48f;
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
   cursor: pointer;
 }
 .evidence-list {
@@ -1795,7 +1798,7 @@ select:focus-visible {
 }
 .evidence-row span {
   color: #79766f;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
   text-transform: capitalize;
 }
 .evidence-row.approved strong,
@@ -1814,7 +1817,7 @@ select:focus-visible {
   gap: 8px;
   margin: 10px 0;
   color: #8d8981;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
 }
 .systems-status .success {
   color: #86b27e;
@@ -1828,7 +1831,7 @@ select:focus-visible {
   gap: 8px;
   margin: 8px 0 5px;
   color: #9a886f;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
 }
 .systems-actions {
   display: grid;
@@ -1856,8 +1859,8 @@ select:focus-visible {
   min-width: 0;
   display: grid;
   gap: 4px;
-  color: #77756f;
-  font: 500 7px "DM Mono";
+  color: #a1acb9;
+  font: 500 7px var(--mono);
   text-transform: uppercase;
 }
 .render-settings input,
@@ -1870,7 +1873,7 @@ select:focus-visible {
   background: #202122;
   color: #d2cec6;
   padding: 0 7px;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
 }
 .render-settings-options > label:first-child {
   flex: 1;
@@ -1902,7 +1905,7 @@ select:focus-visible {
 }
 .camera-animation-export small {
   color: #85827c;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
   line-height: 1.4;
 }
 .level-editor {
@@ -1928,7 +1931,7 @@ select:focus-visible {
   bottom: 56px;
   width: 50px;
   height: 50px;
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
 }
 .axis-widget:before {
   content: "";
@@ -1973,8 +1976,8 @@ select:focus-visible {
   right: 15px;
   bottom: 12px;
   height: 34px;
-  background: #1d1e1fe8;
-  border: 1px solid #38393a;
+  background: #1b2026e8;
+  border: 1px solid #39434e;
   display: flex;
   align-items: center;
   padding: 0 11px;
@@ -1985,7 +1988,7 @@ select:focus-visible {
 .command-bar > span {
   color: var(--accent);
   text-transform: uppercase;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 .command-bar strong {
   font-weight: 500;
@@ -2008,7 +2011,7 @@ select:focus-visible {
   color: #efb276;
 }
 .command-bar kbd {
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   border: 1px solid #444;
   padding: 3px 5px;
   border-radius: 2px;
@@ -2034,8 +2037,8 @@ select:focus-visible {
 }
 .property-section h3 {
   margin: 0 0 13px;
-  font: 500 8px "DM Mono";
-  color: #77756f;
+  font: 500 8px var(--mono);
+  color: #a1acb9;
   text-transform: uppercase;
   letter-spacing: 0.12em;
   cursor: pointer;
@@ -2065,7 +2068,7 @@ select:focus-visible {
 }
 .property-section label > span {
   font-size: 8px;
-  color: #77756f;
+  color: #a1acb9;
   display: block;
   margin-bottom: 5px;
 }
@@ -2093,7 +2096,7 @@ select:focus-visible {
   color: #a9a69f;
 }
 .readonly span {
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
   color: #d09560;
   background: #3a2d23;
   padding: 3px 4px;
@@ -2130,16 +2133,16 @@ select:focus-visible {
   justify-content: space-between;
 }
 .component-parameter-heading strong {
-  font: 500 10px "DM Mono";
+  font: 500 10px var(--mono);
 }
 .component-parameter-heading span {
   color: #8b613d;
-  font: 600 10px "DM Mono";
+  font: 600 10px var(--mono);
 }
 .component-parameter small {
   display: block;
   margin: 4px 0 7px;
-  color: #77756f;
+  color: #a1acb9;
 }
 .component-formula-row input,
 .component-override-row input,
@@ -2153,7 +2156,7 @@ select:focus-visible {
   border-radius: 3px;
   background: transparent;
   color: inherit;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   cursor: pointer;
 }
 .component-authoring button:hover {
@@ -2172,7 +2175,7 @@ select:focus-visible {
   padding: 8px;
   background: #8b613d0d;
   color: #6c4b30;
-  font: 500 8px/1.5 "DM Mono";
+  font: 500 8px/1.5 var(--mono);
   gap: 8px;
 }
 .unit-input {
@@ -2185,7 +2188,7 @@ select:focus-visible {
   position: absolute;
   right: 8px;
   top: 9px;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
   color: #6d6b66;
   font-style: normal;
 }
@@ -2200,7 +2203,7 @@ select:focus-visible {
   border-radius: 3px;
 }
 .bim-icon {
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
   color: #8eaa86;
   border: 1px solid #556651;
   padding: 7px 5px;
@@ -2225,7 +2228,7 @@ select:focus-visible {
   justify-content: center;
   text-align: center;
   padding: 28px;
-  color: #6f6e69;
+  color: #9ca8b6;
 }
 .selection-glyph {
   width: 48px;
@@ -2279,7 +2282,7 @@ select:focus-visible {
 .native-ai-workspace header {
   justify-content: space-between;
   color: #d8a36d;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
   text-transform: uppercase;
 }
 .native-ai-workspace header strong {
@@ -2296,7 +2299,7 @@ select:focus-visible {
 .native-ai-block-heading {
   justify-content: space-between;
   color: #aaa39a;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
   text-transform: uppercase;
 }
 .native-ai-block-heading > span:last-child {
@@ -2363,7 +2366,7 @@ select:focus-visible {
   border-left: 2px solid #6f8067;
   background: #141716;
   color: #aaa39a;
-  font: 400 7px/1.45 "DM Mono";
+  font: 400 7px/1.45 var(--mono);
 }
 .native-ai-retrieval blockquote span {
   display: block;
@@ -2374,14 +2377,14 @@ select:focus-visible {
 .native-ai-capabilities p {
   margin: 0;
   color: #d5cdc3;
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
 }
 .native-ai-capabilities small,
 .native-ai-documents small,
 .native-ai-retrieval small,
 .native-ai-checkpoints small {
   color: #77736d;
-  font: 400 6px/1.45 "DM Mono";
+  font: 400 6px/1.45 var(--mono);
 }
 .native-ai-capabilities code {
   width: fit-content;
@@ -2414,7 +2417,7 @@ select:focus-visible {
 }
 .native-ai-document-review > strong {
   color: #b9b1a7;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
 }
 .native-ai-document-review blockquote {
   margin: 0;
@@ -2422,7 +2425,7 @@ select:focus-visible {
   border-left: 2px solid #8a633e;
   background: #141516;
   color: #a9a39a;
-  font: 400 7px/1.45 "DM Mono";
+  font: 400 7px/1.45 var(--mono);
 }
 .native-ai-document-review blockquote span {
   display: block;
@@ -2461,7 +2464,7 @@ select:focus-visible {
   border-left: 2px solid #6d553e;
   background: #1d1b19;
   color: #8f8981;
-  font: 400 6px/1.4 "DM Mono";
+  font: 400 6px/1.4 var(--mono);
 }
 .ai-heading {
   display: flex;
@@ -2474,7 +2477,7 @@ select:focus-visible {
   flex: 1;
 }
 .ai-heading span {
-  font: 500 6px "DM Mono";
+  font: 500 6px var(--mono);
   text-transform: uppercase;
   border: 1px solid #5c4430;
   padding: 3px;
@@ -2490,13 +2493,13 @@ select:focus-visible {
   margin: 8px 0;
   padding: 8px;
   border: 1px solid #42382f;
-  background: #191a1b;
+  background: #15191f;
 }
 .ai-config label {
   display: grid;
   gap: 4px;
   color: #8e8981;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
   text-transform: uppercase;
 }
 .ai-config input,
@@ -2506,10 +2509,10 @@ select:focus-visible {
   width: 100%;
   border: 1px solid #42382f;
   border-radius: 3px;
-  background: #222324;
+  background: #262e37;
   color: #c9c3ba;
   padding: 6px;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
   text-transform: none;
 }
 .ai-model-manager {
@@ -2517,14 +2520,14 @@ select:focus-visible {
   gap: 7px;
   padding: 9px;
   border: 1px solid var(--line-soft);
-  background: #191a1b;
+  background: #15191f;
 }
 .ai-model-manager strong {
   color: #d8d4cc;
   font-size: 9px;
 }
 .ai-model-manager small {
-  color: #85837d;
+  color: #a1adba;
   line-height: 1.5;
 }
 .ai-model-license {
@@ -2552,7 +2555,7 @@ select:focus-visible {
   border-left: 2px solid #d8a36d;
   background: #211d19;
   color: #c9c3ba;
-  font: 500 7px/1.5 "DM Mono";
+  font: 500 7px/1.5 var(--mono);
   overflow-wrap: anywhere;
 }
 .ai-endpoint-disclosure label {
@@ -2575,7 +2578,7 @@ select:focus-visible {
   display: block;
   margin: 0 0 8px;
   color: #d8a36d;
-  font: 500 7px/1.5 "DM Mono";
+  font: 500 7px/1.5 var(--mono);
 }
 .ai-panel p {
   font-size: 8px;
@@ -2594,7 +2597,7 @@ select:focus-visible {
   background: rgba(27, 28, 29, 0.95);
   box-shadow: 0 10px 30px #0008;
   backdrop-filter: blur(14px);
-  font: 500 8px/1.45 "DM Mono";
+  font: 500 8px/1.45 var(--mono);
 }
 .notification-center header {
   position: sticky;
@@ -2665,7 +2668,7 @@ select:focus-visible {
   display: block;
   margin-bottom: 7px;
   color: #817c75;
-  font: 400 7px/1.45 "DM Mono";
+  font: 400 7px/1.45 var(--mono);
 }
 .design-review {
   display: grid;
@@ -2674,7 +2677,7 @@ select:focus-visible {
 }
 .design-review > small {
   color: #817c75;
-  font: 400 7px/1.45 "DM Mono";
+  font: 400 7px/1.45 var(--mono);
 }
 .design-review-list {
   display: grid;
@@ -2687,8 +2690,8 @@ select:focus-visible {
   gap: 4px;
   padding: 7px;
   border-left: 2px solid #777;
-  background: #191a1b;
-  font: 400 7px/1.4 "DM Mono";
+  background: #15191f;
+  font: 400 7px/1.4 var(--mono);
 }
 .design-review-list article.error {
   border-color: #d88c75;
@@ -2716,7 +2719,7 @@ select:focus-visible {
   padding: 8px;
   border: 1px solid #42382f;
   border-radius: 3px;
-  background: #1b1c1d;
+  background: #191e25;
 }
 .ai-image-toolbar {
   display: grid;
@@ -2726,9 +2729,9 @@ select:focus-visible {
 .ai-image-toolbar select {
   min-width: 0;
   border: 1px solid #42382f;
-  background: #222324;
+  background: #262e37;
   color: #c9c3ba;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
 }
 .ai-image-picker {
   display: flex;
@@ -2738,7 +2741,7 @@ select:focus-visible {
   min-height: 27px;
   border: 1px dashed #66503b;
   color: #bf966d;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   cursor: pointer;
 }
 .ai-image-picker input {
@@ -2746,7 +2749,7 @@ select:focus-visible {
 }
 .ai-images > small {
   color: #817c75;
-  font: 400 7px/1.45 "DM Mono";
+  font: 400 7px/1.45 var(--mono);
 }
 .ai-image-row {
   display: grid;
@@ -2754,7 +2757,7 @@ select:focus-visible {
   align-items: center;
   gap: 5px;
   color: #aaa39a;
-  font: 400 7px "DM Mono";
+  font: 400 7px var(--mono);
 }
 .ai-image-row button {
   width: 26px;
@@ -2767,7 +2770,7 @@ select:focus-visible {
   align-items: start;
   gap: 6px;
   color: #d8a36d;
-  font: 500 7px/1.5 "DM Mono";
+  font: 500 7px/1.5 var(--mono);
 }
 .ai-image-consent input {
   accent-color: var(--accent);
@@ -2776,7 +2779,7 @@ select:focus-visible {
   margin: 8px 0;
   padding: 8px;
   border: 1px solid #3f3b36;
-  background: #18191a;
+  background: #14181d;
 }
 .ai-audit header,
 .ai-audit li,
@@ -2787,7 +2790,7 @@ select:focus-visible {
 .ai-audit header {
   justify-content: space-between;
   color: #bdb5aa;
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -2800,7 +2803,7 @@ select:focus-visible {
   gap: 5px;
   margin-top: 6px;
   color: #8e8981;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
 }
 .ai-audit-filter input {
   accent-color: #d7a06c;
@@ -2819,7 +2822,7 @@ select:focus-visible {
   padding: 5px 2px;
   border: 1px solid #353432;
   color: #807b74;
-  font: 500 6px "DM Mono";
+  font: 500 6px var(--mono);
 }
 .ai-audit-metrics b {
   color: #d4cec5;
@@ -2854,7 +2857,7 @@ select:focus-visible {
 .ai-audit time,
 .ai-audit > small,
 .ai-audit p {
-  font: 400 6px/1.4 "DM Mono";
+  font: 400 6px/1.4 var(--mono);
 }
 .ai-audit li strong {
   color: #aaa49c;
@@ -2872,10 +2875,10 @@ select:focus-visible {
   margin-bottom: 7px;
   border: 1px solid #42382f;
   border-radius: 3px;
-  background: #191a1b;
+  background: #15191f;
   color: #c9c3ba;
   padding: 7px 8px;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
 }
 .ai-panel > input:focus {
   outline: 1px solid #785538;
@@ -2892,12 +2895,12 @@ select:focus-visible {
 .ai-plan-review article small,
 .ai-plan-review article span {
   color: #8e8981;
-  font: 400 7px/1.45 "DM Mono";
+  font: 400 7px/1.45 var(--mono);
 }
 .ai-plan-review article {
   padding: 7px;
   border-left: 2px solid #66503b;
-  background: #191a1b;
+  background: #15191f;
 }
 .ai-plan-review article.completed {
   border-color: #78966f;
@@ -2910,7 +2913,7 @@ select:focus-visible {
 }
 .ai-plan-review article strong {
   color: #c9c3ba;
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
 }
 .ai-proposal {
   display: grid;
@@ -2918,7 +2921,7 @@ select:focus-visible {
 }
 .ai-proposal small {
   color: #a39a91;
-  font: 400 7px "DM Mono";
+  font: 400 7px var(--mono);
   overflow-wrap: anywhere;
 }
 .ai-impact-grid {
@@ -2930,7 +2933,7 @@ select:focus-visible {
   border: 1px solid #42382f;
   padding: 5px 3px;
   color: #8e8981;
-  font: 400 6px "DM Mono";
+  font: 400 6px var(--mono);
   text-align: center;
 }
 .ai-impact-grid strong {
@@ -2943,7 +2946,7 @@ select:focus-visible {
 }
 .ai-proposal details {
   color: #8e8981;
-  font: 400 7px "DM Mono";
+  font: 400 7px var(--mono);
 }
 .ai-proposal summary {
   cursor: pointer;
@@ -2996,7 +2999,7 @@ select:focus-visible {
   display: grid;
   grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(65px, 1fr));
   border-bottom: 1px solid #d0c9bc;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
 }
 .quantity-row span {
   padding: 5px 7px;
@@ -3006,7 +3009,7 @@ select:focus-visible {
   display: grid;
 }
 .quantity-row span:first-child strong {
-  font-family: "Manrope", sans-serif;
+  font-family: var(--ui);
   font-size: 8px;
 }
 .quantity-header {
@@ -3026,7 +3029,7 @@ select:focus-visible {
   padding: 12px;
   border: 1px solid #5c4430;
   border-radius: 5px;
-  background: #1d1e1ff2;
+  background: #1b2026f2;
   box-shadow: 0 18px 60px #0009;
 }
 .render-progress div {
@@ -3038,7 +3041,7 @@ select:focus-visible {
 }
 .render-progress span {
   color: #8e8981;
-  font: 400 8px "DM Mono";
+  font: 400 8px var(--mono);
   text-transform: capitalize;
 }
 .render-progress progress {
@@ -3061,7 +3064,7 @@ select:focus-visible {
   padding: 10px;
   border: 1px solid #45413c;
   border-radius: 5px;
-  background: #1b1c1df2;
+  background: #191e25f2;
   box-shadow: 0 16px 45px #0008;
 }
 .render-history header {
@@ -3074,8 +3077,8 @@ select:focus-visible {
   font-size: 9px;
 }
 .render-history header span {
-  color: #77756f;
-  font: 400 7px "DM Mono";
+  color: #a1acb9;
+  font: 400 7px var(--mono);
 }
 .render-history > button {
   width: 100%;
@@ -3105,14 +3108,14 @@ select:focus-visible {
 }
 .render-history button small {
   overflow: hidden;
-  color: #77756f;
-  font: 400 7px "DM Mono";
+  color: #a1acb9;
+  font: 400 7px var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .render-history button em {
   color: #8e8981;
-  font: normal 7px "DM Mono";
+  font: normal 7px var(--mono);
 }
 .render-job-status {
   width: 7px;
@@ -3159,8 +3162,8 @@ select:focus-visible {
 }
 .render-result-header span,
 .render-result-diagnostics {
-  color: #77756f;
-  font: 400 8px "DM Mono";
+  color: #a1acb9;
+  font: 400 8px var(--mono);
   overflow: hidden;
 }
 .render-result-diagnostics {
@@ -3226,7 +3229,7 @@ select:focus-visible {
   border-radius: 999px;
   background: #211d17;
   color: #c9b58e;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   letter-spacing: 0.02em;
 }
 
@@ -3243,7 +3246,7 @@ select:focus-visible {
 
 .crs-preview-pill small {
   color: #8fa996;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 
 .status-bar {
@@ -3251,10 +3254,10 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid #303132;
-  background: #18191a;
+  background: #14181d;
   padding: 0 12px;
-  font: 400 9px "DM Mono";
-  color: #85837d;
+  font: 400 9px var(--mono);
+  color: #a1adba;
 }
 .dialog-backdrop {
   position: fixed;
@@ -3344,7 +3347,7 @@ select:focus-visible {
   border-radius: 8px;
   background: #151615;
   color: #d39a65;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
   text-align: center;
 }
 .construction-template-notice {
@@ -3415,7 +3418,7 @@ select:focus-visible {
   border-radius: 999px;
   background: #121311b8;
   color: #ddd7cc;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -3428,7 +3431,7 @@ select:focus-visible {
   border-radius: 3px;
   background: #b06d3de8;
   color: #fff0df;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
   letter-spacing: 0.03em;
 }
 .template-mass {
@@ -3664,7 +3667,7 @@ select:focus-visible {
   border: 1px solid #373835;
   border-radius: 3px;
   color: #aaa59b;
-  font: 500 7px "DM Mono";
+  font: 500 7px var(--mono);
 }
 .template-library-footer {
   display: flex;
@@ -3723,7 +3726,7 @@ select:focus-visible {
   padding: 5px 7px;
   border: 1px solid #d4e3df88;
   border-radius: 3px;
-  font: 600 8px "DM Mono";
+  font: 600 8px var(--mono);
 }
 .demo-hero-visual strong {
   font-size: 28px;
@@ -3741,7 +3744,7 @@ select:focus-visible {
   border-radius: 3px;
   background: #2b5048;
   color: #aee0d4;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
   text-transform: uppercase;
 }
 .demo-overview h3 {
@@ -3815,7 +3818,7 @@ select:focus-visible {
 }
 .demo-data-grid i {
   color: #b49471;
-  font: 600 7px "DM Mono";
+  font: 600 7px var(--mono);
 }
 .demo-disclaimer {
   display: flex;
@@ -3840,7 +3843,7 @@ select:focus-visible {
   padding: 20px;
   border: 1px solid #504b44;
   border-radius: 8px;
-  background: #1d1e1f;
+  background: #1b2026;
   box-shadow: 0 24px 90px #000c;
 }
 .confirmation-dialog h2 {
@@ -3927,7 +3930,7 @@ select:focus-visible {
   gap: 8px;
   padding: 10px;
   border-radius: 5px;
-  background: #222324;
+  background: #262e37;
   color: #8e8a83;
   font-size: 9px;
 }
@@ -3936,7 +3939,7 @@ select:focus-visible {
   font-size: 10px;
 }
 kbd {
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   color: #dba067;
 }
 .capability-popover {
@@ -3955,7 +3958,7 @@ kbd {
 .capability-popover span {
   display: flex;
   justify-content: space-between;
-  color: #77756f;
+  color: #a1acb9;
   font-size: 9px;
 }
 .capability-popover b {
@@ -3967,16 +3970,16 @@ kbd {
   grid-template-columns: 1fr 100px;
   align-items: center;
   gap: 8px;
-  color: #77756f;
+  color: #a1acb9;
   font-size: 9px;
 }
 .capability-popover input {
   min-width: 0;
   border: 1px solid #44413c;
   border-radius: 3px;
-  background: #222324;
+  background: #262e37;
   color: #d7d2c9;
-  font: 500 9px "DM Mono";
+  font: 500 9px var(--mono);
 }
 .capability-popover > button,
 .capability-actions button {
@@ -3985,7 +3988,7 @@ kbd {
   padding: 5px 7px;
   background: #292a2b;
   color: #c7c2b9;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   cursor: pointer;
 }
 .capability-actions {
@@ -4036,7 +4039,7 @@ kbd {
 .exchange-menu > strong {
   padding: 6px 8px 8px;
   color: #a5a29b;
-  font: 500 9px "DM Mono";
+  font: 500 9px var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -4058,11 +4061,11 @@ kbd {
   display: grid;
   gap: 2px;
   color: #d5d1c8;
-  font: 600 10px "Manrope";
+  font: 600 10px var(--ui);
 }
 .exchange-menu > button small {
-  color: #77756f;
-  font: 400 8px "DM Mono";
+  color: #a1acb9;
+  font: 400 8px var(--mono);
 }
 .production-backdrop {
   padding: 24px;
@@ -4095,7 +4098,7 @@ kbd {
   gap: 24px;
   padding: 20px 26px;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(105deg, #202122, #191a1b 72%);
+  background: linear-gradient(105deg, #202122, #15191f 72%);
 }
 .production-workspace > header p {
   margin-top: 5px;
@@ -4126,7 +4129,7 @@ kbd {
 .production-workspace textarea {
   border: 1px solid #3c3d3d;
   border-radius: 4px;
-  background: #232425;
+  background: #252c35;
   color: #d9d5cd;
   padding: 8px 10px;
 }
@@ -4156,7 +4159,7 @@ kbd {
   padding: 8px 26px 10px;
   border-bottom: 1px solid var(--line-soft);
   overflow-x: auto;
-  background: #191a1b;
+  background: #15191f;
 }
 .production-nav-group {
   display: flex;
@@ -4166,7 +4169,7 @@ kbd {
 .production-nav-group > span {
   margin-right: 3px;
   color: #6e6c67;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -4192,7 +4195,7 @@ kbd {
   border: 1px solid #4a473f;
   border-radius: 99px;
   color: #a4a096;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
 }
 .status-chip.running {
   color: #9ac693;
@@ -4209,7 +4212,7 @@ kbd {
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
-  background: linear-gradient(145deg, #202122, #1b1c1d);
+  background: linear-gradient(145deg, #202122, #191e25);
   box-shadow: 0 8px 28px #0002;
 }
 .production-workspace article label {
@@ -4222,7 +4225,7 @@ kbd {
 .production-workspace textarea {
   min-height: 88px;
   resize: vertical;
-  font: 10px/1.5 "DM Mono";
+  font: 10px/1.5 var(--mono);
 }
 .number-grid {
   display: grid;
@@ -4267,7 +4270,7 @@ kbd {
 }
 .locomotion-card output {
   color: #dba06a;
-  font: 500 11px "DM Mono";
+  font: 500 11px var(--mono);
 }
 .dataset-card {
   justify-content: space-between;
@@ -4436,7 +4439,7 @@ kbd {
   color: #c67b42;
 }
 .readiness-score strong {
-  font: 500 36px/1 "DM Mono";
+  font: 500 36px/1 var(--mono);
 }
 .readiness-score small {
   color: #736f68;
@@ -4444,7 +4447,7 @@ kbd {
 }
 .readiness-score span {
   margin-top: 5px;
-  font: 500 9px "DM Mono";
+  font: 500 9px var(--mono);
   letter-spacing: 0.18em;
 }
 .runtime-readiness {
@@ -4520,7 +4523,7 @@ kbd {
 .gate-register h4 {
   padding: 0 8px;
   color: #817e77;
-  font: 500 8px "DM Mono";
+  font: 500 8px var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -4552,7 +4555,7 @@ kbd {
 }
 .gate-register button small {
   color: #76736d;
-  font: 8px "DM Mono";
+  font: 8px var(--mono);
   text-transform: uppercase;
 }
 .gate-status {
@@ -4574,7 +4577,7 @@ kbd {
 }
 .evidence-inspector {
   min-width: 0;
-  background: linear-gradient(145deg, #202122, #1b1c1d) !important;
+  background: linear-gradient(145deg, #202122, #191e25) !important;
 }
 .evidence-inspector > header {
   display: flex;
@@ -4594,7 +4597,7 @@ kbd {
   border: 1px solid #75483d;
   border-radius: 20px;
   color: #d98775;
-  font: 8px "DM Mono";
+  font: 8px var(--mono);
   text-transform: uppercase;
 }
 .status-pill.pass {
@@ -4607,7 +4610,7 @@ kbd {
 }
 .mono-label {
   color: #6f6c65;
-  font: 8px "DM Mono";
+  font: 8px var(--mono);
 }
 .gate-requirement {
   margin: 14px 0 !important;
@@ -4658,7 +4661,7 @@ kbd {
 .provenance-card span,
 .provenance-card dt {
   color: #81917f;
-  font: 8px "DM Mono";
+  font: 8px var(--mono);
   text-transform: uppercase;
 }
 .provenance-card dl {
@@ -4675,7 +4678,7 @@ kbd {
   margin: 0;
   overflow: hidden;
   color: #b8c5b5;
-  font: 9px "DM Mono";
+  font: 9px var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4732,82 +4735,79 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 1220px) {
-  .workspace {
-    grid-template-columns: 52px 200px minmax(440px, 1fr) 245px;
-  }
-  .workspace.model-structure-hidden {
-    grid-template-columns: 52px minmax(440px, 1fr) 245px;
-  }
-  .workspace.inspector-hidden {
-    grid-template-columns: 52px 200px minmax(440px, 1fr);
-  }
-  .workspace.model-structure-hidden.inspector-hidden {
-    grid-template-columns: 52px minmax(440px, 1fr);
-  }
-  .brand {
-    width: 230px;
-  }
-  .project-identity .save-state {
+@media (max-width: 1250px) {
+  .project-identity .save-state,
+  .workspace-breadcrumb,
+  .breadcrumb-separator {
     display: none;
   }
+  .brand {
+    width: 170px;
+  }
+  .workspace-nav button {
+    padding-inline: 9px;
+  }
 }
-@media (max-width: 1050px) {
-  .studio-shell {
-    grid-template-columns: 58px minmax(0, 1fr);
+@media (max-width: 1100px) {
+  .brand {
+    width: 42px;
   }
-  .workspace-nav {
-    padding-inline: 7px;
+  .brand > div:last-child,
+  .header-actions > .divider,
+  .workspace-nav kbd {
+    display: none;
   }
-  .workspace-nav-heading,
+  .project-identity,
+  .project-switcher {
+    min-width: 0;
+  }
+  .project-switcher span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workspace {
+    grid-template-columns: 48px var(--tree) minmax(0, 1fr) var(--inspector);
+  }
+  .tool-group {
+    grid-template-columns: 36px;
+  }
+  .tool-button::after {
+    left: 50px;
+  }
+}
+@media (max-width: 950px) {
   .workspace-nav button span,
-  .workspace-nav button kbd {
+  .render-button span,
+  .status-bar .snap-step + span {
     display: none;
   }
   .workspace-nav button {
-    justify-content: center;
-    padding: 0;
+    padding-inline: 16px;
   }
-  .workspace-breadcrumb {
-    display: none;
+  .header-actions {
+    gap: 2px;
   }
-  .brand {
-    width: auto;
-    min-width: 42px;
+  .app-bar {
+    padding-inline: 6px;
   }
-  .brand > div:last-child,
-  .quiet-button,
-  .render-final-button,
-  .header-actions > .divider {
-    display: none;
+  .studio-shell .workspace {
+    grid-template-columns: 48px minmax(0, 1fr);
   }
-  .project-identity {
-    min-width: 0;
+  .canvas-area,
+  .scene-panel,
+  .properties-panel {
+    grid-column: 2;
+    grid-row: 1;
   }
-  .project-switcher {
-    min-width: 0;
-    max-width: 220px;
+  .scene-panel,
+  .properties-panel {
+    width: min(280px, 48%);
+    z-index: 12;
+    box-shadow: var(--shadow-panel);
   }
-  .project-switcher span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .workspace {
-    grid-template-columns: 48px 180px minmax(360px, 1fr) 220px;
-  }
-  .workspace.model-structure-hidden {
-    grid-template-columns: 48px minmax(360px, 1fr) 220px;
-  }
-  .workspace.inspector-hidden {
-    grid-template-columns: 48px 180px minmax(360px, 1fr);
-  }
-  .workspace.model-structure-hidden.inspector-hidden {
-    grid-template-columns: 48px minmax(360px, 1fr);
-  }
-  .tool-button {
-    width: 34px;
-    height: 34px;
+  .properties-panel {
+    justify-self: end;
   }
 }
 @media (max-height: 720px) {
@@ -4820,5 +4820,248 @@ kbd {
   .tool-button {
     width: 34px;
     height: 34px;
+  }
+}
+
+/* Editing surfaces share the same field sizes and numeric typography. */
+.panel-tabs {
+  justify-content: space-between;
+  gap: 4px;
+  padding-inline: 10px;
+}
+.panel-tabs button,
+.model-search input,
+.tree-row,
+.empty-inspector p,
+.level-editor > strong,
+.render-settings-heading strong,
+.view-toolbar button,
+.command-bar strong {
+  font-size: 11px;
+}
+.panel-heading h2 {
+  font-size: 14px;
+}
+.eyebrow,
+.tree-row small,
+.model-filter button,
+.level-actions button,
+.render-settings label,
+.render-settings-heading small,
+.command-bar > span,
+.viewport-hint,
+.tool-button span {
+  font-size: 10px;
+}
+.panel-heading,
+.panel-tabs {
+  flex-shrink: 0;
+}
+.level-editor {
+  grid-template-columns: minmax(0, 1fr) 84px;
+}
+.level-editor strong {
+  grid-column: 1/-1;
+}
+.level-editor input,
+.render-settings input,
+.render-settings select,
+.snap-step select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 5px;
+  height: 30px;
+  font: 11px var(--mono);
+  padding: 0 8px;
+}
+.level-editor > input {
+  font: 12px var(--ui);
+}
+.level-editor .unit-input input {
+  padding-right: 20px;
+}
+.level-editor .unit-input em {
+  font-size: 11px;
+  top: 8px;
+}
+.level-editor input:focus,
+.render-settings :is(input, select):focus {
+  border-color: var(--accent);
+}
+.empty-inspector {
+  padding: 20px;
+  flex: 0 0 auto;
+}
+.empty-inspector p {
+  margin: 5px 0 0;
+  max-width: 230px;
+}
+.selection-glyph {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 12px;
+  border: 0;
+  transform: none;
+  background: var(--panel-2);
+  border-radius: 8px;
+}
+.selection-glyph svg {
+  transform: none;
+  color: var(--accent);
+}
+.render-settings > summary {
+  cursor: pointer;
+}
+.render-settings > summary small {
+  margin-left: auto;
+}
+.render-settings:not([open]) > summary svg {
+  transform: rotate(-90deg);
+}
+.render-settings > * + * {
+  margin-top: 10px;
+}
+.render-settings .render-checkbox input {
+  width: 14px;
+  height: 14px;
+}
+.camera-animation-actions {
+  gap: 3px;
+}
+.camera-animation-export .quiet-button {
+  font-size: 10px;
+  min-width: 0;
+  padding-inline: 4px;
+}
+.status-bar {
+  font-size: 10px;
+  color: var(--muted);
+}
+.status-bar button {
+  color: #b1bdca;
+}
+.status-bar > div:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.status-bar > div:last-child,
+.project-health-trigger {
+  flex-shrink: 0;
+}
+.snap-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--paper);
+}
+.snap-step select {
+  width: auto;
+  cursor: pointer;
+  height: 25px;
+  color: var(--accent);
+}
+.viewport-badge {
+  top: 60px;
+  font-size: 10px;
+  pointer-events: none;
+}
+.viewport-hint {
+  white-space: normal;
+  width: max-content;
+  max-width: calc(100% - 144px);
+  color: var(--paper);
+}
+.view-toolbar,
+.command-bar {
+  border: 1px solid #46505b;
+  background: #15191ff5;
+  border-radius: 8px;
+}
+.command-bar {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.command-bar button {
+  flex-shrink: 0;
+}
+.command-bar strong {
+  min-width: 80px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-button span {
+  font-size: 8px;
+  opacity: 0.85;
+}
+.tool-button:hover,
+.tree-row.object:hover {
+  background: var(--panel-2);
+}
+.tool-button.active {
+  background: var(--accent);
+  color: var(--ink);
+}
+.tool-button.active::before {
+  display: none;
+}
+.tool-button.active span {
+  color: var(--ink);
+}
+.tool-button::after {
+  font-size: 11px;
+}
+.rail-spacer {
+  flex: 0;
+}
+
+.plan-isolation {
+  position: absolute;
+  z-index: 3;
+  top: 60px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #15191ff2;
+  color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.plan-isolation input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.canvas-area {
+  container-type: inline-size;
+}
+@container (max-width:660px) {
+  .view-toolbar button {
+    padding: 0 6px;
+    gap: 3px;
+  }
+  .view-toolbar button[aria-pressed]:has(svg) {
+    font-size: 0;
+    gap: 0;
+  }
+  .viewport-hint {
+    max-width: calc(100% - 115px);
+  }
+}
+@container (max-width:480px) {
+  .view-toolbar button {
+    padding: 0 4px;
+  }
+  .view-toolbar button[role="tab"] svg {
+    display: none;
+  }
+  .viewport-badge {
+    display: none;
   }
 }

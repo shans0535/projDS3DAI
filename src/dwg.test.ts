@@ -79,7 +79,7 @@ const result: DwgInterchange = {
 };
 
 describe("licensed DWG adapter protocol", () => {
-  it("maps normalized geometry, blocks and diagnostics deterministically", async () => {
+  it("maps normalized geometry, blocks, curves, hatches, splines, meshes, faces, points, and diagnostics", async () => {
     const transport = new FakeDwgTransport(capabilities, result);
     const advertised = validateDwgCapabilities(await transport.capabilities());
     const interchange = validateDwgInterchange(
@@ -104,68 +104,20 @@ describe("licensed DWG adapter protocol", () => {
       },
     ]);
     expect(imported.provenance.sourceSha256).toBe(hash);
-  });
-  it("fails closed for unlicensed and incompatible adapters", () => {
-    expect(() =>
-      validateDwgCapabilities({
-        ...capabilities,
-        license: { state: "unlicensed", message: "missing" },
-      }),
-    ).toThrow(/not licensed/);
-    expect(() =>
-      validateDwgCapabilities({
-        ...capabilities,
-        protocol: "bad" as typeof DWG_PROTOCOL,
-      }),
-    ).toThrow(/incompatible/);
-  });
-  it("rejects stale results and spoofed capability provenance", () => {
-    expect(() =>
-      validateDwgInterchange(result, capabilities, "new-job"),
-    ).toThrow(/stale/);
-    expect(() =>
-      validateDwgInterchange(
-        {
-          ...result,
-          provenance: { ...result.provenance, providerId: "spoof" },
-        },
-        capabilities,
-        "job-1",
-      ),
-    ).toThrow(/provenance/);
-    expect(() =>
-      validateDwgInterchange(
-        { ...result, source: { ...result.source, dwgVersion: "AC9999" } },
-        capabilities,
-        "job-1",
-      ),
-    ).toThrow(/spoofed/);
-  });
-  it("rejects oversized normalized output", () => {
-    expect(() =>
-      validateDwgInterchange(
-        {
-          ...result,
-          layers: Array.from({ length: 10_001 }, (_, index) => ({
-            name: `L${index}`,
-            visible: true,
-          })),
-        },
-        capabilities,
-        "job-1",
-      ),
-    ).toThrow(/bounds/);
-  });
-  it("normalizes ellipse, hatch boundaries, and polyline bulges", () => {
+
     const expanded = {
       ...capabilities,
       entities: [
         ...capabilities.entities,
         "ellipse",
         "hatch",
+        "spline",
+        "mesh",
+        "face",
+        "point",
       ] as DwgCapabilities["entities"],
     };
-    const mapped = mapDwgInterchange(
+    const curvesAndHatches = mapDwgInterchange(
       {
         ...result,
         entities: [
@@ -204,18 +156,126 @@ describe("licensed DWG adapter protocol", () => {
       },
       expanded,
     );
-    expect(mapped.lines).toHaveLength(24 + 12 + 3);
-    expect(mapped.lines.filter(({ layer }) => layer === "FILL")).toHaveLength(
-      3,
+    expect(curvesAndHatches.lines).toHaveLength(24 + 12 + 3);
+    expect(
+      curvesAndHatches.lines.filter(({ layer }) => layer === "FILL"),
+    ).toHaveLength(3);
+
+    const surfaces = mapDwgInterchange(
+      {
+        ...result,
+        entities: [
+          {
+            type: "spline",
+            layer: "CURVE",
+            degree: 2,
+            controlPoints: [
+              [0, 0, 0],
+              [1, 2, 0],
+              [2, 0, 0],
+            ],
+            knots: [0, 0, 0, 1, 1, 1],
+            weights: [1, 0.5, 1],
+          },
+          {
+            type: "mesh",
+            layer: "SURFACE",
+            vertices: [
+              [0, 0, 0],
+              [1, 0, 0],
+              [1, 1, 0],
+              [0, 1, 0],
+            ],
+            faces: [[0, 1, 2, 3]],
+          },
+          {
+            type: "face",
+            layer: "FACE",
+            points: [
+              [0, 0, 0],
+              [1, 0, 0],
+              [0, 1, 0],
+            ],
+          },
+          { type: "point", layer: "MARK", position: [2, 3, 4] },
+        ],
+      },
+      expanded,
     );
+    expect(surfaces.lines).toHaveLength(12 + 4 + 3);
+    expect(surfaces.points).toEqual([
+      { layer: "MARK", position: [0.002, 0.004, 0.003] },
+    ]);
   });
-  it("fails closed for invalid normalized curves and hatch bounds", () => {
+
+  it("fails closed for unlicensed, incompatible, stale, spoofed, oversized, and unadvertised adapters", () => {
+    expect(() =>
+      validateDwgCapabilities({
+        ...capabilities,
+        license: { state: "unlicensed", message: "missing" },
+      }),
+    ).toThrow(/not licensed/);
+    expect(() =>
+      validateDwgCapabilities({
+        ...capabilities,
+        protocol: "bad" as typeof DWG_PROTOCOL,
+      }),
+    ).toThrow(/incompatible/);
+    expect(() =>
+      validateDwgInterchange(result, capabilities, "new-job"),
+    ).toThrow(/stale/);
+    expect(() =>
+      validateDwgInterchange(
+        {
+          ...result,
+          provenance: { ...result.provenance, providerId: "spoof" },
+        },
+        capabilities,
+        "job-1",
+      ),
+    ).toThrow(/provenance/);
+    expect(() =>
+      validateDwgInterchange(
+        { ...result, source: { ...result.source, dwgVersion: "AC9999" } },
+        capabilities,
+        "job-1",
+      ),
+    ).toThrow(/spoofed/);
+    expect(() =>
+      validateDwgInterchange(
+        {
+          ...result,
+          layers: Array.from({ length: 10_001 }, (_, index) => ({
+            name: `L${index}`,
+            visible: true,
+          })),
+        },
+        capabilities,
+        "job-1",
+      ),
+    ).toThrow(/bounds/);
+    expect(() =>
+      mapDwgInterchange(
+        {
+          ...result,
+          entities: [
+            { type: "line", layer: "0", start: [0, 0, 0], end: [1, 0, 0] },
+          ],
+        },
+        { ...capabilities, entities: ["text"] },
+      ),
+    ).toThrow(/unadvertised/);
+  });
+
+  it("rejects invalid normalized curves, hatches, splines, and meshes", () => {
     const expanded = {
       ...capabilities,
       entities: [
         ...capabilities.entities,
         "ellipse",
         "hatch",
+        "spline",
+        "mesh",
       ] as DwgCapabilities["entities"],
     };
     expect(() =>
@@ -264,73 +324,6 @@ describe("licensed DWG adapter protocol", () => {
         expanded,
       ),
     ).toThrow(/ellipse parameters/);
-  });
-  it("normalizes bounded spline, mesh, face, and point entities", () => {
-    const expanded = {
-      ...capabilities,
-      entities: [
-        ...capabilities.entities,
-        "spline",
-        "mesh",
-        "face",
-        "point",
-      ] as DwgCapabilities["entities"],
-    };
-    const mapped = mapDwgInterchange(
-      {
-        ...result,
-        entities: [
-          {
-            type: "spline",
-            layer: "CURVE",
-            degree: 2,
-            controlPoints: [
-              [0, 0, 0],
-              [1, 2, 0],
-              [2, 0, 0],
-            ],
-            knots: [0, 0, 0, 1, 1, 1],
-            weights: [1, 0.5, 1],
-          },
-          {
-            type: "mesh",
-            layer: "SURFACE",
-            vertices: [
-              [0, 0, 0],
-              [1, 0, 0],
-              [1, 1, 0],
-              [0, 1, 0],
-            ],
-            faces: [[0, 1, 2, 3]],
-          },
-          {
-            type: "face",
-            layer: "FACE",
-            points: [
-              [0, 0, 0],
-              [1, 0, 0],
-              [0, 1, 0],
-            ],
-          },
-          { type: "point", layer: "MARK", position: [2, 3, 4] },
-        ],
-      },
-      expanded,
-    );
-    expect(mapped.lines).toHaveLength(12 + 4 + 3);
-    expect(mapped.points).toEqual([
-      { layer: "MARK", position: [0.002, 0.004, 0.003] },
-    ]);
-  });
-  it("rejects adversarial normalized spline and mesh data", () => {
-    const expanded = {
-      ...capabilities,
-      entities: [
-        ...capabilities.entities,
-        "spline",
-        "mesh",
-      ] as DwgCapabilities["entities"],
-    };
     expect(() =>
       mapDwgInterchange(
         {
@@ -372,6 +365,7 @@ describe("licensed DWG adapter protocol", () => {
       ),
     ).toThrow(/mesh face/);
   });
+
   it("supports cancellation in the deterministic transport", async () => {
     const controller = new AbortController();
     const pending = new FakeDwgTransport(capabilities, result, 1000).import(
@@ -381,18 +375,5 @@ describe("licensed DWG adapter protocol", () => {
     );
     controller.abort();
     await expect(pending).rejects.toThrow(/Cancelled/);
-  });
-  it("rejects entities not advertised by the adapter", () => {
-    expect(() =>
-      mapDwgInterchange(
-        {
-          ...result,
-          entities: [
-            { type: "line", layer: "0", start: [0, 0, 0], end: [1, 0, 0] },
-          ],
-        },
-        { ...capabilities, entities: ["text"] },
-      ),
-    ).toThrow(/unadvertised/);
   });
 });

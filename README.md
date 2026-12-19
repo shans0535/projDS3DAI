@@ -15,7 +15,8 @@ Windows 10/11 on x64 is the supported desktop and commercial release target. Nat
 - `npm install` installs the frontend and Tauri tooling.
 - `npm run dev` starts the Vite frontend.
 - `npm run tauri dev` starts the desktop application.
-- `npm test` runs the TypeScript unit suite, including deterministic project performance budgets.
+- `npm run test:core` runs the focused modeling suite for geometry, snapping, viewport helpers, editor state and performance budgets.
+- `npm test` runs the full TypeScript suite used by CI, including the core tests, reference building and project templates.
 - `npm run verify:contracts` audits shared contract ownership and legacy-schema replacement metadata.
 - `npm run verify:capabilities` fails when a qualified capability lacks implementation or required evidence IDs.
 - `npm run verify:fixtures` validates the v2 fixture-governance manifest, non-redistributable local references, safe paths, and required model/point/archive benchmark profiles.
@@ -26,6 +27,16 @@ Windows 10/11 on x64 is the supported desktop and commercial release target. Nat
 - `cargo test --manifest-path src-tauri/Cargo.toml` runs native tests.
 - `.venv\\Scripts\\python.exe -m unittest discover -s services/bim -p "test_*.py"` validates IFC4 export with the pinned IfcOpenShell environment.
 - `npm run acceptance:desktop` runs the integrated persistence, OCCT, IFC round-trip, LuxCore, PDF, render-contract, and AI-transaction acceptance gates against staged desktop resources. Add `-- -RequireAiModel` for release qualification with the installed local model.
+
+## Precision drawing and viewport performance
+
+In Design, open **Plan** and choose a level in Model structure. **Active level only** starts enabled. Turn it off to see surrounding levels for reference. Drawing snaps use active-level walls, grids and profile vertices. Construction axes extend beyond their drawn endpoints. Wall intersections stop at the ends of each wall.
+
+The status bar **Snap** menu sets the fallback drawing increment, selection drag step and arrow-key nudge for this session. It defaults to 500 mm and supports increments down to 1 mm. Recognized geometry takes precedence over the fallback grid. The visible reference grid stays at 500 mm. Existing minimum element dimensions still apply. To enter an exact length, start a wall, move the pointer to establish a direction, enter a value such as `1245mm` and press Enter. Escape cancels the drawing.
+
+Plan and Section use simplified shading. Perspective uses physical materials on hardware GPUs and switches to a lighter shaded view on recognized software rasterizers. Offline rendering settings are independent. The viewport skips redundant renders while idle, with a periodic refresh for late texture uploads.
+
+Run `npm run test:benchmarks` for the project budgets and a sparse snapping regression test. The snap test uses 2,000 parallel walls, 10 warmup queries and 100 measured queries. The 16 ms p95 budget covers the snap calculation alone. Dense intersections can still require pairwise tests among segments within the cursor radius.
 
 ## Project templates
 

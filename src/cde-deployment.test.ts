@@ -37,56 +37,36 @@ describe("CDE deployment manifest", () => {
     expect(parsed).not.toBe(source);
   });
 
-  it.each([
-    [
-      "HTTP public origin",
-      (value: CdeDeploymentManifest) => {
+  it("rejects insecure, malformed, duplicate, and out-of-range deployment manifests", () => {
+    const mutations: Array<(value: CdeDeploymentManifest) => void> = [
+      (value) => {
         value.publicOrigin = "http://cde.example.com/";
       },
-    ],
-    [
-      "non-origin public URL",
-      (value: CdeDeploymentManifest) => {
+      (value) => {
         value.publicOrigin = "https://cde.example.com/api";
       },
-    ],
-    [
-      "unallowlisted issuer",
-      (value: CdeDeploymentManifest) => {
+      (value) => {
         value.allowedOidcHosts = ["other.example.com"];
       },
-    ],
-    [
-      "unencrypted storage",
-      (value: CdeDeploymentManifest) => {
+      (value) => {
         value.storage.encryptedAtRest = false;
       },
-    ],
-    [
-      "unbounded request",
-      (value: CdeDeploymentManifest) => {
+      (value) => {
         value.limits.requestBytes = Number.MAX_SAFE_INTEGER;
       },
-    ],
-    [
-      "TLS disabled",
-      (value: CdeDeploymentManifest) => {
+      (value) => {
         (value.security.requireTls as boolean) = false;
       },
-    ],
-    [
-      "missing public CORS origin",
-      (value: CdeDeploymentManifest) => {
+      (value) => {
         value.security.allowedOrigins = ["https://app.example.com/"];
       },
-    ],
-  ])("rejects %s", (_name, mutate) => {
-    const value = valid();
-    mutate(value);
-    expect(() => parseCdeDeploymentManifest(value)).toThrow();
-  });
+    ];
+    for (const mutate of mutations) {
+      const value = valid();
+      mutate(value);
+      expect(() => parseCdeDeploymentManifest(value)).toThrow();
+    }
 
-  it("rejects unknown fields, duplicate hosts, credentials, fragments, and empty limits", () => {
     expect(() =>
       parseCdeDeploymentManifest({ ...valid(), unexpected: true }),
     ).toThrow(/shape/);

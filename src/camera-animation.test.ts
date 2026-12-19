@@ -93,11 +93,8 @@ describe("camera animation manifest", () => {
     });
   });
 
-  it("is byte-for-byte deterministic for identical input", () => {
+  it("supports bounded per-segment durations and deterministic serialization", () => {
     expect(JSON.stringify(create())).toBe(JSON.stringify(create()));
-  });
-
-  it("supports bounded per-segment durations", () => {
     const manifest = createCameraAnimationManifest(
       { cameras },
       { frameRate: 2, segmentDurationsSeconds: [0.5, 1.5] },
@@ -117,64 +114,71 @@ describe("camera animation manifest", () => {
     );
   });
 
-  it.each([
-    ["fewer than two cameras", [cameras[0]], {}, /at least 2/],
-    ["duplicate IDs", [cameras[0], { ...cameras[1], id: "a" }], {}, /unique/],
-    [
-      "non-finite coordinates",
-      [cameras[0], { ...cameras[1], position: [Infinity, 0, 0] }],
-      {},
-      /finite/,
-    ],
-    [
-      "out-of-bounds coordinates",
-      [cameras[0], { ...cameras[1], position: [1_000_001, 0, 0] }],
-      {},
-      /coordinate bound/,
-    ],
-    [
-      "invalid FOV",
-      [cameras[0], { ...cameras[1], fieldOfView: 180 }],
-      {},
-      /field of view/,
-    ],
-    [
-      "zero-length views",
-      [cameras[0], { ...cameras[1], target: cameras[1].position }],
-      {},
-      /zero-length/,
-    ],
-    [
-      "non-positive duration",
-      cameras,
-      { segmentDurationSeconds: 0 },
-      /greater than zero/,
-    ],
-    [
-      "excessive duration",
-      cameras,
-      { segmentDurationSeconds: 301 },
-      /duration exceeds/,
-    ],
-    [
-      "excessive frames",
-      cameras.slice(0, 2),
-      { segmentDurationSeconds: 200, frameRate: 60 },
-      /frame count exceeds/,
-    ],
-    ["invalid frame rate", cameras, { frameRate: 61 }, /Frame rate/],
-    [
-      "wrong duration count",
-      cameras,
-      { segmentDurationsSeconds: [1] },
-      /Exactly 2/,
-    ],
-  ])("rejects %s", (_label, input, options, message) => {
-    expect(() =>
-      createCameraAnimationManifest(
-        { cameras: input as VisualizationCamera[] },
-        options,
-      ),
-    ).toThrow(message as RegExp);
+  it("rejects invalid camera definitions, bounds, durations, and frame rates", () => {
+    const cases: Array<
+      [
+        string,
+        VisualizationCamera[],
+        Partial<Parameters<typeof createCameraAnimationManifest>[1]>,
+        RegExp,
+      ]
+    > = [
+      ["fewer than two cameras", [cameras[0]], {}, /at least 2/],
+      ["duplicate IDs", [cameras[0], { ...cameras[1], id: "a" }], {}, /unique/],
+      [
+        "non-finite coordinates",
+        [cameras[0], { ...cameras[1], position: [Infinity, 0, 0] }],
+        {},
+        /finite/,
+      ],
+      [
+        "out-of-bounds coordinates",
+        [cameras[0], { ...cameras[1], position: [1_000_001, 0, 0] }],
+        {},
+        /coordinate bound/,
+      ],
+      [
+        "invalid FOV",
+        [cameras[0], { ...cameras[1], fieldOfView: 180 }],
+        {},
+        /field of view/,
+      ],
+      [
+        "zero-length views",
+        [cameras[0], { ...cameras[1], target: cameras[1].position }],
+        {},
+        /zero-length/,
+      ],
+      [
+        "non-positive duration",
+        cameras,
+        { segmentDurationSeconds: 0 },
+        /greater than zero/,
+      ],
+      [
+        "excessive duration",
+        cameras,
+        { segmentDurationSeconds: 301 },
+        /duration exceeds/,
+      ],
+      [
+        "excessive frames",
+        cameras.slice(0, 2),
+        { segmentDurationSeconds: 200, frameRate: 60 },
+        /frame count exceeds/,
+      ],
+      ["invalid frame rate", cameras, { frameRate: 61 }, /Frame rate/],
+      [
+        "wrong duration count",
+        cameras,
+        { segmentDurationsSeconds: [1] },
+        /Exactly 2/,
+      ],
+    ];
+    for (const [_label, input, options, message] of cases) {
+      expect(() =>
+        createCameraAnimationManifest({ cameras: input }, options),
+      ).toThrow(message);
+    }
   });
 });

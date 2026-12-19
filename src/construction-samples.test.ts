@@ -19,19 +19,15 @@ const samples: Array<[ConstructionSampleId, string, number]> = [
 ];
 
 describe("construction coordination sample templates", () => {
-  it.each(samples)("creates valid %s sample", (id, name, levelCount) => {
-    const project = createConstructionSample(id);
-    expect(project.name).toBe(name);
-    expect(project.levels).toHaveLength(levelCount);
-    expect(validateProjectDocument(project)).toEqual([]);
-    expect(project.sheets.length).toBeGreaterThan(0);
-    expect(project.annotations[0].text.length).toBeGreaterThan(20);
-  });
-
-  it.each(samples)(
-    "keeps %s fail-closed until professional evidence exists",
-    (id) => {
+  it("validates all construction samples and requires evidence for qualification", () => {
+    for (const [id, name, levelCount] of samples) {
       const project = createConstructionSample(id);
+      expect(project.name).toBe(name);
+      expect(project.levels).toHaveLength(levelCount);
+      expect(validateProjectDocument(project)).toEqual([]);
+      expect(project.sheets.length).toBeGreaterThan(0);
+      expect(project.annotations[0].text.length).toBeGreaterThan(20);
+
       const qualification = createConstructionQualification(project);
       expect(
         evaluateConstructionQualification(project, qualification).qualified,
@@ -39,8 +35,8 @@ describe("construction coordination sample templates", () => {
       expect(
         createConstructionPackage(project).documents.drawingRegister.length,
       ).toBe(project.sheets.length);
-    },
-  );
+    }
+  });
 
   it("creates independent project instances", () => {
     const first = createConstructionSample("civic-hospital");
