@@ -8,7 +8,7 @@
       "license": "MIT",
       "redistribution": "allowed",
       "expectedResult": "bounded deterministic IFC import",
-      "sha256": "dd8942a6c8101534d1770a95cbb04ec62152d7f4713a524817ac3e38d3987144",
+      "sha256": "20cdf8aa4bd58a6337b5b9412f95625ccc95d729e24902981ba3a9883b896196",
       "schema": "IFC4",
       "mvd": "supported coordination subset",
       "vendorRuntime": "repository reference implementation",

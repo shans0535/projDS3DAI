@@ -15,6 +15,7 @@ dist-ssr
 *.formai.json
 !fixtures/projects/*.formai.json
 *.ifc
+!fixtures/openbim/ifc/minimal.ifc
 *.pdf
 __pycache__/
 *.py[cod]

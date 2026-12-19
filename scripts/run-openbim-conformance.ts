@@ -38,7 +38,10 @@ const project = normalizeProject(
     ),
   ),
 );
-const python = join(root, ".venv", "Scripts", "python.exe");
+const python =
+  process.platform === "win32"
+    ? join(root, ".venv", "Scripts", "python.exe")
+    : join(root, ".venv", "bin", "python");
 
 const bcfAdapter: ConformanceAdapter = {
   available: true,

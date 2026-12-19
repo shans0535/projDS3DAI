@@ -55,7 +55,7 @@
         "maxOutputBytes": 65536
       },
       "path": "ids/malformed.json",
-      "sha256": "375d63bcdf712b7e0499bfb2ecc97710d78e3cc8e525354fb31afe518e31c63f",
+      "sha256": "4fd722bd4991c225f92db59376c75726102e193a6519f08585c1b7d4fb344687",
       "source": {
         "type": "in-repository-synthetic",
         "uri": "fixtures/openbim/ids/malformed.json"
@@ -101,7 +101,7 @@
         "maxOutputBytes": 4194304
       },
       "path": "ifc/minimal.ifc",
-      "sha256": "dd8942a6c8101534d1770a95cbb04ec62152d7f4713a524817ac3e38d3987144",
+      "sha256": "20cdf8aa4bd58a6337b5b9412f95625ccc95d729e24902981ba3a9883b896196",
       "source": {
         "type": "in-repository-synthetic",
         "uri": "fixtures/openbim/project/minimal-project.json"
