@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
   addBaseFramingMargin,
+  createModelMaterials,
+  clearAndDispose,
   applyMeterScaledUvs,
   fitOrthographicCameraToBox,
   fitPerspectiveCameraToBox,
@@ -215,5 +217,36 @@ describe("viewport wheel and touchpad zoom", () => {
     expect(
       zoomCameraFromWheel(orthographic, target, 10000, limits),
     ).toBeLessThan(40);
+  });
+});
+
+describe("viewport material reuse", () => {
+  it("shares within a rebuild and isolates selection, ghost levels and disposal", () => {
+    const create = () =>
+      createModelMaterials({ materialBindings: [] }, 1, false);
+    const get = create();
+    const surface = get("steel", false, false);
+    expect(surface).toBeInstanceOf(THREE.MeshLambertMaterial);
+    expect(get("steel", false, false)).toBe(surface);
+    expect(get("steel", true, false)).not.toBe(surface);
+    expect(get("steel", false, true).opacity).toBe(0.12);
+    expect(surface.opacity).toBe(1);
+    const group = new THREE.Group();
+    group.add(
+      new THREE.Mesh(new THREE.BoxGeometry(), surface),
+      new THREE.Mesh(new THREE.BoxGeometry(), surface),
+    );
+    let releases = 0;
+    surface.addEventListener("dispose", () => releases++);
+    clearAndDispose(group);
+    expect(releases).toBe(1);
+    expect(create()("steel", false, false)).not.toBe(surface);
+  });
+
+  it("retains physical materials for perspective views", () => {
+    const get = createModelMaterials({ materialBindings: [] }, 1, true);
+    expect(get("steel", false, false)).toBeInstanceOf(
+      THREE.MeshPhysicalMaterial,
+    );
   });
 });

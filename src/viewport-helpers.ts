@@ -284,6 +284,39 @@ export const materialFor = (
   return material;
 };
 
+// Scope each cache to one scene group rebuild. clearAndDispose releases shared
+// materials once and never leaves a later rebuild holding a disposed texture.
+export function createModelMaterials(
+  visualization: Pick<ProjectVisualization, "materialBindings">,
+  anisotropy: number,
+  perspective: boolean,
+) {
+  const materials = new Map<string, THREE.Material>();
+  return (kind: string, selected: boolean, faded: boolean) => {
+    const key = JSON.stringify([kind, selected, faded]);
+    const cached = materials.get(key);
+    if (cached) return cached;
+    const definition = materialDefinition(
+      visualMaterialIdFor(visualization, kind),
+    );
+    const material = perspective
+      ? materialFor(kind, selected, anisotropy, visualization)
+      : new THREE.MeshLambertMaterial({
+          color: selected ? 0xffac58 : new THREE.Color(...definition.baseColor),
+          side: definition.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+          opacity: definition.opacity,
+          transparent: definition.opacity < 1,
+        });
+    if (faded) {
+      material.transparent = true;
+      material.opacity = 0.12;
+      material.depthWrite = false;
+    }
+    materials.set(key, material);
+    return material;
+  };
+}
+
 export const applyMeterScaledUvs = (geometry: THREE.BufferGeometry) => {
   const positions = geometry.getAttribute("position");
   const normals = geometry.getAttribute("normal");
