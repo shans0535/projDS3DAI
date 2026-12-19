@@ -27,6 +27,16 @@ Windows 10/11 on x64 is the supported desktop and commercial release target. Nat
 - `.venv\\Scripts\\python.exe -m unittest discover -s services/bim -p "test_*.py"` validates IFC4 export with the pinned IfcOpenShell environment.
 - `npm run acceptance:desktop` runs the integrated persistence, OCCT, IFC round-trip, LuxCore, PDF, render-contract, and AI-transaction acceptance gates against staged desktop resources. Add `-- -RequireAiModel` for release qualification with the installed local model.
 
+## Precision drawing and viewport performance
+
+In Design, open **Plan** and choose a level in Model structure. **Active level only** starts enabled. Turn it off to see surrounding levels for reference. Drawing snaps use active-level walls, grids and profile vertices. Construction axes extend beyond their drawn endpoints. Wall intersections stop at the ends of each wall.
+
+The status bar **Snap** menu sets the fallback drawing increment, selection drag step and arrow-key nudge for this session. It defaults to 500 mm and supports increments down to 1 mm. Recognized geometry takes precedence over the fallback grid. The visible reference grid stays at 500 mm. Existing minimum element dimensions still apply. To enter an exact length, start a wall, move the pointer to establish a direction, enter a value such as `1245mm` and press Enter. Escape cancels the drawing.
+
+Plan and Section use simplified shading. Perspective uses physical materials on hardware GPUs and switches to a lighter shaded view on recognized software rasterizers. Offline rendering settings are independent. The viewport skips redundant renders while idle, with a periodic refresh for late texture uploads.
+
+Run `npm run test:benchmarks` for the project budgets and a sparse snapping regression test. The snap test uses 2,000 parallel walls, 10 warmup queries and 100 measured queries. The 16 ms p95 budget covers the snap calculation alone. Dense intersections can still require pairwise tests among segments within the cursor radius.
+
 ## Project templates
 
 The **Templates** action opens a visual project library with a blank metric project, the complete Aurelia courtyard residence, the original Solstice Glass Villa visualization template, the Triad Supertall Systems Study, and five original construction-coordination samples: Northlight Civic Hospital, Meridian Metro Interchange, Horizon Stadium Bowl, Atlas Process Plant, and Cedar Mass-Timber Campus. Triad is a bounded parametric 168-storey BIM concept with tiered tri-wing plates, transfer floors, buttressed core, mega-columns, design-basis metadata, sheets, and skyline cameras. Solstice is designed around low western sunlight, a deep floating canopy, terrace, reflecting pool, two saved cameras, calibrated environment settings, documentation, and editable BIM/direct geometry. Templates are generated locally and contain no copied third-party models or media. Each construction sample includes discipline-oriented geometry, structural framing, BIM design-basis metadata, annotations, cameras, and coordinated A3 sheets. They intentionally begin with a blocked qualification state until project-specific jurisdiction, survey, engineering, authority, fabrication, and independent-check evidence is attached.

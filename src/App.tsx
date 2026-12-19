@@ -35,7 +35,17 @@ import {
   PanelRight,
   Ruler,
   Save,
-  Settings2,
+  DoorOpen,
+  Grid2X2,
+  Pencil,
+  RectangleHorizontal,
+  Spline,
+  PenLine,
+  Pentagon,
+  MoveUp,
+  SquareDashed,
+  Columns2,
+  UnfoldHorizontal,
   Sparkles,
   SquareStack,
   Sun,
@@ -50,7 +60,6 @@ import {
   PackageCheck,
   Warehouse,
   WandSparkles,
-  Orbit,
   Minus,
 } from "lucide-react";
 import "./App.css";
@@ -283,28 +292,28 @@ const tools: {
   { id: "slab", label: "Slab", icon: Box, key: "S" },
   { id: "roof", label: "Roof", icon: Warehouse, key: "R" },
   { id: "stair", label: "Stair", icon: Footprints, key: "T" },
-  { id: "door", label: "Door", icon: SquareStack, key: "D" },
+  { id: "door", label: "Door", icon: DoorOpen, key: "D" },
   { id: "window", label: "Window", icon: Maximize2, key: "N" },
-  { id: "grid", label: "Grid", icon: Ruler, key: "G" },
-  { id: "column", label: "Column", icon: SquareStack, key: "K" },
+  { id: "grid", label: "Grid", icon: Grid2X2, key: "G" },
+  { id: "column", label: "Column", icon: Columns2, key: "K" },
   { id: "beam", label: "Beam", icon: BrickWall, key: "B" },
-  { id: "line", label: "Line / Face", icon: ScanLine, key: "L" },
-  { id: "rectangle", label: "Rectangle", icon: Box, key: "Q" },
+  { id: "line", label: "Line / Face", icon: Pencil, key: "L" },
+  { id: "rectangle", label: "Rectangle", icon: RectangleHorizontal, key: "Q" },
   { id: "circle", label: "Circle", icon: Circle, key: "I" },
-  { id: "arc", label: "Semicircular face", icon: Orbit, key: "U" },
-  { id: "freehand", label: "Freehand face", icon: ScanLine, key: "F" },
+  { id: "arc", label: "Semicircular face", icon: Spline, key: "U" },
+  { id: "freehand", label: "Freehand face", icon: PenLine, key: "F" },
   { id: "cutOpening", label: "Cut opening", icon: SquareStack, key: "H" },
   {
     id: "polygonOpening",
     label: "Polygon opening",
-    icon: ScanLine,
+    icon: Pentagon,
     key: "J",
   },
-  { id: "pushPull", label: "Push / Pull", icon: Layers3, key: "P" },
-  { id: "profileEdit", label: "Edit profile", icon: ScanLine, key: "E" },
+  { id: "pushPull", label: "Push / Pull", icon: MoveUp, key: "P" },
+  { id: "profileEdit", label: "Edit profile", icon: SquareDashed, key: "E" },
   { id: "rotate", label: "Rotate component", icon: RotateCw, key: "O" },
   { id: "scale", label: "Scale component", icon: Scaling, key: "X" },
-  { id: "dimension", label: "Dimension", icon: Ruler, key: "M" },
+  { id: "dimension", label: "Dimension", icon: UnfoldHorizontal, key: "M" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
 ];
@@ -401,12 +410,18 @@ function App() {
   const [roadPreview, setRoadPreview] = useState<RoadGradingPreview | null>(
     null,
   );
+  const [isolatePlan, setIsolatePlan] = useState(true);
+  const [snapStep, setSnapStep] = useState(0.5);
   const [viewMode, setViewMode] = useState<ViewMode>("perspective");
   const [animationCommand, setAnimationCommand] = useState<AnimationCommand>();
   const [animationEvent, setAnimationEvent] = useState<AnimationEvent>();
   const [showSheet, setShowSheet] = useState(false);
-  const [showModelStructure, setShowModelStructure] = useState(true);
-  const [showInspector, setShowInspector] = useState(true);
+  const [showModelStructure, setShowModelStructure] = useState(
+    () => window.innerWidth > 950,
+  );
+  const [showInspector, setShowInspector] = useState(
+    () => window.innerWidth > 950,
+  );
   const [projectPanelTab, setProjectPanelTab] = useState<
     "scene" | "assets" | "materials"
   >("scene");
@@ -2050,7 +2065,8 @@ function App() {
       const tool = tools.find(
         (item) => item.key.toLowerCase() === event.key.toLowerCase(),
       );
-      if (tool) setTool(tool.id);
+      if (tool && !event.ctrlKey && !event.metaKey && !event.altKey)
+        setTool(tool.id);
       if (
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === "d" &&
@@ -2068,7 +2084,7 @@ function App() {
         ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
       ) {
         event.preventDefault();
-        const step = event.shiftKey ? 0.1 : 0.5;
+        const step = event.shiftKey ? Math.min(snapStep, 0.1) : snapStep;
         const delta: [number, number, number] =
           event.key === "ArrowLeft"
             ? [-step, 0, 0]
@@ -2099,6 +2115,7 @@ function App() {
     redo,
     select,
     selectedId,
+    snapStep,
     selectAll,
     setTool,
     undo,
@@ -2184,7 +2201,17 @@ function App() {
       <header className="app-bar">
         <div className="brand">
           <div className="brand-mark">
-            <Box size={17} strokeWidth={1.8} />
+            <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M3 9 16 2l13 7-13 7L3 9Zm0 3 11 6v12L3 24V12Z"
+              />
+              <path
+                fill="currentColor"
+                opacity=".72"
+                d="m17 18 12-6v6l-12 6z"
+              />
+            </svg>
           </div>
           <div>
             <strong>
@@ -2361,6 +2388,7 @@ function App() {
               className={activeWorkspace === item.id ? "active" : ""}
               aria-current={activeWorkspace === item.id ? "page" : undefined}
               onClick={() => navigateToWorkspace(item.id)}
+              aria-label={item.label}
               title={item.description}
             >
               <Icon size={17} />
@@ -2371,6 +2399,7 @@ function App() {
         <button
           className="nav-command"
           onClick={openCommandPalette}
+          aria-label="Quick switch"
           title="Open command palette"
         >
           <Search size={16} /> <span>Quick switch</span> <kbd>Ctrl K</kbd>
@@ -3018,6 +3047,16 @@ function App() {
                 <Maximize2 size={15} />
               </button>
             </div>
+            {!showSheet && viewMode === "plan" && (
+              <label className="plan-isolation">
+                <input
+                  type="checkbox"
+                  checked={isolatePlan}
+                  onChange={(event) => setIsolatePlan(event.target.checked)}
+                />
+                Active level only
+              </label>
+            )}
             {viewMode === "section" && (
               <label className="section-control">
                 <span>Cut X</span>
@@ -3055,6 +3094,7 @@ function App() {
                   }
                 >
                   <Viewport
+                    snapStep={snapStep}
                     viewMode={viewMode}
                     sectionX={sectionX}
                     fitToken={fitToken}
@@ -3062,7 +3102,9 @@ function App() {
                     cameraView={exploreStop}
                     cameraToken={exploreCameraToken}
                     showRoofs={showRoofs}
-                    isolateActiveLevel={isolateExploreLevel}
+                    isolateActiveLevel={
+                      viewMode === "plan" ? isolatePlan : isolateExploreLevel
+                    }
                     levelWindow={levelWindow}
                     assetRetryToken={assetRetryToken}
                     navigationMode={navigationMode}
@@ -3230,8 +3272,13 @@ function App() {
                   <span className="eyebrow">Inspector</span>
                   <h2>{selectedEntity?.name ?? "No selection"}</h2>
                 </div>
-                <button className="mini-button">
-                  <Settings2 size={15} />
+                <button
+                  className="mini-button"
+                  title="Close inspector"
+                  aria-label="Close inspector"
+                  onClick={() => setShowInspector(false)}
+                >
+                  <PanelRight size={15} />
                 </button>
               </div>
               {selectedEntity ? (
@@ -3292,19 +3339,10 @@ function App() {
                   }}
                 />
               )}
-              <RenderSettingsPanel
-                project={project}
-                updateCamera={updateVisualizationCamera}
-                updateEnvironment={updateVisualizationEnvironment}
-                updateProfile={updateRenderProfile}
-                animationEvent={animationEvent}
-                sendAnimationCommand={(action, manifest) =>
-                  setAnimationCommand({ id: Date.now(), action, manifest })
-                }
-              />
               <div className="level-editor">
                 <strong>Active level</strong>
                 <input
+                  aria-label="Active level name"
                   value={project.level.name}
                   onChange={(event) =>
                     updateLevel(project.activeLevelId, {
@@ -3314,6 +3352,7 @@ function App() {
                 />
                 <div className="unit-input">
                   <input
+                    aria-label="Level elevation in meters"
                     type="number"
                     step="0.1"
                     value={project.level.elevation}
@@ -3326,6 +3365,16 @@ function App() {
                   <em>m</em>
                 </div>
               </div>
+              <RenderSettingsPanel
+                project={project}
+                updateCamera={updateVisualizationCamera}
+                updateEnvironment={updateVisualizationEnvironment}
+                updateProfile={updateRenderProfile}
+                animationEvent={animationEvent}
+                sendAnimationCommand={(action, manifest) =>
+                  setAnimationCommand({ id: Date.now(), action, manifest })
+                }
+              />
               <DesignAssistantPanel
                 settings={aiSettings}
                 capabilities={aiCapabilities}
@@ -5061,7 +5110,23 @@ function App() {
             : "Project healthy"}
         </button>
         <div>
-          <span>Grid 0.5m</span>
+          <label
+            className="snap-step"
+            title="Fallback spacing for drawing and moving selections"
+          >
+            Snap
+            <select
+              aria-label="Snap increment"
+              value={snapStep}
+              onChange={(event) => setSnapStep(Number(event.target.value))}
+            >
+              {[500, 100, 50, 10, 5, 1].map((mm) => (
+                <option key={mm} value={mm / 1000}>
+                  {mm} mm
+                </option>
+              ))}
+            </select>
+          </label>
           <span>Metric</span>
           <button
             onClick={() => setShowCapabilities((visible) => !visible)}
@@ -5875,14 +5940,15 @@ function RenderSettingsPanel({
   };
   if (!camera || !profile) return null;
   return (
-    <section className="render-settings">
-      <div className="render-settings-heading">
+    <details className="render-settings" open>
+      <summary className="render-settings-heading">
         <div>
           <span className="eyebrow">Visualization</span>
           <strong>Render settings</strong>
         </div>
         <small>{profile.name}</small>
-      </div>
+        <ChevronDown size={14} />
+      </summary>
       <div className="render-settings-grid">
         <label>
           <span>Field of view</span>
@@ -6090,7 +6156,7 @@ function RenderSettingsPanel({
             `${project.visualization.cameras.length} saved cameras · 30 fps · 2s per transition`}
         </small>
       </div>
-    </section>
+    </details>
   );
 }
 
