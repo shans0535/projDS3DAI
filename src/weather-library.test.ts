@@ -68,45 +68,33 @@ describe("weather library catalog", () => {
       artifact: { byteLength: bytes.byteLength },
     });
   });
-  it.each([
-    [
-      "unknown property",
+  it("rejects unknown fields, unsupported versions, insecure licenses, duplicates, and traversal paths", async () => {
+    const cases: Array<() => Promise<unknown>> = [
       async () => ({
         ...(await catalog()),
         downloadUrl: "https://example.test/weather.epw",
       }),
-    ],
-    [
-      "unsupported version",
       async () => ({ ...(await catalog()), schemaVersion: 2 }),
-    ],
-    [
-      "insecure license URL",
       async () => {
         const value = await catalog();
         value.stations[0].source.license.url = "http://example.test/license";
         return value;
       },
-    ],
-    [
-      "duplicate station ID",
       async () => {
         const value = await catalog();
         value.stations.push(structuredClone(value.stations[0]));
         return value;
       },
-    ],
-    [
-      "path artifact",
       async () => {
         const value = await catalog();
         value.stations[0].artifact.fileName = "../test.epw";
         return value;
       },
-    ],
-  ])("rejects %s", async (_label, make) => {
-    const value = await make();
-    expect(() => parseWeatherCatalog(value)).toThrow();
+    ];
+    for (const make of cases) {
+      const value = await make();
+      expect(() => parseWeatherCatalog(value)).toThrow();
+    }
   });
   it("bounds catalog station count and selection distance", async () => {
     const value = await catalog();

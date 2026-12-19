@@ -4,6 +4,8 @@ import {
   createBenchmarkProject,
   type BenchmarkFixtureSize,
 } from "./benchmark-fixtures";
+import { snapPoint } from "./geometry";
+import type { Wall } from "./model";
 import { applyModelTransaction } from "./model-command";
 import { PERFORMANCE_BUDGETS, TRANSACTION_BUDGET } from "./performance-budgets";
 import {
@@ -30,6 +32,26 @@ const elapsedAsync = async <T>(
 };
 
 describe("project performance budgets", () => {
+  it("keeps sparse 2,000-wall snap queries below one frame at p95", () => {
+    const template = createBenchmarkProject("small").walls[0];
+    const walls = Array.from({ length: 2000 }, (_, i): Wall => ({
+      ...template,
+      id: String(i),
+      start: [2 * i, 0, 0],
+      end: [2 * i, 0, 5],
+    }));
+    const durations: number[] = [];
+    for (let i = 0; i < 110; i++) {
+      const { result, milliseconds } = elapsed(() =>
+        snapPoint([2 * i + 0.05, 0, 1], walls),
+      );
+      expect(result).toEqual({ mode: "edge", point: [2 * i, 0, 1] });
+      if (i >= 10) durations.push(milliseconds);
+    }
+    durations.sort((a, b) => a - b);
+    expect(durations[94]).toBeLessThan(16);
+  });
+
   it.each(fixtureSizes)(
     "%s fixture stays valid, bounded, and processable",
     async (size) => {

@@ -60,9 +60,9 @@ jobs:
         run: npm.cmd run verify:contracts
 
       - name: Verify capability, fixture, and roadmap foundations
-        run: npm.cmd run verify:foundations
+        run: npm.cmd run verify:metadata
 
-      - name: Test frontend
+      - name: Test frontend including reference building and project templates
         run: npm.cmd test
 
       - name: Verify visual assets and generate release compliance

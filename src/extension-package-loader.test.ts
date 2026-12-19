@@ -132,28 +132,18 @@ describe("extension production package loader foundation", () => {
     });
   });
 
-  it.each([
-    ["../escape.js", "Invalid extension package path"],
-    ["C:/escape.js", "Invalid extension package path"],
-    ["dist\\main.js", "Invalid extension package path"],
-  ])("rejects unsafe archive path %s", async (path, message) => {
+  it("rejects unsafe archive paths, portable duplicates, and undeclared files", async () => {
+    const base = await files();
+    for (const path of ["../escape.js", "C:/escape.js", "dist\\main.js"]) {
+      await expect(
+        load([...base, { path, bytes: encoder.encode("x") }]),
+      ).rejects.toThrow("Invalid extension package path");
+    }
     await expect(
-      load([...(await files()), { path, bytes: encoder.encode("x") }]),
-    ).rejects.toThrow(message);
-  });
-
-  it("rejects portable duplicate names and undeclared files", async () => {
-    await expect(
-      load([
-        ...(await files()),
-        { path: "DIST/main.js", bytes: encoder.encode("x") },
-      ]),
+      load([...base, { path: "DIST/main.js", bytes: encoder.encode("x") }]),
     ).rejects.toThrow("Duplicate extension package path");
     await expect(
-      load([
-        ...(await files()),
-        { path: "notes.txt", bytes: encoder.encode("x") },
-      ]),
+      load([...base, { path: "notes.txt", bytes: encoder.encode("x") }]),
     ).rejects.toThrow("Unknown extension package file");
   });
 

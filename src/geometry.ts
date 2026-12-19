@@ -306,144 +306,122 @@ export function snapPoint(
   tolerance = 0.28,
   grids: GridAxis[] = [],
   profilePoints: Vec3[] = [],
+  gridStep = 0.5,
 ): SnapResult {
-  const candidates: Array<SnapResult & { priority?: number }> =
-    profilePoints.map((point) => ({ point, mode: "endpoint", priority: 0 }));
-  const wallSegments = walls.map((wall) => [wall.start, wall.end] as const);
-  for (const wall of walls) {
-    candidates.push(
-      { point: wall.start, mode: "endpoint", priority: 0 },
-      { point: wall.end, mode: "endpoint", priority: 0 },
-    );
-    candidates.push({
-      point: [
-        (wall.start[0] + wall.end[0]) / 2,
+  // Keep the first candidate on exact ties, matching stable priority order.
+  const toleranceSq = tolerance * tolerance;
+  let best: SnapResult | undefined;
+  let priority = Infinity;
+  let nearestSq = Infinity;
+  function consider(point: Vec3, mode: SnapMode, rank: number) {
+    if (rank > priority) return;
+    const dx = raw[0] - point[0];
+    const dz = raw[2] - point[2];
+    const gapSq = dx * dx + dz * dz;
+    if (gapSq <= toleranceSq && (rank < priority || gapSq < nearestSq)) {
+      best = { point, mode };
+      priority = rank;
+      nearestSq = gapSq;
+    }
+  }
+  for (const point of profilePoints) consider(point, "endpoint", 0);
+
+  // Only lines within the cursor radius can contribute an intersection.
+  // Walls are finite segments. Construction grids extend in both directions.
+  type Line = {
+    start: Vec3;
+    dx: number;
+    dz: number;
+    length: number;
+    grid: boolean;
+  };
+  const local: Line[] = [];
+  function visit({ start, end }: Wall | GridAxis, grid: boolean) {
+    if (!grid) {
+      if (
+        raw[0] < Math.min(start[0], end[0]) - tolerance ||
+        raw[0] > Math.max(start[0], end[0]) + tolerance ||
+        raw[2] < Math.min(start[2], end[2]) - tolerance ||
+        raw[2] > Math.max(start[2], end[2]) + tolerance
+      )
+        return;
+      consider(start, "endpoint", 0);
+      consider(end, "endpoint", 0);
+    }
+    const dx = end[0] - start[0],
+      dz = end[2] - start[2];
+    const lengthSq = dx * dx + dz * dz;
+    if (!lengthSq) return;
+    const project = (p: Vec3) =>
+      ((p[0] - start[0]) * dx + (p[2] - start[2]) * dz) / lengthSq;
+    const at = (t: number): Vec3 => [start[0] + t * dx, 0, start[2] + t * dz];
+    const t = project(raw);
+    const clampedT = grid ? t : Math.max(0, Math.min(1, t));
+    const cx = start[0] + clampedT * dx;
+    const cz = start[2] + clampedT * dz;
+    const rx = raw[0] - cx;
+    const rz = raw[2] - cz;
+    if (rx * rx + rz * rz > toleranceSq) return;
+    local.push({ start, dx, dz, length: Math.sqrt(lengthSq), grid });
+    if (grid) {
+      consider([cx, 0, cz], "grid", 1);
+      return;
+    }
+    consider(at(0.5), "midpoint", 1);
+    if (t > 0 && t < 1) consider([cx, 0, cz], "edge", 3);
+    if (origin) {
+      const foot = project(origin);
+      if (foot >= 0 && foot <= 1) consider(at(foot), "perpendicular", 1);
+    }
+  }
+  for (const wall of walls) visit(wall, false);
+  for (const grid of grids) visit(grid, true);
+  for (let i = 0; i < local.length; i++) {
+    const a = local[i];
+    for (let j = i + 1; j < local.length; j++) {
+      const b = local[j];
+      const det = a.dx * b.dz - a.dz * b.dx;
+      // Angular tolerance independent of segment length and model units.
+      if (Math.abs(det) <= 1e-12 * a.length * b.length) continue;
+      const x = b.start[0] - a.start[0],
+        z = b.start[2] - a.start[2];
+      const t = (x * b.dz - z * b.dx) / det;
+      const u = (x * a.dz - z * a.dx) / det;
+      if ((!a.grid && (t < 0 || t > 1)) || (!b.grid && (u < 0 || u > 1)))
+        continue;
+      consider(
+        [a.start[0] + t * a.dx, 0, a.start[2] + t * a.dz],
+        a.grid && b.grid ? "grid" : "intersection",
         0,
-        (wall.start[2] + wall.end[2]) / 2,
-      ],
-      mode: "midpoint",
-      priority: 1,
-    });
-    const dx = wall.end[0] - wall.start[0];
-    const dz = wall.end[2] - wall.start[2];
-    const denominator = dx * dx + dz * dz;
-    if (denominator > EPSILON) {
-      const rawT =
-        ((raw[0] - wall.start[0]) * dx + (raw[2] - wall.start[2]) * dz) /
-        denominator;
-      if (rawT > 0 && rawT < 1)
-        candidates.push({
-          point: [wall.start[0] + rawT * dx, 0, wall.start[2] + rawT * dz],
-          mode: "edge",
-          priority: 3,
-        });
-      if (origin) {
-        const perpendicularT =
-          ((origin[0] - wall.start[0]) * dx +
-            (origin[2] - wall.start[2]) * dz) /
-          denominator;
-        if (perpendicularT >= 0 && perpendicularT <= 1)
-          candidates.push({
-            point: [
-              wall.start[0] + perpendicularT * dx,
-              0,
-              wall.start[2] + perpendicularT * dz,
-            ],
-            mode: "perpendicular",
-            priority: 1,
-          });
-      }
+      );
     }
   }
-  for (let index = 0; index < wallSegments.length; index++)
-    for (let other = index + 1; other < wallSegments.length; other++) {
-      const [a, b] = wallSegments[index];
-      const [c, d] = wallSegments[other];
-      const abx = b[0] - a[0];
-      const abz = b[2] - a[2];
-      const cdx = d[0] - c[0];
-      const cdz = d[2] - c[2];
-      const denominator = abx * cdz - abz * cdx;
-      if (Math.abs(denominator) <= EPSILON) continue;
-      const t = ((c[0] - a[0]) * cdz - (c[2] - a[2]) * cdx) / denominator;
-      const u = ((c[0] - a[0]) * abz - (c[2] - a[2]) * abx) / denominator;
-      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-      candidates.push({
-        point: [a[0] + t * abx, 0, a[2] + t * abz],
-        mode: "intersection",
-        priority: 0,
-      });
-    }
-  for (const grid of grids) {
-    const dx = grid.end[0] - grid.start[0];
-    const dz = grid.end[2] - grid.start[2];
-    const denominator = dx * dx + dz * dz;
-    if (denominator <= EPSILON) continue;
-    const t =
-      ((raw[0] - grid.start[0]) * dx + (raw[2] - grid.start[2]) * dz) /
-      denominator;
-    candidates.push({
-      point: [grid.start[0] + t * dx, 0, grid.start[2] + t * dz],
-      mode: "grid",
-    });
-  }
-  for (let index = 0; index < grids.length; index++)
-    for (let other = index + 1; other < grids.length; other++) {
-      const a = grids[index];
-      const b = grids[other];
-      const adx = a.end[0] - a.start[0];
-      const adz = a.end[2] - a.start[2];
-      const bdx = b.end[0] - b.start[0];
-      const bdz = b.end[2] - b.start[2];
-      const denominator = adx * bdz - adz * bdx;
-      if (Math.abs(denominator) <= EPSILON) continue;
-      const t =
-        ((b.start[0] - a.start[0]) * bdz - (b.start[2] - a.start[2]) * bdx) /
-        denominator;
-      candidates.push({
-        point: [a.start[0] + t * adx, 0, a.start[2] + t * adz],
-        mode: "grid",
-        priority: 0,
-      });
-    }
   if (origin) {
-    candidates.push(
-      { point: [origin[0], 0, raw[2]], mode: "axis", priority: 2 },
-      { point: [raw[0], 0, origin[2]], mode: "axis", priority: 2 },
-    );
+    consider([origin[0], 0, raw[2]], "axis", 2);
+    consider([raw[0], 0, origin[2]], "axis", 2);
     const radius = distance(origin, raw);
     if (radius > EPSILON) {
-      const angleStep = Math.PI / 12;
-      const snappedAngle =
-        Math.round(
-          Math.atan2(raw[2] - origin[2], raw[0] - origin[0]) / angleStep,
-        ) * angleStep;
-      candidates.push({
-        point: [
-          origin[0] + Math.cos(snappedAngle) * radius,
+      const step = Math.PI / 12;
+      const angle =
+        Math.round(Math.atan2(raw[2] - origin[2], raw[0] - origin[0]) / step) *
+        step;
+      consider(
+        [
+          origin[0] + Math.cos(angle) * radius,
           0,
-          origin[2] + Math.sin(snappedAngle) * radius,
+          origin[2] + Math.sin(angle) * radius,
         ],
-        mode: "angle",
-        priority: 4,
-      });
+        "angle",
+        4,
+      );
     }
   }
-  const nearby = candidates
-    .map((candidate) => ({
-      ...candidate,
-      distance: distance(raw, candidate.point),
-    }))
-    .filter((candidate) => candidate.distance <= tolerance)
-    .sort(
-      (a, b) =>
-        (a.priority ?? 1) - (b.priority ?? 1) || a.distance - b.distance,
-    )[0];
-  if (nearby) return { point: [...nearby.point] as Vec3, mode: nearby.mode };
-  return {
-    point: [Math.round(raw[0] * 2) / 2, 0, Math.round(raw[2] * 2) / 2],
-    mode: "grid",
-  };
+  if (best) return { point: [...best.point], mode: best.mode };
+  const fallbackStep =
+    Number.isFinite(gridStep) && gridStep > 0 ? gridStep : 0.5;
+  const round = (value: number) =>
+    Math.round(value / fallbackStep) * fallbackStep || 0;
+  return { point: [round(raw[0]), 0, round(raw[2])], mode: "grid" };
 }
 
 const finitePositive = (value: number) => Number.isFinite(value) && value > 0;

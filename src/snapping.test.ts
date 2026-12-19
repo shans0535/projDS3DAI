@@ -28,7 +28,7 @@ const resolve = (candidates: InferenceCandidate[], cycleIndex = 0) =>
   });
 
 describe("inference foundations", () => {
-  it("defines the complete inference matrix", () => {
+  it("ranks the complete inference matrix deterministically with ambiguity cycling, locks, and large-coordinate precision", () => {
     expect(INFERENCE_TYPES).toEqual([
       "endpoint",
       "midpoint",
@@ -44,9 +44,7 @@ describe("inference foundations", () => {
       "angle",
       "grid",
     ]);
-  });
 
-  it("breaks overlapping ties deterministically and cycles ambiguity", () => {
     const tied = [
       candidate("z", "midpoint", [10, 0, 10]),
       candidate("b", "endpoint", [10, 0, 10]),
@@ -55,10 +53,8 @@ describe("inference foundations", () => {
     expect(resolve(tied)?.ordered.map(({ id }) => id)).toEqual(["a", "b", "z"]);
     expect(resolve(tied, 1)?.candidate.id).toBe("b");
     expect(resolve(tied, 4)?.candidate.id).toBe("b");
-  });
 
-  it("prioritizes lock and active plane before distance", () => {
-    const result = resolve([
+    const locked = resolve([
       {
         ...candidate("near", "endpoint", [0, 0, 0], 1, 0.01),
         planeDistance: 0.02,
@@ -69,32 +65,28 @@ describe("inference foundations", () => {
         locked: true,
       },
     ]);
-    expect(result?.candidate.id).toBe("locked");
-  });
+    expect(locked?.candidate.id).toBe("locked");
 
-  it("remains precise at large coordinates and rejects non-finite candidates", () => {
     const point: [number, number, number] = [
       1_000_000_000.125, 0, -1_000_000_000.25,
     ];
-    const result = resolve([
+    const large = resolve([
       candidate("bad", "face", [Number.NaN, 0, 0]),
       candidate("large", "intersection", point, 3, 0.001),
     ]);
-    expect(result?.candidate.point).toEqual(point);
+    expect(large?.candidate.point).toEqual(point);
+
+    expect(
+      resolve([candidate("target", "endpoint", [2, 0, 3], 5, 0.005)])?.candidate
+        .id,
+    ).toBe("target");
+    expect(
+      resolve([candidate("target", "endpoint", [2, 0, 3], 5, 0.4)])?.candidate
+        .id,
+    ).toBe("target");
   });
 
-  it("uses screen tolerance so identical pixel proximity wins at any zoom", () => {
-    const nearZoom = resolve([
-      candidate("target", "endpoint", [2, 0, 3], 5, 0.005),
-    ]);
-    const farZoom = resolve([
-      candidate("target", "endpoint", [2, 0, 3], 5, 0.4),
-    ]);
-    expect(nearZoom?.candidate.id).toBe("target");
-    expect(farZoom?.candidate.id).toBe("target");
-  });
-
-  it("applies axis and plane constraints without changing the input", () => {
+  it("applies axis and plane constraints without mutating input", () => {
     const point: [number, number, number] = [4, 5, 6];
     expect(constrainPointToLock(point, [1, 2, 3], "x")).toEqual([4, 2, 3]);
     expect(constrainPointToLock(point, [1, 2, 3], "y")).toEqual([1, 5, 3]);
@@ -107,7 +99,7 @@ describe("inference foundations", () => {
 });
 
 describe("typed units and keyboard accessibility", () => {
-  it("round trips metric and imperial input through canonical meters", () => {
+  it("parses and formats metric, imperial, radius, and angle measurements canonically", () => {
     expect(parseTypedMeasurement("2500mm")).toMatchObject({
       meters: 2.5,
       displayUnit: "mm",
@@ -118,9 +110,6 @@ describe("typed units and keyboard accessibility", () => {
     );
     expect(formatLength(2.5, "mm", "en-US")).toBe("2,500 mm");
     expect(formatLength(2.5, "m", "de-DE")).toBe("2,5 m");
-  });
-
-  it("parses radius and angle without locale-dependent storage", () => {
     expect(parseTypedMeasurement("30cm", "radius")).toMatchObject({
       kind: "radius",
       meters: 0.3,
@@ -132,7 +121,7 @@ describe("typed units and keyboard accessibility", () => {
     expect(parseTypedMeasurement("1,5m")).toBeNull();
   });
 
-  it("supports keyboard lock, deterministic cycling, unlock, then cancellation", () => {
+  it("supports keyboard lock, cycling, unlock, cancellation, and announcements", () => {
     let state = initialInferenceKeyboardState();
     state = handleInferenceKey(state, "x", 3);
     expect(state.lock).toBe("x");
@@ -146,9 +135,7 @@ describe("typed units and keyboard accessibility", () => {
     });
     state = handleInferenceKey(state, "Escape", 3);
     expect(state.cancelled).toBe(true);
-  });
 
-  it("announces type, coordinates, ambiguity position, and lock", () => {
     const resolution = resolve(
       [
         candidate("a", "endpoint", [1.25, 0, -3.5]),

@@ -18,9 +18,8 @@ const project = () => {
 };
 
 describe("deterministic specialist AI plan templates", () => {
-  it.each(AI_PLAN_DOMAINS)(
-    "creates a bounded review-only %s plan without mutating the project",
-    (domain) => {
+  it("creates bounded review-only plans across all specialist domains without mutating the project", () => {
+    for (const domain of AI_PLAN_DOMAINS) {
       const value = project();
       const before = structuredClone(value);
       const first = createLocalSpecialistPlan(
@@ -58,8 +57,8 @@ describe("deterministic specialist AI plan templates", () => {
         ),
       ).toBe(true);
       expect(first.stages[1].dependencies).toEqual([first.stages[0].id]);
-    },
-  );
+    }
+  });
 
   it("fails closed for stale revisions and never bypasses approval", () => {
     const value = project();

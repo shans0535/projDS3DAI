@@ -195,15 +195,15 @@ describe("backend OIDC exchange/session broker contract", () => {
     ).rejects.toThrow(/schema|values/i);
   });
 
-  it.each([
-    ["issuer", "https://evil.example.test"],
-    ["clientId", "other-client"],
-    ["redirectUri", "https://evil.example.test/callback"],
-    ["state", "A".repeat(43)],
-    ["nonce", "B".repeat(43)],
-  ] as const)(
-    "consumes the ticket and fails closed on %s substitution",
-    async (field, value) => {
+  it("consumes the ticket and fails closed on binding field substitution", async () => {
+    const substitutions = [
+      ["issuer", "https://evil.example.test"],
+      ["clientId", "other-client"],
+      ["redirectUri", "https://evil.example.test/callback"],
+      ["state", "A".repeat(43)],
+      ["nonce", "B".repeat(43)],
+    ] as const;
+    for (const [field, value] of substitutions) {
       const { broker, provider, authorization } = await authorized();
       const forged = { ...authorization.binding, [field]: value };
       await expect(
@@ -223,8 +223,8 @@ describe("backend OIDC exchange/session broker contract", () => {
           binding: authorization.binding,
         }),
       ).rejects.toThrow(/used/i);
-    },
-  );
+    }
+  });
 
   it("rejects expired tickets, provider drift, malformed provenance, and identity audience drift", async () => {
     let time = now;

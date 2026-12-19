@@ -144,33 +144,30 @@ describe("sandboxed extension host", () => {
     }
   });
 
-  it.each([
-    [
-      "malformed",
+  it("terminates on malformed and oversized messages", async () => {
+    const messages = [
       {
         protocolVersion: 1,
         requestId: "bad",
         type: "readProject",
         extra: true,
       },
-    ],
-    [
-      "oversized",
       {
         protocolVersion: 1,
         requestId: "huge",
         type: "readProject",
         padding: "x".repeat(MAX_EXTENSION_MESSAGE_BYTES),
       },
-    ],
-  ])("terminates on %s messages", async (_label, malicious) => {
-    const { host, transport } = setup(
-      acknowledgeLifecycle((_message, endpoint) => endpoint.post(malicious)),
-    );
-    await host.start();
-    transport.post(request("readProject"));
-    await waitFor(() => host.status === "failed");
-    expect(host.status).toBe("failed");
+    ];
+    for (const malicious of messages) {
+      const { host, transport } = setup(
+        acknowledgeLifecycle((_message, endpoint) => endpoint.post(malicious)),
+      );
+      await host.start();
+      transport.post(request("readProject"));
+      await waitFor(() => host.status === "failed");
+      expect(host.status).toBe("failed");
+    }
   });
 
   it("terminates extensions that exceed the message rate quota", async () => {

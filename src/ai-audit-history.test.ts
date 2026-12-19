@@ -52,9 +52,13 @@ describe("persistent AI audit history", () => {
     expect(auditRecordsForRevision(loaded.history, "rev-2")).toHaveLength(1);
   });
 
-  it.each(["detail", "sequence", "previousRecordSha256", "recordSha256"])(
-    "fails closed for %s tampering",
-    async (field) => {
+  it("fails closed for tampered detail, sequence, or hash-chain fields", async () => {
+    for (const field of [
+      "detail",
+      "sequence",
+      "previousRecordSha256",
+      "recordSha256",
+    ]) {
       const store = storage();
       const history = appendAiAuditRecord(
         emptyAiAuditHistory("project-1"),
@@ -71,8 +75,8 @@ describe("persistent AI audit history", () => {
       const loaded = loadAiAuditHistory(store, "project-1");
       expect(loaded.integrity).toBe("rejected");
       expect(loaded.history.entries).toEqual([]);
-    },
-  );
+    }
+  });
 
   it("rejects malformed, unknown-field, and cross-project evidence", async () => {
     const store = storage();

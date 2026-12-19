@@ -78,22 +78,18 @@ describe("deterministic PDF publishing", () => {
     });
   });
 
-  it.each([
-    ["bad magic", new TextEncoder().encode("not-pdf\nstartxref\n0\n%%EOF\n")],
-    [
-      "truncated",
+  it("rejects malformed, truncated, polyglot, and oversized PDF outputs", async () => {
+    const { project, request } = await fixture();
+    const invalidBytes = [
+      new TextEncoder().encode("not-pdf\nstartxref\n0\n%%EOF\n"),
       new TextEncoder().encode("%PDF-1.7\n1 0 obj<</Type /Page>>endobj"),
-    ],
-    ["polyglot", pdf(1, "<script>bad</script>")],
-  ])("rejects malformed %s output", async (_label, bytes) => {
-    const { project, request } = await fixture();
-    await expect(
-      renderPdfPackage(request, project, adapter({ bytes })),
-    ).rejects.toThrow();
-  });
-
-  it("rejects oversized output before parsing", async () => {
-    const { project, request } = await fixture();
+      pdf(1, "<script>bad</script>"),
+    ];
+    for (const bytes of invalidBytes) {
+      await expect(
+        renderPdfPackage(request, project, adapter({ bytes })),
+      ).rejects.toThrow();
+    }
     await expect(
       renderPdfPackage(
         request,
