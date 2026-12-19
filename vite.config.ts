@@ -22,6 +22,7 @@ export default defineConfig(() => ({
               test: /node_modules[\\/]three[\\/]examples[\\/]jsm/,
             },
             { name: "react", test: /node_modules[\\/](react|react-dom|zustand)/ },
+            { name: "icons", test: /node_modules[\\/]lucide-react/ },
           ],
         },
       },

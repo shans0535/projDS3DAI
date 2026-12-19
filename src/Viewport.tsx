@@ -291,12 +291,17 @@ export function Viewport({
     project.grids,
     project.directSolids,
   ]);
+  const architecturalAssemblies = useMemo(
+    () => createArchitecturalAssemblies(project, "interactive"),
+    [project],
+  );
+  const presentationContext = useMemo(
+    () => createPresentationContext(project),
+    [project],
+  );
   const needsFrame = useRef(true);
   const physicalShading = useRef(false);
   const [softwareRendering, setSoftwareRendering] = useState(false);
-  useEffect(() => {
-    needsFrame.current = true;
-  });
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const activeTool = useEditorStore((state) => state.activeTool);
   const editingProfile = activeTool === "profileEdit";
@@ -455,6 +460,7 @@ export function Viewport({
         minZoom: controls.minZoom,
         maxZoom: controls.maxZoom,
       });
+      needsFrame.current = true;
       controls.update();
       controls.dispatchEvent({ type: "end" });
     };
@@ -467,7 +473,9 @@ export function Viewport({
     grid.visible = !explore;
     scene.add(grid);
     const ground = new THREE.Mesh(
-      applyMeterScaledUvs(new THREE.PlaneGeometry(120, 120)),
+      !physical
+        ? new THREE.PlaneGeometry(120, 120)
+        : applyMeterScaledUvs(new THREE.PlaneGeometry(120, 120)),
       !physical
         ? new THREE.MeshBasicMaterial({ color: 0xe5e8eb, toneMapped: false })
         : materialFor(
@@ -490,7 +498,9 @@ export function Viewport({
       lightGroupRef.current,
     );
     const foundation = new THREE.Mesh(
-      applyMeterScaledUvs(new RoundedBoxGeometry(18, 0.38, 20, 2, 0.06)),
+      !physical
+        ? new THREE.BoxGeometry(18, 0.38, 20)
+        : applyMeterScaledUvs(new RoundedBoxGeometry(18, 0.38, 20, 2, 0.06)),
       !physical
         ? new THREE.MeshBasicMaterial({ color: 0xc3c7cc })
         : materialFor(
@@ -935,12 +945,14 @@ export function Viewport({
         child.userData.viewportRole === "sky",
     );
     if (sky) sky.intensity = environment.skyIntensity * 0.35;
+    needsFrame.current = true;
   }, [project.visualization.environment]);
 
   useEffect(() => {
     const group = lightGroupRef.current;
     const renderer = rendererRef.current;
     clearAndDispose(group);
+    needsFrame.current = true;
     if (!physicalShading.current) return;
     const shadowBudget = authoredShadowBudget(
       renderer?.capabilities.maxTextures ?? 16,
@@ -984,6 +996,7 @@ export function Viewport({
       return;
     camera.position.set(...cameraView.position);
     controls.target.set(...cameraView.target);
+    needsFrame.current = true;
     controls.update();
   }, [cameraToken, cameraView, viewMode]);
 
@@ -1101,6 +1114,7 @@ export function Viewport({
           state.pose.position[1] + Math.sin(state.pose.pitch) * distance,
           state.pose.position[2] - Math.cos(state.pose.yaw) * distance,
         );
+        needsFrame.current = true;
         controls.update();
       }
       frame = requestAnimationFrame(move);
@@ -1166,6 +1180,7 @@ export function Viewport({
       controlsRef.current.target.x = sectionX;
       controlsRef.current.update();
     }
+    needsFrame.current = true;
   }, [sectionX, viewMode]);
 
   useEffect(() => {
@@ -1173,6 +1188,7 @@ export function Viewport({
     const presentationGroup = presentationGroupRef.current;
     clearAndDispose(group);
     clearAndDispose(presentationGroup);
+    needsFrame.current = true;
     for (const road of project.roads) {
       try {
         group.add(createRoadMesh(road));
@@ -1189,7 +1205,7 @@ export function Viewport({
         anisotropy,
         physicalShading.current,
       );
-      for (const primitive of createPresentationContext(project)) {
+      for (const primitive of presentationContext) {
         const material = contextMaterial(primitive.material, false, false);
         const geometry = physicalShading.current
           ? applyMeterScaledUvs(
@@ -1249,8 +1265,9 @@ export function Viewport({
       id: string,
       wallId?: string,
     ) => {
+      const box = new THREE.BoxGeometry(...size);
       const mesh = new THREE.Mesh(
-        applyMeterScaledUvs(new THREE.BoxGeometry(...size)),
+        physicalShading.current ? applyMeterScaledUvs(box) : box,
         material,
       );
       mesh.position.set(...position);
@@ -1301,9 +1318,9 @@ export function Viewport({
       const mesh = new THREE.Mesh(
         new THREE.ShapeGeometry(shape),
         new THREE.MeshBasicMaterial({
-          color: selectedIds.includes(room.id) ? 0xe5a96a : 0x71866b,
+          color: selected.has(room.id) ? 0xe5a96a : 0x71866b,
           transparent: true,
-          opacity: selectedIds.includes(room.id) ? 0.38 : 0.16,
+          opacity: selected.has(room.id) ? 0.38 : 0.16,
           side: THREE.DoubleSide,
         }),
       );
@@ -1312,7 +1329,7 @@ export function Viewport({
       mesh.userData.elementId = room.id;
       group.add(mesh);
     }
-    for (const part of createArchitecturalAssemblies(project, "interactive")) {
+    for (const part of architecturalAssemblies) {
       if (!visibleLevel(part.levelId)) continue;
       if (!showRoofs && part.role.startsWith("roof-")) continue;
       const material = materialForLevel(
@@ -1393,16 +1410,23 @@ export function Viewport({
       const referenceGroup = new THREE.Group();
       referenceGroup.position.set(...reference.translation);
       referenceGroup.rotation.y = THREE.MathUtils.degToRad(reference.rotationY);
-      const material = new THREE.MeshStandardMaterial({
-        color: 0x68a8b8,
-        roughness: 0.75,
-        metalness: 0.08,
-        transparent: true,
-        opacity: 0.72,
-      });
+      const material = physicalShading.current
+        ? new THREE.MeshStandardMaterial({
+            color: 0x68a8b8,
+            roughness: 0.75,
+            metalness: 0.08,
+            transparent: true,
+            opacity: 0.72,
+          })
+        : new THREE.MeshLambertMaterial({
+            color: 0x68a8b8,
+            transparent: true,
+            opacity: 0.72,
+          });
       const addReferenceBox = (size: Vec3, position: Vec3, rotationY = 0) => {
+        const box = new THREE.BoxGeometry(...size);
         const mesh = new THREE.Mesh(
-          applyMeterScaledUvs(new THREE.BoxGeometry(...size)),
+          physicalShading.current ? applyMeterScaledUvs(box) : box,
           material,
         );
         mesh.position.set(...position);
@@ -1585,7 +1609,7 @@ export function Viewport({
       mesh.userData.elementId = solid.id;
       mesh.userData.directSolidId = solid.id;
       group.add(mesh);
-      if (editingProfile && selectedIds.includes(solid.id)) {
+      if (editingProfile && selected.has(solid.id)) {
         addProfileHandles(
           group,
           profile,
@@ -1608,7 +1632,7 @@ export function Viewport({
           ),
         );
       }
-      if (selectedIds.includes(solid.id)) {
+      if (selected.has(solid.id)) {
         const edges = new THREE.LineSegments(
           new THREE.EdgesGeometry(geometry),
           new THREE.LineBasicMaterial({ color: 0xf6c083 }),
@@ -1697,7 +1721,7 @@ export function Viewport({
         mesh.userData.elementId = instance.id;
         mesh.userData.componentInstanceId = instance.id;
         instanceGroup.add(mesh);
-        if (editingProfile && selectedIds.includes(instance.id)) {
+        if (editingProfile && selected.has(instance.id)) {
           addProfileHandles(
             instanceGroup,
             profile,
@@ -1726,7 +1750,7 @@ export function Viewport({
             ),
           );
         }
-        if (selectedIds.includes(instance.id)) {
+        if (selected.has(instance.id)) {
           const edges = new THREE.LineSegments(
             new THREE.EdgesGeometry(geometry),
             new THREE.LineBasicMaterial({ color: 0x69b7ff }),
@@ -1748,7 +1772,7 @@ export function Viewport({
           new THREE.Vector3(grid.end[0], y, grid.end[2]),
         ]),
         new THREE.LineDashedMaterial({
-          color: selectedIds.includes(grid.id) ? 0xf0b474 : 0x65a9d9,
+          color: selected.has(grid.id) ? 0xf0b474 : 0x65a9d9,
           dashSize: 0.35,
           gapSize: 0.18,
         }),
@@ -1767,7 +1791,7 @@ export function Viewport({
     }
     for (const wall of project.walls) {
       if (!visibleLevel(wall.levelId)) continue;
-      if (selectedIds.includes(wall.id)) {
+      if (selected.has(wall.id)) {
         for (const point of [wall.start, wall.end]) {
           const grip = new THREE.Mesh(
             new THREE.SphereGeometry(viewMode === "plan" ? 0.12 : 0.09, 16, 10),
@@ -1787,6 +1811,7 @@ export function Viewport({
     }
     if (viewMode === "plan") {
       const activeLevel = project.activeLevelId;
+      const activeElevation = elevationFor(activeLevel);
       for (const dimension of project.dimensions.filter(
         (item) => item.levelId === activeLevel,
       )) {
@@ -1796,26 +1821,27 @@ export function Viewport({
         if (length < 0.001) continue;
         const nx = -dz / length;
         const nz = dx / length;
+        const lineY = activeElevation + 0.08;
         const a = new THREE.Vector3(
           dimension.start[0] + nx * dimension.offset,
-          0.08,
+          lineY,
           dimension.start[2] + nz * dimension.offset,
         );
         const b = new THREE.Vector3(
           dimension.end[0] + nx * dimension.offset,
-          0.08,
+          lineY,
           dimension.end[2] + nz * dimension.offset,
         );
         const geometry = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(dimension.start[0], 0.08, dimension.start[2]),
+          new THREE.Vector3(dimension.start[0], lineY, dimension.start[2]),
           a,
           b,
-          new THREE.Vector3(dimension.end[0], 0.08, dimension.end[2]),
+          new THREE.Vector3(dimension.end[0], lineY, dimension.end[2]),
         ]);
         const line = new THREE.Line(
           geometry,
           new THREE.LineBasicMaterial({
-            color: selectedIds.includes(dimension.id) ? 0xf0b474 : 0xf2eee5,
+            color: selected.has(dimension.id) ? 0xf0b474 : 0xf2eee5,
           }),
         );
         line.userData.elementId = dimension.id;
@@ -1823,7 +1849,7 @@ export function Viewport({
         group.add(
           createLabelSprite(
             `${length.toFixed(2)} m`,
-            [(a.x + b.x) / 2, 0.1, (a.z + b.z) / 2],
+            [(a.x + b.x) / 2, activeElevation + 0.1, (a.z + b.z) / 2],
             dimension.id,
           ),
         );
@@ -1834,7 +1860,11 @@ export function Viewport({
         group.add(
           createLabelSprite(
             annotation.text,
-            [annotation.position[0], 0.1, annotation.position[2]],
+            [
+              annotation.position[0],
+              activeElevation + 0.1,
+              annotation.position[2],
+            ],
             annotation.id,
             1.25,
           ),
@@ -1847,7 +1877,7 @@ export function Viewport({
           group.add(
             createLabelSprite(
               `${room.name}\n${room.area.toFixed(1)} m²`,
-              [tag.position[0], 0.11, tag.position[2]],
+              [tag.position[0], activeElevation + 0.11, tag.position[2]],
               tag.id,
               1.1,
             ),
@@ -1856,10 +1886,11 @@ export function Viewport({
       for (const callout of project.sectionCallouts.filter(
         (item) => item.levelId === activeLevel,
       )) {
+        const lineY = activeElevation + 0.09;
         const line = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(callout.start[0], 0.09, callout.start[2]),
-            new THREE.Vector3(callout.end[0], 0.09, callout.end[2]),
+            new THREE.Vector3(callout.start[0], lineY, callout.start[2]),
+            new THREE.Vector3(callout.end[0], lineY, callout.end[2]),
           ]),
           new THREE.LineDashedMaterial({
             color: 0xe5a96a,
@@ -1873,16 +1904,18 @@ export function Viewport({
         group.add(
           createLabelSprite(
             callout.name,
-            [callout.start[0], 0.11, callout.start[2]],
+            [callout.start[0], activeElevation + 0.11, callout.start[2]],
             callout.id,
           ),
         );
       }
     }
   }, [
+    architecturalAssemblies,
     editingProfile,
     assetRetryToken,
     geometryVersion,
+    presentationContext,
     profilePreview,
     project,
     pushPullPreview,
@@ -2020,10 +2053,7 @@ export function Viewport({
       );
     };
     const groundPoint = (event: PointerEvent) =>
-      planePoint(
-        event,
-        viewMode === "perspective" ? project.level.elevation : 0,
-      );
+      planePoint(event, project.level.elevation);
     const snapTolerance = (point: THREE.Vector3) =>
       snapToleranceForCamera(
         camera,
@@ -2648,12 +2678,13 @@ export function Viewport({
           drawStartRef.current = null;
           drawEndRef.current = null;
           cutTargetRef.current = null;
-          drawPlaneYRef.current =
-            viewMode === "perspective" ? project.level.elevation : 0;
+          drawPlaneYRef.current = project.level.elevation;
           clearAndDispose(previewGroupRef.current);
+          needsFrame.current = true;
           setMeasurement("");
           setSnapMode(null);
-          controlsRef.current!.enabled = true;
+          controlsRef.current!.enabled =
+            navigationMode === "orbit" || navigationMode === "pan";
           setHint(
             valid
               ? "Polygon cut-through opening created"
@@ -2738,12 +2769,13 @@ export function Viewport({
         drawStartRef.current = null;
         drawEndRef.current = null;
         cutTargetRef.current = null;
-        drawPlaneYRef.current =
-          viewMode === "perspective" ? project.level.elevation : 0;
+        drawPlaneYRef.current = project.level.elevation;
         clearAndDispose(previewGroupRef.current);
+        needsFrame.current = true;
         setMeasurement("");
         setSnapMode(null);
-        controlsRef.current!.enabled = true;
+        controlsRef.current!.enabled =
+          navigationMode === "orbit" || navigationMode === "pan";
         setHint(
           valid
             ? "Cut-through opening created"
@@ -3061,8 +3093,7 @@ export function Viewport({
     editingLength.current = false;
     drawStartRef.current = null;
     drawEndRef.current = null;
-    drawPlaneYRef.current =
-      viewMode === "perspective" ? project.level.elevation : 0;
+    drawPlaneYRef.current = project.level.elevation;
     cutTargetRef.current = null;
     profileRef.current = [];
     pushPullRef.current = null;
@@ -3073,6 +3104,7 @@ export function Viewport({
     setProfilePreview(null);
     setSelectedHole(null);
     clearAndDispose(previewGroupRef.current);
+    needsFrame.current = true;
     setMeasurement("");
     setSnapMode(null);
     if (controlsRef.current)
@@ -3199,6 +3231,7 @@ export function Viewport({
     camera.position.y = height + 50;
     controls.target.y = project.level.elevation;
     camera.far = Math.max(200, camera.position.y - bottom + 50);
+    needsFrame.current = true;
     camera.updateProjectionMatrix();
     controls.update();
   }, [
@@ -3268,6 +3301,7 @@ export function Viewport({
       interactionPreviewKeyRef.current = "";
       setMeasurement("");
       clearAndDispose(previewGroupRef.current);
+      needsFrame.current = true;
       setHint(
         `${profileRef.current.length} vertices · close on the first point`,
       );
@@ -3276,8 +3310,7 @@ export function Viewport({
     if (activeTool === "cutOpening" && cutTargetRef.current) {
       createRectangularHole(cutTargetRef.current, start, end);
       cutTargetRef.current = null;
-      drawPlaneYRef.current =
-        viewMode === "perspective" ? project.level.elevation : 0;
+      drawPlaneYRef.current = project.level.elevation;
     } else
       activeTool === "wall"
         ? createWall(start, end)
@@ -3304,8 +3337,11 @@ export function Viewport({
     drawStartRef.current = null;
     drawEndRef.current = null;
     clearAndDispose(previewGroupRef.current);
+    needsFrame.current = true;
     setMeasurement("");
-    if (controlsRef.current) controlsRef.current.enabled = true;
+    if (controlsRef.current)
+      controlsRef.current.enabled =
+        navigationMode === "orbit" || navigationMode === "pan";
   };
   useEffect(() => {
     if (!zoomCommand) return;
@@ -3318,6 +3354,7 @@ export function Viewport({
       minZoom: controls.minZoom,
       maxZoom: controls.maxZoom,
     });
+    needsFrame.current = true;
     controls.update();
     controls.dispatchEvent({ type: "end" });
   }, [zoomCommand]);

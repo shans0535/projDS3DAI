@@ -309,16 +309,19 @@ export function snapPoint(
   gridStep = 0.5,
 ): SnapResult {
   // Keep the first candidate on exact ties, matching stable priority order.
+  const toleranceSq = tolerance * tolerance;
   let best: SnapResult | undefined;
   let priority = Infinity;
-  let nearest = Infinity;
+  let nearestSq = Infinity;
   function consider(point: Vec3, mode: SnapMode, rank: number) {
     if (rank > priority) return;
-    const gap = distance(raw, point);
-    if (gap <= tolerance && (rank < priority || gap < nearest)) {
+    const dx = raw[0] - point[0];
+    const dz = raw[2] - point[2];
+    const gapSq = dx * dx + dz * dz;
+    if (gapSq <= toleranceSq && (rank < priority || gapSq < nearestSq)) {
       best = { point, mode };
       priority = rank;
-      nearest = gap;
+      nearestSq = gapSq;
     }
   }
   for (const point of profilePoints) consider(point, "endpoint", 0);
@@ -347,21 +350,25 @@ export function snapPoint(
     }
     const dx = end[0] - start[0],
       dz = end[2] - start[2];
-    const length = Math.hypot(dx, dz);
-    if (!length) return;
+    const lengthSq = dx * dx + dz * dz;
+    if (!lengthSq) return;
     const project = (p: Vec3) =>
-      ((p[0] - start[0]) * dx + (p[2] - start[2]) * dz) / (length * length);
+      ((p[0] - start[0]) * dx + (p[2] - start[2]) * dz) / lengthSq;
     const at = (t: number): Vec3 => [start[0] + t * dx, 0, start[2] + t * dz];
     const t = project(raw);
-    const closest = at(grid ? t : Math.max(0, Math.min(1, t)));
-    if (distance(raw, closest) > tolerance) return;
-    local.push({ start, dx, dz, length, grid });
+    const clampedT = grid ? t : Math.max(0, Math.min(1, t));
+    const cx = start[0] + clampedT * dx;
+    const cz = start[2] + clampedT * dz;
+    const rx = raw[0] - cx;
+    const rz = raw[2] - cz;
+    if (rx * rx + rz * rz > toleranceSq) return;
+    local.push({ start, dx, dz, length: Math.sqrt(lengthSq), grid });
     if (grid) {
-      consider(closest, "grid", 1);
+      consider([cx, 0, cz], "grid", 1);
       return;
     }
     consider(at(0.5), "midpoint", 1);
-    if (t > 0 && t < 1) consider(closest, "edge", 3);
+    if (t > 0 && t < 1) consider([cx, 0, cz], "edge", 3);
     if (origin) {
       const foot = project(origin);
       if (foot >= 0 && foot <= 1) consider(at(foot), "perpendicular", 1);
@@ -410,7 +417,10 @@ export function snapPoint(
     }
   }
   if (best) return { point: [...best.point], mode: best.mode };
-  const round = (value: number) => Math.round(value / gridStep) * gridStep;
+  const fallbackStep =
+    Number.isFinite(gridStep) && gridStep > 0 ? gridStep : 0.5;
+  const round = (value: number) =>
+    Math.round(value / fallbackStep) * fallbackStep || 0;
   return { point: [round(raw[0]), 0, round(raw[2])], mode: "grid" };
 }
 
