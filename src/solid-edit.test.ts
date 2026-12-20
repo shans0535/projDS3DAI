@@ -1,5 +1,10 @@
 import { it, expect, vi } from "vitest";
-import { createEmptyProject } from "./model";
+import {
+  createEmptyProject,
+  validateGeometryRecipe,
+  type EdgeTreatmentRecipe,
+} from "./model";
+import { validateProjectDocument } from "./project-document";
 import { edgeIdentity, previewEdge } from "./solid-edit";
 import { useEditorStore } from "./store";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
@@ -18,6 +23,49 @@ it("requires a matching preview and preserves the source through undo, redo and 
     const edit = { operation: "fillet", distance: 0.1, corner: -1 } as const;
     expect(() => edgeIdentity(solid, { ...edit, corner: 4 })).toThrow();
     expect(() => edgeIdentity(solid, { ...edit, distance: -1 })).toThrow();
+    expect(() =>
+      validateGeometryRecipe({
+        kind: "edgeTreatment",
+        operation: "fillet",
+        distance: 0.1,
+        corner: -1,
+        source: {
+          kind: "extrusion",
+          profile: undefined as never,
+          holes: [],
+          height: 2,
+        },
+      }),
+    ).toThrow(/extrusion/i);
+    expect(() =>
+      validateGeometryRecipe({
+        kind: "edgeTreatment",
+        operation: "fillet",
+        distance: 0.1,
+        corner: -1,
+        source: {
+          kind: "extrusion",
+          profile: solid.profile,
+          holes: [],
+          height: 0,
+        },
+      }),
+    ).toThrow(/height/i);
+    const malformed = structuredClone(project);
+    malformed.directSolids[0].geometry.recipe = {
+      kind: "edgeTreatment",
+      operation: "fillet",
+      distance: 0.1,
+      corner: -1,
+      source: {
+        kind: "extrusion",
+        profile: undefined as never,
+        holes: [],
+        height: 2,
+      },
+    } satisfies EdgeTreatmentRecipe;
+    const issues = validateProjectDocument(malformed);
+    expect(issues.some((entry) => entry.path.endsWith("/recipe"))).toBe(true);
     const evaluate = async (bodyId: string, recipeHash: string) =>
       ({
         bodyId,
@@ -69,7 +117,7 @@ it("rejects software and hidden adapters and requires both throughput and p95", 
   ).toBe(false);
 });
 
-it("waits for GPU completion and stops on a context loss", () => {
+it("waits for GPU completion, avoids per-frame getError stalls, and stops on errors", () => {
   const report = vi.fn();
   const events = new EventTarget();
   vi.stubGlobal("window", globalThis);
@@ -81,7 +129,7 @@ it("waits for GPU completion and stops on a context loss", () => {
       drawingBufferWidth: 800,
       drawingBufferHeight: 600,
       isContextLost: vi.fn(() => false),
-      getError: () => 0,
+      getError: vi.fn(() => 0),
       NO_ERROR: 0,
       fenceSync: () => ({}),
       deleteSync: vi.fn(),
@@ -89,6 +137,7 @@ it("waits for GPU completion and stops on a context loss", () => {
       clientWaitSync: vi.fn().mockReturnValueOnce(1).mockReturnValue(2),
       TIMEOUT_EXPIRED: 1,
       ALREADY_SIGNALED: 2,
+      CONDITION_SATISFIED: 3,
     };
     const check = gpuValidator(
       gl as unknown as WebGL2RenderingContext,
@@ -105,6 +154,31 @@ it("waits for GPU completion and stops on a context loss", () => {
     check.frame(true);
     expect(report).toHaveBeenLastCalledWith(expect.stringContaining("Passed"));
     expect(gl.deleteSync).toHaveBeenCalledOnce();
+    expect(gl.getError).toHaveBeenCalledTimes(2);
+
+    // Steady 30 Hz frames with an already-signaled fence must not be penalized by an extra idle vsync.
+    check.run();
+    for (let i = 0; i < 131; i++) {
+      now += 1000 / 30;
+      check.frame(true);
+    }
+    expect(check.active).toBe(false);
+    expect(report).toHaveBeenLastCalledWith(
+      expect.stringContaining(
+        "Passed · NVIDIA · 800×600 · 120 frames · 30.0 fps",
+      ),
+    );
+
+    // Non-positive clock delta finishes cleanly instead of throwing in the render loop.
+    check.run();
+    for (let i = 0; i < 10; i++) {
+      now += 16;
+      check.frame(true);
+    }
+    check.frame(true);
+    expect(check.active).toBe(false);
+    expect(report).toHaveBeenLastCalledWith(expect.stringContaining("Failed"));
+
     check.run();
     gl.isContextLost.mockReturnValue(true);
     check.frame(true);

@@ -389,6 +389,7 @@ export function Viewport({
     return () => {
       unsubscribe();
       clearAndDispose(modelGroupRef.current);
+      clearAndDispose(wallOverlay.current);
       clearAndDispose(presentationGroupRef.current);
       clearAndDispose(entourageGroupRef.current);
       clearAndDispose(previewGroupRef.current);

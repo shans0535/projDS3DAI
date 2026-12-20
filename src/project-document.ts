@@ -1183,11 +1183,18 @@ export function validateProjectDocument(
       issue(`${path}/bodyId`, "Geometry body id must match its owning solid");
     if (!Number.isSafeInteger(geometry.revision) || geometry.revision < 1)
       issue(`${path}/revision`, "Geometry revision must be a positive integer");
-    if (geometry.recipeHash !== hashGeometryRecipe(geometry.recipe))
+    try {
+      if (geometry.recipeHash !== hashGeometryRecipe(geometry.recipe))
+        issue(
+          `${path}/recipeHash`,
+          "Geometry recipe hash does not match its recipe",
+        );
+    } catch (error) {
       issue(
-        `${path}/recipeHash`,
-        "Geometry recipe hash does not match its recipe",
+        `${path}/recipe`,
+        error instanceof Error ? error.message : "Geometry recipe is invalid",
       );
+    }
     if (
       extrusion &&
       geometry.recipe.kind === "extrusion" &&

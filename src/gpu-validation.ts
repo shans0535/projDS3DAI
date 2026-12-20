@@ -19,7 +19,11 @@ export function frameStats(samples: number[], elapsed: number) {
     throw Error("Incomplete frame sample");
   const p95 = [...samples].sort((a, b) => a - b)[Math.ceil(frames * 0.95) - 1];
   const fps = (frames * 1000) / elapsed;
-  return { fps, p95, pass: p95 <= 1000 / 30 && fps >= 30 };
+  return {
+    fps,
+    p95,
+    pass: p95 <= 1000 / 30 + 1e-6 && fps >= 30 - 1e-6,
+  };
 }
 
 export function gpuValidator(
@@ -33,7 +37,8 @@ export function gpuValidator(
     height = 0,
     warmup = 0,
     start = 0,
-    last = 0;
+    last = 0,
+    fenceDelayed = false;
   let fence: WebGLSync | null = null;
   const samples: number[] = [];
   function finish(message: string) {
@@ -51,9 +56,12 @@ export function gpuValidator(
     if (active) return finish("");
     if (!hardwareCandidate(name))
       return finish("Hardware unverified · " + (name || "Renderer hidden"));
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR)
+      return finish("Failed · Full-quality WebGL unavailable");
     width = gl.drawingBufferWidth;
     height = gl.drawingBufferHeight;
     warmup = 10;
+    fenceDelayed = false;
     samples.length = 0;
     active = true;
     document.addEventListener("visibilitychange", interrupt);
@@ -70,7 +78,7 @@ export function gpuValidator(
       height !== gl.drawingBufferHeight
     )
       return interrupt();
-    if (!fullQuality || gl.isContextLost() || gl.getError() !== gl.NO_ERROR)
+    if (!fullQuality || gl.isContextLost())
       return finish("Failed · Full-quality WebGL unavailable");
     const now = performance.now();
     if (warmup > 0) {
@@ -79,7 +87,10 @@ export function gpuValidator(
       return;
     }
     if (!fence) {
-      samples.push(now - last);
+      const delta = now - last;
+      if (!Number.isFinite(delta) || delta <= 0)
+        return finish("Failed · Clock unavailable");
+      samples.push(delta);
       last = now;
       if (samples.length === frames) {
         fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -89,10 +100,22 @@ export function gpuValidator(
       return;
     }
     const status = gl.clientWaitSync(fence, 0, 0);
-    if (status === gl.TIMEOUT_EXPIRED) return;
+    if (status === gl.TIMEOUT_EXPIRED) {
+      fenceDelayed = true;
+      return;
+    }
     if (status !== gl.CONDITION_SATISFIED && status !== gl.ALREADY_SIGNALED)
       return finish("Failed · GPU fence error");
-    const { pass, fps, p95 } = frameStats(samples, now - start);
+    if (gl.getError() !== gl.NO_ERROR)
+      return finish("Failed · Full-quality WebGL unavailable");
+    let stats: ReturnType<typeof frameStats>;
+    try {
+      // Only include post-submission drain time when the GPU was still busy on the next frame.
+      stats = frameStats(samples, (fenceDelayed ? now : last) - start);
+    } catch {
+      return finish("Failed · Incomplete frame sample");
+    }
+    const { pass, fps, p95 } = stats;
     finish(
       [
         pass ? "Passed" : "Below target",

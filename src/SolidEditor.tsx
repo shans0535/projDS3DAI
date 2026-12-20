@@ -1,4 +1,4 @@
-import { useState, useEffect, type RefObject } from "react";
+import { useState, useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { isTauriRuntime } from "./geometry-client";
 import type { Project, DirectSolid, EdgeTreatmentRecipe } from "./model";
@@ -7,20 +7,44 @@ import { previewEdge, type EdgePreview } from "./solid-edit";
 import { useEditorStore } from "./store";
 import { geometryFromOcct, clearAndDispose } from "./viewport-helpers";
 
-export function SolidEditor({
-  project,
-  solid,
-  overlay,
-  needsFrame,
-}: {
+type SolidEditorProps = {
   project: Project;
   solid: DirectSolid;
   overlay: THREE.Group;
   needsFrame: RefObject<boolean>;
-}) {
-  const recipe = solid.geometry.recipe;
+};
+
+export function SolidEditor(props: SolidEditorProps) {
+  const recipe = props.solid.geometry.recipe;
   const previous = recipe.kind === "edgeTreatment" ? recipe : null;
   const [open, setOpen] = useState(false);
+  if (!previous && recipe.kind !== "extrusion") return null;
+  if (!open)
+    return (
+      <button className="wall-launch" onClick={() => setOpen(true)}>
+        Edit solid
+      </button>
+    );
+  return (
+    <SolidEditForm
+      {...props}
+      previous={previous}
+      close={() => setOpen(false)}
+    />
+  );
+}
+
+function SolidEditForm({
+  project,
+  solid,
+  previous,
+  overlay,
+  needsFrame,
+  close,
+}: SolidEditorProps & {
+  previous: EdgeTreatmentRecipe | null;
+  close: () => void;
+}) {
   const [operation, setOperation] = useState<
     EdgeTreatmentRecipe["operation"] | "remove"
   >(previous?.operation ?? "fillet");
@@ -29,6 +53,24 @@ export function SolidEditor({
   const [preview, setPreview] = useState<EdgePreview>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!busy) close();
+      }
+    };
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [busy, close]);
   useEffect(() => {
     if (!preview) return;
     const mesh = new THREE.Mesh(
@@ -51,20 +93,9 @@ export function SolidEditor({
       needsFrame.current = true;
     };
   }, [preview, overlay, needsFrame, project]);
-  if (!previous && recipe.kind !== "extrusion") return null;
-  if (!open)
-    return (
-      <button className="wall-launch" onClick={() => setOpen(true)}>
-        Edit solid
-      </button>
-    );
   const reset = () => {
     setPreview(undefined);
     setError("");
-  };
-  const close = () => {
-    reset();
-    setOpen(false);
   };
   async function submit() {
     try {
@@ -81,22 +112,21 @@ export function SolidEditor({
         throw Error("Enter a positive length.");
       setBusy(true);
       setError("");
-      setPreview(
-        await previewEdge(
-          solid,
-          operation === "remove"
-            ? null
-            : {
-                operation,
-                corner,
-                distance: parsed && "meters" in parsed ? parsed.meters : 0,
-              },
-        ),
+      const next = await previewEdge(
+        solid,
+        operation === "remove"
+          ? null
+          : {
+              operation,
+              corner,
+              distance: parsed && "meters" in parsed ? parsed.meters : 0,
+            },
       );
+      if (mounted.current) setPreview(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (mounted.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   return (
@@ -104,10 +134,7 @@ export function SolidEditor({
       className="wall-edit"
       aria-label="Solid edit"
       onChange={reset}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape" && !busy) close();
-      }}
+      onKeyDown={(e) => e.stopPropagation()}
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) void submit();

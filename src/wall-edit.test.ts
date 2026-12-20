@@ -68,6 +68,33 @@ describe("wall operations", () => {
     expect(joined.openings[0]).toMatchObject({ hostWallId: "a", offset: 9 });
     project.groups = [{ id: "group", name: "test", productIds: ["b"] }];
     expect(() => run({ tool: "join", reference: "b" })).toThrow(/linked/);
+    project.groups = [];
+    project.idsValidationRuns = [
+      {
+        id: "ids-1",
+        schemaVersion: 1,
+        format: "ids-validation-results",
+        projectId: project.id,
+        modelRevision: "1",
+        idsTitle: "Wall check",
+        validator: "test",
+        sourceName: "wall.ids",
+        importedAt: project.updatedAt,
+        passed: 1,
+        failed: 0,
+        notEvaluated: 0,
+        specifications: [
+          {
+            id: "spec-1",
+            name: "Walls",
+            status: "passed",
+            message: "ok",
+            entityIds: ["b"],
+          },
+        ],
+      },
+    ];
+    expect(() => run({ tool: "join", reference: "b" })).toThrow(/linked/);
   });
   it("trims and extends to infinite grids but respects wall extents", () => {
     const { project, run, wall } = fixture();

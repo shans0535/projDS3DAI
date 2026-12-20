@@ -99,6 +99,9 @@ function checkReferences(project: Project, id: string) {
         (components.selection.includes(id) ||
           components.visibility?.exceptions.includes(id) ||
           components.coloring.some((group) => group.components.includes(id))),
+    ) ||
+    project.idsValidationRuns?.some((run) =>
+      run.specifications.some((spec) => spec.entityIds.includes(id)),
     )
   )
     throw Error(
