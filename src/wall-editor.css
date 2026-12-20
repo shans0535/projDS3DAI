@@ -1,0 +1,107 @@
+.wall-launch,
+.wall-edit {
+  position: absolute;
+  z-index: 6;
+  left: 16px;
+  top: 96px;
+  background: var(--panel);
+  color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 6px 20px #0003;
+  font: 12px var(--ui);
+}
+.wall-launch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.wall-launch:hover {
+  background: var(--panel-2);
+}
+.wall-edit {
+  width: min(232px, calc(100% - 32px));
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  max-height: calc(100% - 155px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wall-edit strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wall-edit label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 0;
+}
+.wall-edit select,
+.wall-edit input:not([type="checkbox"]),
+.wall-edit button {
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 4px;
+  padding: 7px;
+  min-width: 0;
+  width: 100%;
+  font-size: 12px;
+}
+.wall-edit .wall-reverse,
+.wall-edit footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wall-edit button {
+  cursor: pointer;
+}
+.wall-edit button[type="submit"] {
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.wall-edit button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.wall-edit output {
+  font-size: 11px;
+  color: var(--accent);
+}
+.wall-edit small {
+  color: var(--muted);
+}
+.wall-axis {
+  position: absolute;
+  left: 16px;
+  top: 96px;
+  z-index: 5;
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+}
+.wall-axis button {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 5px 9px;
+  color: var(--paper);
+  font-size: 11px;
+  cursor: pointer;
+}
+.wall-axis button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--ink);
+}

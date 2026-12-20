@@ -7,6 +7,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { WallEditor } from "./WallEditor";
 import { useEditorStore } from "./store";
 import {
   circleProfile,
@@ -15,6 +16,7 @@ import {
   snapPoint,
   solidProfileSnapPoints,
   type SnapMode,
+  type DraftAxis,
 } from "./geometry";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
 import { isGeometryRuntimeUnavailable } from "./geometry-client";
@@ -188,6 +190,7 @@ export function Viewport({
   const modelGroupRef = useRef(new THREE.Group());
   const presentationGroupRef = useRef(new THREE.Group());
   const entourageGroupRef = useRef(new THREE.Group());
+  const wallOverlay = useRef(new THREE.Group());
   const previewGroupRef = useRef(new THREE.Group());
   const lightGroupRef = useRef(new THREE.Group());
   const playbackRef = useRef<CameraPlaybackController | null>(null);
@@ -195,6 +198,8 @@ export function Viewport({
   const sectionPlaneRef = useRef(
     new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
   );
+  const [wallAxis, setWallAxis] = useState<DraftAxis>("Free");
+  const wallPointer = useRef<PointerEvent | null>(null);
   const drawStartRef = useRef<Vec3 | null>(null);
   const drawEndRef = useRef<Vec3 | null>(null);
   const drawPlaneYRef = useRef(0);
@@ -303,6 +308,13 @@ export function Viewport({
   const physicalShading = useRef(false);
   const [softwareRendering, setSoftwareRendering] = useState(false);
   const selectedIds = useEditorStore((state) => state.selectedIds);
+  const wallToEdit = useMemo(
+    () =>
+      selectedIds.length === 1 || selectedIds.length === 2
+        ? snapWalls.find((w) => w.id === selectedIds[0])
+        : undefined,
+    [selectedIds, snapWalls],
+  );
   const activeTool = useEditorStore((state) => state.activeTool);
   const editingProfile = activeTool === "profileEdit";
   const createWall = useEditorStore((state) => state.createWall);
@@ -494,6 +506,7 @@ export function Viewport({
       presentationGroupRef.current,
       entourageGroupRef.current,
       modelGroupRef.current,
+      wallOverlay.current,
       previewGroupRef.current,
       lightGroupRef.current,
     );
@@ -2076,6 +2089,7 @@ export function Viewport({
         target ? [] : snapGrids,
         profileRef.current.length ? points.concat(profileRef.current) : points,
         snapStep,
+        activeTool === "wall" ? wallAxis : "Free",
       );
     };
     const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
@@ -2359,6 +2373,7 @@ export function Viewport({
             (solid) => solid.id === cutTargetRef.current,
           )
         : undefined;
+      if (activeTool === "wall") wallPointer.current = event;
       const result = snapAt(point, drawStartRef.current, cutTarget);
       const previewKey = `draw:${activeTool}:${result.mode}:${result.point.join(":")}`;
       if (interactionPreviewKeyRef.current === previewKey) return;
@@ -2377,6 +2392,7 @@ export function Viewport({
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       if (navigationMode === "walk" || navigationMode === "fly") return;
+      wallPointer.current = null;
       editingLength.current = false;
       interactionPreviewKeyRef.current = "";
       const pickModel = () => {
@@ -2985,6 +3001,8 @@ export function Viewport({
           : "Touchpad: drag to orbit · choose Pan, then drag to move · pinch to zoom",
       );
     };
+    if (activeTool === "wall" && wallPointer.current && drawStartRef.current)
+      processPointerMove(wallPointer.current);
     let pointerMoveFrame = 0;
     let pendingPointerMove: PointerEvent | null = null;
     const onPointerMove = (event: PointerEvent) => {
@@ -3014,6 +3032,7 @@ export function Viewport({
     snapGrids,
     profilePoints,
     snapStep,
+    wallAxis,
     createAnnotation,
     createBeam,
     createColumn,
@@ -3091,6 +3110,7 @@ export function Viewport({
 
   useEffect(() => {
     editingLength.current = false;
+    wallPointer.current = null;
     drawStartRef.current = null;
     drawEndRef.current = null;
     drawPlaneYRef.current = project.level.elevation;
@@ -3334,6 +3354,7 @@ export function Viewport({
                           ? createDimension(start, end)
                           : createSectionCallout(start, end);
     editingLength.current = false;
+    wallPointer.current = null;
     drawStartRef.current = null;
     drawEndRef.current = null;
     clearAndDispose(previewGroupRef.current);
@@ -3363,6 +3384,34 @@ export function Viewport({
       className={`viewport ${!explore && activeTool !== "select" ? "is-drawing" : ""}`}
       ref={hostRef}
     >
+      {wallToEdit &&
+        activeTool === "select" &&
+        !explore &&
+        viewMode !== "section" && (
+          <WallEditor
+            key={wallToEdit.id + project.updatedAt}
+            project={project}
+            wall={wallToEdit}
+            reference={selectedIds[1]}
+            overlay={wallOverlay.current}
+            needsFrame={needsFrame}
+          />
+        )}
+      {activeTool === "wall" && !explore && (
+        <div className="wall-axis" role="group" aria-label="Wall direction">
+          {(["Free", "Ortho", "X", "Z"] as const).map((axis) => (
+            <button
+              type="button"
+              key={axis}
+              aria-pressed={axis === wallAxis}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setWallAxis(axis)}
+            >
+              {axis}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="viewport-badge">
         {viewMode === "plan"
           ? "Plan · Orthographic"
@@ -3572,6 +3621,18 @@ export function Viewport({
               setMeasurement(event.target.value);
             }}
             onKeyDown={(event) => {
+              const axis = event.key.toUpperCase();
+              if (
+                activeTool === "wall" &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.altKey &&
+                (axis === "X" || axis === "Z")
+              ) {
+                event.preventDefault();
+                if (!event.repeat)
+                  setWallAxis((value) => (value === axis ? "Free" : axis));
+              }
               if (event.key === "Escape")
                 useEditorStore.getState().setTool("select");
             }}
