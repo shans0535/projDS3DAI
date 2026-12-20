@@ -1,3 +1,5 @@
+import { edgeIdentity, type EdgePreview } from "./solid-edit";
+import { evaluatedGeometryCache } from "./evaluated-geometry";
 import { planWallEdit, type WallEdit } from "./wall-edit";
 import { create } from "zustand";
 import { editorEntityRegistry } from "./entity-registry";
@@ -171,6 +173,7 @@ type EditorState = {
     patch: Partial<Pick<Level, "name" | "elevation">>,
   ) => void;
   deleteLevel: (id: string) => void;
+  editSolid: (expected: Project, preview: EdgePreview) => void;
   editWall: (expected: Project, edit: WallEdit) => void;
   createWall: (start: Vec3, end: Vec3) => void;
   createSlab: (start: Vec3, end: Vec3) => void;
@@ -1086,6 +1089,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedId: null,
         selectedIds: [],
       };
+    }),
+  editSolid: (expected, { solid, edit, mesh }) =>
+    set((state) => {
+      if (
+        state.project !== expected ||
+        !expected.directSolids.includes(solid) ||
+        state.selectedIds.length !== 1 ||
+        state.selectedIds[0] !== solid.id
+      )
+        throw Error("Selection or project changed. Preview the solid again.");
+      const geometry = edgeIdentity(solid, edit);
+      if (
+        mesh.bodyId !== geometry.bodyId ||
+        mesh.recipeHash !== geometry.recipeHash
+      )
+        throw Error("Preview is stale.");
+      const next = commit(state, {
+        ...expected,
+        directSolids: expected.directSolids.map((item) =>
+          item === solid ? { ...solid, geometry } : item,
+        ),
+      });
+      evaluatedGeometryCache.adopt(mesh);
+      return next;
     }),
   editWall: (expected, edit) =>
     set((state) => {

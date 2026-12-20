@@ -425,7 +425,17 @@ export type BooleanRecipe = {
   right: GeometryRecipe;
 };
 
+export type EdgeTreatmentRecipe = {
+  kind: "edgeTreatment";
+  source: ExtrusionRecipe;
+  operation: "fillet" | "chamfer";
+  distance: number;
+  /** Index in the exterior profile, or -1 for all exterior corners. */
+  corner: number;
+};
+
 export type GeometryRecipe =
+  | EdgeTreatmentRecipe
   | ExtrusionRecipe
   | RevolveRecipe
   | SweepRecipe
@@ -1264,7 +1274,21 @@ export const validateGeometryRecipe = (
     if (pointCount > MAX_RECIPE_POINTS)
       throw new Error("Geometry recipe exceeds the point limit");
   };
-  if (recipe.kind === "sweep") {
+  if (recipe.kind === "edgeTreatment") {
+    if (
+      recipe.source?.kind !== "extrusion" ||
+      !["fillet", "chamfer"].includes(recipe.operation) ||
+      !Number.isFinite(recipe.distance) ||
+      recipe.distance <= 1e-7 ||
+      !Number.isInteger(recipe.corner) ||
+      recipe.corner < -1 ||
+      recipe.corner >= recipe.source.profile.length ||
+      recipe.source.profile.length > 256
+    )
+      throw Error(
+        "Choose a valid exterior corner and positive distance on an extrusion with up to 256 corners.",
+      );
+  } else if (recipe.kind === "sweep") {
     validateDistinctSequence(recipe.profile, "Sweep profile", 3);
     validateDistinctSequence(recipe.path, "Sweep path", 2);
     count(recipe.profile);

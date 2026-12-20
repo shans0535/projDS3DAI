@@ -1,3 +1,5 @@
+import { SolidEditor } from "./SolidEditor";
+import { gpuValidator, softwareRenderer } from "./gpu-validation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -308,6 +310,18 @@ export function Viewport({
   const physicalShading = useRef(false);
   const [softwareRendering, setSoftwareRendering] = useState(false);
   const selectedIds = useEditorStore((state) => state.selectedIds);
+  const solidToEdit = useMemo(
+    () =>
+      selectedIds.length === 1
+        ? project.directSolids.find(
+            (s) =>
+              s.id === selectedIds[0] && s.levelId === project.activeLevelId,
+          )
+        : undefined,
+    [project, selectedIds],
+  );
+  const validator = useRef<ReturnType<typeof gpuValidator> | null>(null);
+  const [gpuReport, setGpuReport] = useState("");
   const wallToEdit = useMemo(
     () =>
       selectedIds.length === 1 || selectedIds.length === 2
@@ -411,11 +425,16 @@ export function Viewport({
     // Keep this check local and use normal shading if the renderer is unknown.
     const gl = renderer.getContext();
     const info = gl.getExtension("WEBGL_debug_renderer_info");
-    const software =
-      !!info &&
-      /swiftshader|llvmpipe|softpipe|microsoft basic render/i.test(
-        gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
-      );
+    const rendererName = info
+      ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+      : "";
+    const software = softwareRenderer(rendererName);
+    const check = gpuValidator(
+      gl as WebGL2RenderingContext,
+      rendererName,
+      setGpuReport,
+    );
+    validator.current = check;
     const physical = viewMode === "perspective" && !software;
     physicalShading.current = physical;
     setSoftwareRendering(software);
@@ -657,7 +676,13 @@ export function Viewport({
     controls.addEventListener("change", invalidate);
     const animate = (time: number) => {
       controls.update();
+      if (check.active && !check.rendering) {
+        check.frame(!!composer && !renderer.xr.isPresenting);
+        needsFrame.current = true;
+        return;
+      }
       if (
+        !check.rendering &&
         !renderer.xr.isPresenting &&
         !needsFrame.current &&
         time - lastFrame < 1000
@@ -673,6 +698,7 @@ export function Viewport({
           renderer.render(scene, camera);
         }
       else renderer.render(scene, camera);
+      if (check.active) check.frame(!!composer && !renderer.xr.isPresenting);
     };
     renderer.setAnimationLoop(animate);
     sceneRef.current = scene;
@@ -682,6 +708,8 @@ export function Viewport({
     return () => {
       disposed = true;
       controls.removeEventListener("change", invalidate);
+      check.dispose();
+      validator.current = null;
       renderer.setAnimationLoop(null);
       observer.disconnect();
       renderer.domElement.removeEventListener("wheel", onWheelZoom, true);
@@ -3384,6 +3412,18 @@ export function Viewport({
       className={`viewport ${!explore && activeTool !== "select" ? "is-drawing" : ""}`}
       ref={hostRef}
     >
+      {solidToEdit &&
+        activeTool === "select" &&
+        !explore &&
+        viewMode !== "section" && (
+          <SolidEditor
+            key={solidToEdit.id + project.updatedAt + viewMode}
+            project={project}
+            solid={solidToEdit}
+            overlay={wallOverlay.current}
+            needsFrame={needsFrame}
+          />
+        )}
       {wallToEdit &&
         activeTool === "select" &&
         !explore &&
@@ -3410,6 +3450,26 @@ export function Viewport({
               {axis}
             </button>
           ))}
+        </div>
+      )}
+      {!explore && viewMode === "perspective" && (
+        <div className="gpu-check">
+          <button
+            className="wall-launch"
+            type="button"
+            onClick={() =>
+              gpuReport && !validator.current?.active
+                ? setGpuReport("")
+                : validator.current?.run()
+            }
+          >
+            {validator.current?.active
+              ? "Cancel check"
+              : gpuReport
+                ? "Close report"
+                : "Check GPU"}
+          </button>
+          {gpuReport && <output>{gpuReport}</output>}
         </div>
       )}
       <div className="viewport-badge">

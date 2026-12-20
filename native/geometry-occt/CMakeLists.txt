@@ -25,7 +25,7 @@ endif()
 target_link_directories(formai-geometry-occt PRIVATE "${OCCT_LIB_DIR}")
 target_link_libraries(formai-geometry-occt PRIVATE
   TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo
-  TKPrim TKBO TKBool TKShHealing TKMesh TKOffset
+  TKPrim TKBO TKBool TKShHealing TKMesh TKOffset TKFillet
 )
 
 include(CTest)

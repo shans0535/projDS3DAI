@@ -105,3 +105,27 @@
   background: var(--accent);
   color: var(--ink);
 }
+.gpu-check {
+  position: absolute;
+  z-index: 5;
+  right: 16px;
+  top: 60px;
+  max-width: min(270px, 45%);
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+.gpu-check .wall-launch {
+  position: static;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+.gpu-check output {
+  background: var(--panel);
+  color: var(--paper);
+  font: 11px/1.6 var(--mono);
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}

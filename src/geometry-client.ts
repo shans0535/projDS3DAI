@@ -68,8 +68,9 @@ export type GeometryMesh = {
   timingsMs?: { evaluate?: number; tessellate?: number };
 };
 
-export const geometryCacheKey = (geometry: GeometryIdentity) =>
-  `${geometry.bodyId}:${geometry.recipeHash}`;
+export const geometryCacheKey = (
+  geometry: Pick<GeometryIdentity, "bodyId" | "recipeHash">,
+) => `${geometry.bodyId}:${geometry.recipeHash}`;
 
 export type ExactGeometryRequest = {
   bodyId: string;

@@ -38,6 +38,18 @@ Plan and Section use simplified shading. Perspective uses physical materials on 
 
 Run `npm run test:benchmarks` for the project budgets and a sparse snapping regression test. The snap test uses 2,000 parallel walls, 10 warmup queries and 100 measured queries. The 16 ms p95 budget covers the snap calculation alone. Dense intersections can still require pairwise tests among segments within the cursor radius.
 
+### Hardware GPU check
+
+Open **Design → 3D** and wait for the scene to load. Choose **Check GPU** with the view visible and keep the camera still. Use the same project, camera, viewport dimensions and display scaling to compare machines. Record the project name and the report, which includes the WebGL renderer, drawing buffer size, average throughput and 95th percentile frame interval.
+
+The check forces 10 warmup frames and 120 measured frames through the perspective postprocessing pipeline. A WebGL fence verifies completion without blocking the UI. Throughput includes the final fence wait. The default target is at least 30 fps with p95 at or below 33.33 ms. This measures the current scene and display cadence, including CPU work. It does not isolate GPU execution time. A recognized hardware renderer is required. Software and masked renderers stay unverified. Resizing, hiding the view, losing the context or dropping postprocessing invalidates a run.
+
+### Native solid editing
+
+Rebuild and stage the desktop geometry worker with `scripts/build-geometry-occt.ps1` and `scripts/stage-geometry-occt.ps1`. Select an active-level extrusion in **Plan** or **3D** and choose **Edit solid**. Select **Fillet** or **Chamfer**, choose one exterior corner by X/Z coordinates or all corners, and enter a radius or equal setback such as `100mm`. **Preview** evaluates the exact shape in OCCT and displays a wireframe and volume. **Apply** reuses that mesh and adds one undo step. Reopen the editor to adjust the treatment or choose **Restore extrusion**.
+
+One treatment applies to the vertical exterior edges of a direct extrusion with up to 256 profile corners. Interior holes remain untreated. Transformed, compound and boolean results are outside this editor. Restore the extrusion before changing its profile or height. Profile-based drawings and snapping still use the original polygon.
+
 ### Wall editing
 
 In **Design → Plan** or **3D**, use Select to pick an active-level wall in the viewport or model tree. Choose **Edit wall**. For two-wall operations, Shift-select the reference second or choose it in the panel. The cyan lines and points show proposed centerlines and endpoints. Enter measurements such as `1250mm` or `4ft`. **Apply** commits the edit in one undo step. **Cancel** or Escape dismisses the preview.
