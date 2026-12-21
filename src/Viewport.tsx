@@ -1,5 +1,6 @@
 import { SolidEditor } from "./SolidEditor";
 import { gpuValidator, softwareRenderer } from "./gpu-validation";
+import { liveViewportCamera } from "./live-camera";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -377,9 +378,6 @@ function ViewportView({
   const updateComponentSolidProfile = useEditorStore(
     (state) => state.updateComponentSolidProfile,
   );
-  const updateVisualizationCamera = useEditorStore(
-    (state) => state.updateVisualizationCamera,
-  );
   const activeVisualizationCamera =
     project.visualization.cameras.find(
       ({ id }) => id === project.visualization.activeCameraId,
@@ -406,10 +404,14 @@ function ViewportView({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xc7d5dc);
     scene.fog = new THREE.FogExp2(0xc7d5dc, 0.009);
+    const liveCamera =
+      liveViewportCamera.current?.id === activeVisualizationCamera?.id
+        ? liveViewportCamera.current
+        : activeVisualizationCamera;
     const camera =
       viewMode === "perspective"
         ? new THREE.PerspectiveCamera(
-            activeVisualizationCamera?.fieldOfView ?? 44,
+            liveCamera?.fieldOfView ?? 44,
             1,
             0.1,
             200,
@@ -417,10 +419,7 @@ function ViewportView({
         : new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 200);
     if (viewMode === "plan") camera.position.set(0, 24, 0.001);
     else if (viewMode === "section") camera.position.set(sectionX + 20, 3, 0);
-    else
-      camera.position.set(
-        ...(activeVisualizationCamera?.position ?? [11, 9, 13]),
-      );
+    else camera.position.set(...(liveCamera?.position ?? [11, 9, 13]));
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
@@ -457,8 +456,8 @@ function ViewportView({
       viewMode === "section" ? [sectionPlaneRef.current] : [];
     host.appendChild(renderer.domElement);
     const controls = new OrbitControls(camera, renderer.domElement);
-    if (viewMode === "perspective" && activeVisualizationCamera)
-      controls.target.set(...activeVisualizationCamera.target);
+    if (viewMode === "perspective" && liveCamera)
+      controls.target.set(...liveCamera.target);
     else
       controls.target.set(
         viewMode === "section" ? sectionX : 0,
@@ -814,6 +813,7 @@ function ViewportView({
     void xrControllerRef.current?.start(mode).catch(() => undefined);
   };
 
+  const appliedStoredCamera = useRef("");
   useEffect(() => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -825,6 +825,14 @@ function ViewportView({
       !activeVisualizationCamera
     )
       return;
+    const storedCameraKey = JSON.stringify([
+      activeVisualizationCamera.id,
+      activeVisualizationCamera.position,
+      activeVisualizationCamera.target,
+      activeVisualizationCamera.fieldOfView,
+    ]);
+    if (storedCameraKey === appliedStoredCamera.current) return;
+    appliedStoredCamera.current = storedCameraKey;
     camera.position.set(...activeVisualizationCamera.position);
     camera.fov = activeVisualizationCamera.fieldOfView;
     camera.updateProjectionMatrix();
@@ -1024,15 +1032,18 @@ function ViewportView({
       !activeVisualizationCamera
     )
       return;
-    const persistCamera = () =>
-      updateVisualizationCamera(activeVisualizationCamera.id, {
+    const rememberCamera = () => {
+      liveViewportCamera.current = {
+        id: activeVisualizationCamera.id,
         position: camera.position.toArray() as Vec3,
         target: controls.target.toArray() as Vec3,
         fieldOfView: camera.fov,
-      });
-    controls.addEventListener("end", persistCamera);
-    return () => controls.removeEventListener("end", persistCamera);
-  }, [activeVisualizationCamera, explore, updateVisualizationCamera, viewMode]);
+      };
+    };
+    rememberCamera();
+    controls.addEventListener("change", rememberCamera);
+    return () => controls.removeEventListener("change", rememberCamera);
+  }, [activeVisualizationCamera, explore, viewMode]);
 
   const appliedCameraToken = useRef(cameraToken);
   useEffect(() => {
