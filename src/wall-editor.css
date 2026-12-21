@@ -66,7 +66,7 @@
 }
 .wall-edit button[type="submit"] {
   background: var(--accent);
-  color: var(--ink);
+  color: var(--on-accent, #0c141a);
   font-weight: 600;
 }
 .wall-edit button:disabled {
@@ -103,7 +103,7 @@
 }
 .wall-axis button[aria-pressed="true"] {
   background: var(--accent);
-  color: var(--ink);
+  color: var(--on-accent);
 }
 .gpu-check {
   position: absolute;
