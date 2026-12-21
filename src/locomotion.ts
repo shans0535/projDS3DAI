@@ -186,6 +186,33 @@ export function stepLocomotion(
   return { ...state, pose: { position, yaw, pitch } };
 }
 
+export const LOOK_RADIANS_PER_PIXEL = 0.0026;
+
+export function applyLookDelta(
+  pose: LocomotionPose,
+  deltaX: number,
+  deltaY: number,
+  reducedMotion = false,
+): LocomotionPose {
+  const scale = reducedMotion ? 0.5 : 1;
+  let yaw =
+    pose.yaw - finite(deltaX, "Look X") * LOOK_RADIANS_PER_PIXEL * scale;
+  while (yaw > Math.PI) yaw -= Math.PI * 2;
+  while (yaw < -Math.PI) yaw += Math.PI * 2;
+  const pitch = Math.min(
+    Math.PI / 2,
+    Math.max(
+      -Math.PI / 2,
+      pose.pitch - finite(deltaY, "Look Y") * LOOK_RADIANS_PER_PIXEL * scale,
+    ),
+  );
+  return {
+    position: [...pose.position],
+    yaw: round(yaw),
+    pitch: round(pitch),
+  };
+}
+
 export const pauseLocomotion = (state: LocomotionState): LocomotionState =>
   state.paused ? state : { ...state, paused: true };
 export const restoreLocomotion = (

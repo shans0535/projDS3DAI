@@ -5,6 +5,7 @@ import {
   panPlanViewportCenter,
   planViewportWindow,
   sheetFramesOverlap,
+  sheetPanMoved,
 } from "./sheet-viewports";
 
 describe("model-linked sheet viewports", () => {
@@ -60,6 +61,11 @@ describe("model-linked sheet viewports", () => {
     const window = planViewportWindow(project, view);
     expect(window.minX + window.width / 2).toBe(12);
     expect(window.minY + window.height / 2).toBe(-4);
+  });
+
+  it("treats a short pointer press as a click rather than a crop pan", () => {
+    expect(sheetPanMoved([1, 1])).toBe(false);
+    expect(sheetPanMoved([4, 0])).toBe(true);
   });
 
   it("converts pointer drag distance into a scale-accurate model crop center", () => {

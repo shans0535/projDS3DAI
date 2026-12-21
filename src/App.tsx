@@ -225,6 +225,7 @@ import {
   isValidSheetFrame,
   panPlanViewportCenter,
   planViewportWindow,
+  sheetPanMoved,
 } from "./sheet-viewports";
 import { analyzeDocumentation } from "./documentation-diagnostics";
 import {
@@ -2061,6 +2062,10 @@ function App() {
         }
         return;
       }
+      if (navigationMode === "walk" || navigationMode === "fly") {
+        if (event.key === "Escape") setNavigationMode("orbit");
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         event.shiftKey ? redo() : undo();
@@ -2121,6 +2126,7 @@ function App() {
     confirmDeleteSelection,
     duplicateSelection,
     explore,
+    navigationMode,
     moveSelection,
     redo,
     select,
@@ -3030,7 +3036,14 @@ function App() {
               <NavigationControls
                 mode={navigationMode}
                 reducedMotion={reducedMotion}
-                onModeChange={setNavigationMode}
+                onModeChange={(mode) => {
+                  setNavigationMode(mode);
+                  if (mode === "walk" || mode === "fly") {
+                    setExplore(false);
+                    setShowSheet(false);
+                    setViewMode("perspective");
+                  }
+                }}
                 onReducedMotionChange={setReducedMotion}
               />
               <button
@@ -6438,6 +6451,7 @@ function SheetWorkspace({
     displaySize: [number, number];
     viewport: ReturnType<typeof planViewportWindow>;
     cropCenter: [number, number];
+    moved: boolean;
   } | null>(null);
   const sheet =
     project.sheets.find((item) => item.id === selectedSheetId) ??
@@ -6499,18 +6513,23 @@ function SheetWorkspace({
       displaySize: [bounds.width, bounds.height],
       viewport,
       cropCenter,
+      moved: false,
     };
     setSelectedViewId(view.id);
-    setPanPreview({ viewId: view.id, cropCenter });
     event.currentTarget.setPointerCapture(event.pointerId);
-    event.preventDefault();
   };
   const moveViewportPan = (event: React.PointerEvent<HTMLDivElement>) => {
     const pan = panRef.current;
     if (!pan || pan.viewId !== event.currentTarget.dataset.viewId) return;
+    const delta: [number, number] = [
+      event.clientX - pan.start[0],
+      event.clientY - pan.start[1],
+    ];
+    if (!pan.moved && !sheetPanMoved(delta)) return;
+    pan.moved = true;
     const cropCenter = panPlanViewportCenter(
       pan.viewport,
-      [event.clientX - pan.start[0], event.clientY - pan.start[1]],
+      delta,
       pan.displaySize,
     );
     pan.cropCenter = cropCenter;
@@ -6523,9 +6542,11 @@ function SheetWorkspace({
     const pan = panRef.current;
     if (!pan || !sheet || pan.viewId !== event.currentTarget.dataset.viewId)
       return;
-    if (commitPan) {
+    if (commitPan && pan.moved) {
       updateView(sheet.id, pan.viewId, { cropCenter: pan.cropCenter });
     }
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
     panRef.current = null;
     setPanPreview(null);
   };
