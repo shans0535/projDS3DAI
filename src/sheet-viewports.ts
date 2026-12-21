@@ -44,6 +44,9 @@ const extent = (values: number[]) => ({
   maximum: values.length ? Math.max(...values) : 5,
 });
 
+export const sheetPanMoved = (deltaPixels: [number, number], threshold = 3) =>
+  Math.hypot(deltaPixels[0], deltaPixels[1]) >= threshold;
+
 export const panPlanViewportCenter = (
   viewport: SheetViewportWindow,
   deltaPixels: [number, number],

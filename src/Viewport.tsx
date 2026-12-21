@@ -53,6 +53,7 @@ import { visualAssetLibrary } from "./visual-assets";
 import { resolveComponentInstance } from "./component-formulas";
 import { parseTypedMeasurement } from "./snapping";
 import {
+  applyLookDelta,
   createLocomotionState,
   neutralLocomotionInput,
   stepLocomotion,
@@ -105,6 +106,17 @@ const colorFromTemperature = (kelvin: number) => {
 
 export const authoredShadowBudget = (maxTextureUnits: number) =>
   maxTextureUnits >= 24 ? 4 : maxTextureUnits >= 20 ? 2 : 0;
+
+const freezeOrbitInertia = (controls: OrbitControls) => {
+  const orbit = controls as OrbitControls & {
+    _sphericalDelta?: THREE.Spherical;
+    _panOffset?: THREE.Vector3;
+    _scale?: number;
+  };
+  orbit._sphericalDelta?.set(0, 0, 0);
+  orbit._panOffset?.set(0, 0, 0);
+  if (orbit._scale !== undefined) orbit._scale = 1;
+};
 
 const viewportLight = (
   source: VisualizationLight,
@@ -191,6 +203,10 @@ function ViewportView({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const pendingZoomRef = useRef(0);
+  const orbitControlsEnabledRef = useRef(true);
+  orbitControlsEnabledRef.current =
+    !explore && navigationMode !== "walk" && navigationMode !== "fly";
+  const appliedCameraToken = useRef(-1);
   const modelGroupRef = useRef(new THREE.Group());
   const presentationGroupRef = useRef(new THREE.Group());
   const entourageGroupRef = useRef(new THREE.Group());
@@ -402,6 +418,7 @@ function ViewportView({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    appliedCameraToken.current = -1;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xc7d5dc);
     scene.fog = new THREE.FogExp2(0xc7d5dc, 0.009);
@@ -685,7 +702,7 @@ function ViewportView({
         pendingZoomRef.current = Math.abs(rest) < 0.4 ? 0 : rest;
         needsFrame.current = true;
       }
-      controls.update();
+      if (orbitControlsEnabledRef.current) controls.update();
       if (check.active && !check.rendering) {
         check.frame(!!composer && !renderer.xr.isPresenting);
         needsFrame.current = true;
@@ -740,9 +757,14 @@ function ViewportView({
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
+    const locomoting =
+      explore || navigationMode === "walk" || navigationMode === "fly";
     controls.mouseButtons.LEFT =
       navigationMode === "pan" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
-    controls.enabled = navigationMode === "orbit" || navigationMode === "pan";
+    controls.enabled =
+      !locomoting && (navigationMode === "orbit" || navigationMode === "pan");
+    controls.enableRotate = !locomoting && viewMode === "perspective";
+    controls.enablePan = !locomoting && navigationMode === "pan";
     controls.touches.ONE =
       navigationMode === "pan" ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
   }, [assetRetryToken, explore, navigationMode, viewMode]);
@@ -790,7 +812,7 @@ function ViewportView({
         controls.update();
       },
       setDesktopControlsEnabled: (enabled) => {
-        controls.enabled = enabled;
+        controls.enabled = enabled && orbitControlsEnabledRef.current;
       },
       applyModelTransform: (transform) => {
         modelGroupRef.current.position.set(
@@ -1053,19 +1075,18 @@ function ViewportView({
     return () => controls.removeEventListener("change", rememberCamera);
   }, [activeVisualizationCamera, explore, viewMode]);
 
-  const appliedCameraToken = useRef(cameraToken);
   useEffect(() => {
-    if (cameraToken === appliedCameraToken.current) return;
-    appliedCameraToken.current = cameraToken;
+    if (!explore || cameraToken === appliedCameraToken.current) return;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!cameraView || !camera || !controls || viewMode !== "perspective")
       return;
+    appliedCameraToken.current = cameraToken;
     camera.position.set(...cameraView.position);
     controls.target.set(...cameraView.target);
     needsFrame.current = true;
     controls.update();
-  }, [cameraToken, cameraView, viewMode]);
+  }, [cameraToken, cameraView, explore, viewMode]);
 
   useEffect(() => {
     const locomotionEnabled =
@@ -1087,6 +1108,10 @@ function ViewportView({
       modelGroupRef.current,
       presentationGroupRef.current,
     ]);
+    const locomotionMode =
+      navigationMode === "fly" || (explore && !locomotionEnabled)
+        ? "fly"
+        : "walk";
     let state = createLocomotionState(
       {
         position: camera.position.toArray() as Vec3,
@@ -1094,14 +1119,43 @@ function ViewportView({
         pitch: Math.atan2(offset.y, Math.hypot(offset.x, offset.z)),
       },
       {
-        mode:
-          navigationMode === "fly" || (explore && !locomotionEnabled)
-            ? "fly"
-            : "walk",
+        mode: locomotionMode,
         reducedMotion,
         speedMetersPerSecond: explore && !locomotionEnabled ? 3.2 : 2.4,
       },
     );
+    const lookDistance = Math.max(offset.length(), 1);
+    const syncCamera = () => {
+      camera.position.set(...state.pose.position);
+      controls.target.set(
+        state.pose.position[0] - Math.sin(state.pose.yaw) * lookDistance,
+        state.pose.position[1] + Math.sin(state.pose.pitch) * lookDistance,
+        state.pose.position[2] - Math.cos(state.pose.yaw) * lookDistance,
+      );
+      needsFrame.current = true;
+      controls.update();
+    };
+    const ground = walkHooks.groundHeight(
+      state.pose.position,
+      state.config.eyeHeightMeters,
+    );
+    if (ground !== null) {
+      const eyeY = ground + state.config.eyeHeightMeters;
+      if (locomotionMode === "walk" || state.pose.position[1] < ground + 0.45) {
+        state = {
+          ...state,
+          pose: {
+            ...state.pose,
+            position: [state.pose.position[0], eyeY, state.pose.position[2]],
+          },
+        };
+        syncCamera();
+      }
+    }
+    freezeOrbitInertia(controls);
+    controls.enabled = false;
+    controls.enableRotate = false;
+    controls.enablePan = false;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && locomotionEnabled) {
         pressed.clear();
@@ -1162,29 +1216,60 @@ function ViewportView({
             ? -1
             : 0;
       input.moveY = pressed.has("e") ? 1 : pressed.has("q") ? -1 : 0;
-      input.lookX = THREE.MathUtils.clamp(lookX / 90, -1, 1);
-      input.lookY = THREE.MathUtils.clamp(lookY / 90, -1, 1);
       input.sprint = pressed.has("shift");
+      const looked = lookX !== 0 || lookY !== 0;
+      if (looked) {
+        state = {
+          ...state,
+          pose: applyLookDelta(state.pose, lookX, lookY, reducedMotion),
+        };
+      }
       lookX = 0;
       lookY = 0;
-      if (pressed.size || input.lookX || input.lookY) {
+      if (pressed.size) {
         state = stepLocomotion(
           state,
           input,
           delta,
           state.config.mode === "walk" ? walkHooks : {},
         );
-        camera.position.set(...state.pose.position);
-        const distance = Math.max(offset.length(), 1);
-        controls.target.set(
-          state.pose.position[0] - Math.sin(state.pose.yaw) * distance,
-          state.pose.position[1] + Math.sin(state.pose.pitch) * distance,
-          state.pose.position[2] - Math.cos(state.pose.yaw) * distance,
-        );
-        needsFrame.current = true;
-        controls.update();
       }
+      if (pressed.size || looked) syncCamera();
       frame = requestAnimationFrame(move);
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const deltaPixels = normalizeWheelDelta(
+        event.deltaY,
+        event.deltaMode,
+        canvas.clientHeight,
+      );
+      const step = THREE.MathUtils.clamp(-deltaPixels * 0.01, -1.8, 1.8);
+      const forward = new THREE.Vector3(
+        -Math.sin(state.pose.yaw) * Math.cos(state.pose.pitch),
+        Math.sin(state.pose.pitch),
+        -Math.cos(state.pose.yaw) * Math.cos(state.pose.pitch),
+      );
+      const next: Vec3 = [
+        state.pose.position[0] + forward.x * step,
+        state.pose.position[1] + forward.y * step,
+        state.pose.position[2] + forward.z * step,
+      ];
+      if (state.config.mode === "walk") {
+        const walkGround = walkHooks.groundHeight(
+          next,
+          state.config.eyeHeightMeters,
+        );
+        if (walkGround !== null)
+          next[1] = walkGround + state.config.eyeHeightMeters;
+      }
+      state = {
+        ...state,
+        pose: { ...state.pose, position: next },
+      };
+      syncCamera();
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -1192,6 +1277,10 @@ function ViewportView({
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.addEventListener("wheel", onWheel, {
+      passive: false,
+      capture: true,
+    });
     frame = requestAnimationFrame(move);
     return () => {
       cancelAnimationFrame(frame);
@@ -1201,9 +1290,13 @@ function ViewportView({
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
+      canvas.removeEventListener("wheel", onWheel, true);
+      freezeOrbitInertia(controls);
+      controls.update();
     };
   }, [
     assetRetryToken,
+    cameraToken,
     explore,
     navigationMode,
     onNavigationExit,
@@ -2345,7 +2438,8 @@ function ViewportView({
       } else preview.add(line, marker);
     };
     const processPointerMove = (event: PointerEvent) => {
-      if (navigationMode === "walk" || navigationMode === "fly") return;
+      if (explore || navigationMode === "walk" || navigationMode === "fly")
+        return;
       if (profileEditRef.current && activeTool === "profileEdit") {
         const edit = profileEditRef.current;
         const point = planePoint(event, edit.planeY);
@@ -2549,7 +2643,8 @@ function ViewportView({
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      if (navigationMode === "walk" || navigationMode === "fly") return;
+      if (explore || navigationMode === "walk" || navigationMode === "fly")
+        return;
       wallPointer.current = null;
       editingLength.current = false;
       interactionPreviewKeyRef.current = "";
@@ -2770,7 +2865,7 @@ function ViewportView({
           drawEndRef.current = null;
           clearAndDispose(previewGroupRef.current);
           setMeasurement("");
-          controlsRef.current!.enabled = true;
+          controlsRef.current!.enabled = orbitControlsEnabledRef.current;
           setHint("Closed face created");
         } else if (
           !last ||
@@ -2857,8 +2952,7 @@ function ViewportView({
           needsFrame.current = true;
           setMeasurement("");
           setSnapMode(null);
-          controlsRef.current!.enabled =
-            navigationMode === "orbit" || navigationMode === "pan";
+          controlsRef.current!.enabled = orbitControlsEnabledRef.current;
           setHint(
             valid
               ? "Polygon cut-through opening created"
@@ -2948,8 +3042,7 @@ function ViewportView({
         needsFrame.current = true;
         setMeasurement("");
         setSnapMode(null);
-        controlsRef.current!.enabled =
-          navigationMode === "orbit" || navigationMode === "pan";
+        controlsRef.current!.enabled = orbitControlsEnabledRef.current;
         setHint(
           valid
             ? "Cut-through opening created"
@@ -3020,7 +3113,7 @@ function ViewportView({
           drawEndRef.current = null;
           clearAndDispose(previewGroupRef.current);
           setMeasurement("");
-          controlsRef.current!.enabled = true;
+          controlsRef.current!.enabled = orbitControlsEnabledRef.current;
           setHint(`${activeTool} created`);
         }
         return;
@@ -3092,7 +3185,8 @@ function ViewportView({
         profileEditRef.current = null;
         setProfilePreview(null);
         setMeasurement("");
-        if (controlsRef.current) controlsRef.current.enabled = true;
+        if (controlsRef.current)
+          controlsRef.current.enabled = orbitControlsEnabledRef.current;
         setHint(
           preview?.valid
             ? edit.kind === "component"
@@ -3121,7 +3215,8 @@ function ViewportView({
         transformRef.current = null;
         setTransformPreview(null);
         setMeasurement("");
-        if (controlsRef.current) controlsRef.current.enabled = true;
+        if (controlsRef.current)
+          controlsRef.current.enabled = orbitControlsEnabledRef.current;
         setHint("Component transform complete");
         return;
       }
@@ -3136,7 +3231,8 @@ function ViewportView({
         pushPullRef.current = null;
         setPushPullPreview(null);
         setMeasurement("");
-        if (controlsRef.current) controlsRef.current.enabled = true;
+        if (controlsRef.current)
+          controlsRef.current.enabled = orbitControlsEnabledRef.current;
         setHint("Push / pull complete");
         return;
       }
@@ -3152,7 +3248,8 @@ function ViewportView({
         if (base) child.position.copy(base);
         delete child.userData.dragBase;
       }
-      if (controlsRef.current) controlsRef.current.enabled = true;
+      if (controlsRef.current)
+        controlsRef.current.enabled = orbitControlsEnabledRef.current;
       setHint(
         viewMode === "plan"
           ? "Plan editing · drag selected geometry to move"
@@ -3223,6 +3320,7 @@ function ViewportView({
     profilePreview,
     selectedIds,
     moveSelection,
+    explore,
     navigationMode,
     pushPullPreview,
     select,
@@ -3286,48 +3384,51 @@ function ViewportView({
     setMeasurement("");
     setSnapMode(null);
     if (controlsRef.current)
-      controlsRef.current.enabled =
-        navigationMode === "orbit" || navigationMode === "pan";
+      controlsRef.current.enabled = orbitControlsEnabledRef.current;
     setHint(
       explore
         ? "Explore · drag to look · wheel to zoom · W/A/S/D to walk · Q/E to change height"
-        : activeTool === "door" || activeTool === "window"
-          ? `Click a wall to place a ${activeTool}`
-          : activeTool === "cutOpening"
-            ? "Click a standalone solid top face, then draw a rectangular opening"
-            : activeTool === "polygonOpening"
-              ? "Click a standalone solid top face, add vertices, and close the polygon"
-              : activeTool === "pushPull"
-                ? "Drag a generic solid face vertically to push / pull"
-                : activeTool === "profileEdit"
-                  ? "Select a solid or component, then drag a profile vertex or edge"
-                  : activeTool === "rotate" || activeTool === "scale"
-                    ? `Drag a component instance horizontally to ${activeTool}`
-                    : activeTool === "line" || activeTool === "freehand"
-                      ? "Click connected points and close on the first point"
-                      : activeTool === "wall" ||
-                          activeTool === "slab" ||
-                          activeTool === "roof" ||
-                          activeTool === "stair" ||
-                          activeTool === "grid" ||
-                          activeTool === "beam" ||
-                          activeTool === "rectangle" ||
-                          activeTool === "circle" ||
-                          activeTool === "arc" ||
-                          activeTool === "dimension" ||
-                          activeTool === "section"
-                        ? `Click on the grid to begin a ${activeTool}`
-                        : activeTool === "column"
-                          ? "Click a grid intersection or point to place a column"
-                          : activeTool === "text"
-                            ? "Click in Plan view to place a text annotation"
-                            : viewMode === "plan"
-                              ? "Plan editing · drag selected geometry to move"
-                              : viewMode === "section"
-                                ? "Orthographic section · adjust the X cut plane"
-                                : navigationMode === "pan"
-                                  ? "Pan mode · drag on the touchpad to move the view · pinch to zoom"
-                                  : "Orbit mode · drag on the touchpad to rotate · pinch to zoom",
+        : navigationMode === "walk"
+          ? "Walk · drag to look · W/A/S/D to move · Escape to exit"
+          : navigationMode === "fly"
+            ? "Fly · drag to look · W/A/S/D to move · Q/E to change height · Escape to exit"
+            : activeTool === "door" || activeTool === "window"
+              ? `Click a wall to place a ${activeTool}`
+              : activeTool === "cutOpening"
+                ? "Click a standalone solid top face, then draw a rectangular opening"
+                : activeTool === "polygonOpening"
+                  ? "Click a standalone solid top face, add vertices, and close the polygon"
+                  : activeTool === "pushPull"
+                    ? "Drag a generic solid face vertically to push / pull"
+                    : activeTool === "profileEdit"
+                      ? "Select a solid or component, then drag a profile vertex or edge"
+                      : activeTool === "rotate" || activeTool === "scale"
+                        ? `Drag a component instance horizontally to ${activeTool}`
+                        : activeTool === "line" || activeTool === "freehand"
+                          ? "Click connected points and close on the first point"
+                          : activeTool === "wall" ||
+                              activeTool === "slab" ||
+                              activeTool === "roof" ||
+                              activeTool === "stair" ||
+                              activeTool === "grid" ||
+                              activeTool === "beam" ||
+                              activeTool === "rectangle" ||
+                              activeTool === "circle" ||
+                              activeTool === "arc" ||
+                              activeTool === "dimension" ||
+                              activeTool === "section"
+                            ? `Click on the grid to begin a ${activeTool}`
+                            : activeTool === "column"
+                              ? "Click a grid intersection or point to place a column"
+                              : activeTool === "text"
+                                ? "Click in Plan view to place a text annotation"
+                                : viewMode === "plan"
+                                  ? "Plan editing · drag selected geometry to move"
+                                  : viewMode === "section"
+                                    ? "Orthographic section · adjust the X cut plane"
+                                    : navigationMode === "pan"
+                                      ? "Pan mode · drag on the touchpad to move the view · pinch to zoom"
+                                      : "Orbit mode · drag on the touchpad to rotate · pinch to zoom",
     );
   }, [
     activeTool,
@@ -3341,7 +3442,7 @@ function ViewportView({
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     const host = hostRef.current;
-    if (!fitToken || !camera || !controls || !host) return;
+    if (!fitToken || explore || !camera || !controls || !host) return;
     const bounds = new THREE.Box3();
     const visibleGroups = [modelGroupRef.current];
     if (viewMode === "perspective")
@@ -3519,8 +3620,7 @@ function ViewportView({
     needsFrame.current = true;
     setMeasurement("");
     if (controlsRef.current)
-      controlsRef.current.enabled =
-        navigationMode === "orbit" || navigationMode === "pan";
+      controlsRef.current.enabled = orbitControlsEnabledRef.current;
   };
   useEffect(() => {
     if (!zoomCommand) return;

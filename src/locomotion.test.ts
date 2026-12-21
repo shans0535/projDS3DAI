@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyLookDelta,
   createLocomotionState,
+  LOOK_RADIANS_PER_PIXEL,
   neutralLocomotionInput,
   pauseLocomotion,
   restoreLocomotion,
@@ -82,6 +84,15 @@ describe("locomotion contract", () => {
     expect(
       Math.hypot(normal.pose.position[0], normal.pose.position[2]),
     ).toBeCloseTo(0.32);
+  });
+
+  it("turns pointer pixels into a direct look delta", () => {
+    const looked = applyLookDelta(pose, 40, -20);
+    expect(looked.yaw).toBeCloseTo(-40 * LOOK_RADIANS_PER_PIXEL);
+    expect(looked.pitch).toBeCloseTo(20 * LOOK_RADIANS_PER_PIXEL);
+    expect(applyLookDelta(pose, 40, 0, true).yaw).toBeCloseTo(
+      -20 * LOOK_RADIANS_PER_PIXEL,
+    );
   });
 
   it("rejects non-finite input and bounds configuration", () => {
