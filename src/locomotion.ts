@@ -162,12 +162,12 @@ export function stepLocomotion(
   const desired: Vec3 = [
     round(
       state.pose.position[0] +
-        (right * Math.cos(yaw) - forward * Math.sin(yaw)) * speed,
+        (right * Math.cos(yaw) + forward * Math.sin(yaw)) * speed,
     ),
     round(state.pose.position[1] + vertical * speed),
     round(
       state.pose.position[2] +
-        (right * Math.sin(yaw) + forward * Math.cos(yaw)) * speed,
+        (forward * Math.cos(yaw) - right * Math.sin(yaw)) * speed,
     ),
   ];
   let position = vector(

@@ -86,6 +86,24 @@ describe("locomotion contract", () => {
     ).toBeCloseTo(0.32);
   });
 
+  it("keeps forward and strafe aligned with look yaw", () => {
+    const facingSide = createLocomotionState(
+      { ...pose, yaw: Math.PI / 2 },
+      { speedMetersPerSecond: 2 },
+    );
+    expect(
+      stepLocomotion(
+        facingSide,
+        { ...neutralLocomotionInput(), moveZ: -1 },
+        0.1,
+      ).pose.position,
+    ).toEqual([expect.closeTo(-0.2), 1.65, expect.closeTo(0)]);
+    expect(
+      stepLocomotion(facingSide, { ...neutralLocomotionInput(), moveX: 1 }, 0.1)
+        .pose.position,
+    ).toEqual([expect.closeTo(0), 1.65, expect.closeTo(-0.2)]);
+  });
+
   it("turns pointer pixels into a direct look delta", () => {
     const looked = applyLookDelta(pose, 40, -20);
     expect(looked.yaw).toBeCloseTo(-40 * LOOK_RADIANS_PER_PIXEL);
