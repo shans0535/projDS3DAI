@@ -1034,7 +1034,10 @@ function ViewportView({
     return () => controls.removeEventListener("end", persistCamera);
   }, [activeVisualizationCamera, explore, updateVisualizationCamera, viewMode]);
 
+  const appliedCameraToken = useRef(cameraToken);
   useEffect(() => {
+    if (cameraToken === appliedCameraToken.current) return;
+    appliedCameraToken.current = cameraToken;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!cameraView || !camera || !controls || viewMode !== "perspective")
