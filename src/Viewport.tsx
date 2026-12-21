@@ -190,6 +190,7 @@ function ViewportView({
   >(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const pendingZoomRef = useRef(0);
   const modelGroupRef = useRef(new THREE.Group());
   const presentationGroupRef = useRef(new THREE.Group());
   const entourageGroupRef = useRef(new THREE.Group());
@@ -488,15 +489,8 @@ function ViewportView({
         event.deltaMode,
         renderer.domElement.clientHeight,
       );
-      zoomCameraFromWheel(camera, controls.target, deltaPixels, {
-        minDistance: controls.minDistance,
-        maxDistance: controls.maxDistance,
-        minZoom: controls.minZoom,
-        maxZoom: controls.maxZoom,
-      });
+      pendingZoomRef.current += THREE.MathUtils.clamp(deltaPixels, -240, 240);
       needsFrame.current = true;
-      controls.update();
-      controls.dispatchEvent({ type: "end" });
     };
     renderer.domElement.addEventListener("wheel", onWheelZoom, {
       passive: false,
@@ -678,6 +672,19 @@ function ViewportView({
     };
     controls.addEventListener("change", invalidate);
     const animate = (time: number) => {
+      const pendingZoom = pendingZoomRef.current;
+      if (pendingZoom !== 0 && controls.enabled && controls.enableZoom) {
+        const step = pendingZoom * controls.dampingFactor;
+        zoomCameraFromWheel(camera, controls.target, step, {
+          minDistance: controls.minDistance,
+          maxDistance: controls.maxDistance,
+          minZoom: controls.minZoom,
+          maxZoom: controls.maxZoom,
+        });
+        const rest = pendingZoom - step;
+        pendingZoomRef.current = Math.abs(rest) < 0.4 ? 0 : rest;
+        needsFrame.current = true;
+      }
       controls.update();
       if (check.active && !check.rendering) {
         check.frame(!!composer && !renderer.xr.isPresenting);
@@ -710,6 +717,7 @@ function ViewportView({
     controlsRef.current = controls;
     return () => {
       disposed = true;
+      pendingZoomRef.current = 0;
       controls.removeEventListener("change", invalidate);
       check.dispose();
       validator.current = null;
@@ -3519,15 +3527,8 @@ function ViewportView({
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!camera || !controls) return;
-    zoomCameraFromWheel(camera, controls.target, zoomCommand > 0 ? -120 : 120, {
-      minDistance: controls.minDistance,
-      maxDistance: controls.maxDistance,
-      minZoom: controls.minZoom,
-      maxZoom: controls.maxZoom,
-    });
+    pendingZoomRef.current += zoomCommand > 0 ? -120 : 120;
     needsFrame.current = true;
-    controls.update();
-    controls.dispatchEvent({ type: "end" });
   }, [zoomCommand]);
   return (
     <div
