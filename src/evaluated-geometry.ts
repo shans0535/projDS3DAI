@@ -79,6 +79,11 @@ export class EvaluatedGeometryCache {
     return promise;
   }
 
+  // The committing project change triggers rendering. Avoid rebuilding the scene during preview.
+  adopt(mesh: GeometryMesh) {
+    this.entries.set(geometryCacheKey(mesh), { status: "ready", mesh });
+  }
+
   retry(identity: GeometryIdentity) {
     const key = geometryCacheKey(identity);
     if (this.entries.get(key)?.status === "error") this.entries.delete(key);

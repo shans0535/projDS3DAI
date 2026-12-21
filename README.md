@@ -38,6 +38,37 @@ Plan and Section use simplified shading. Perspective uses physical materials on 
 
 Run `npm run test:benchmarks` for the project budgets and a sparse snapping regression test. The snap test uses 2,000 parallel walls, 10 warmup queries and 100 measured queries. The 16 ms p95 budget covers the snap calculation alone. Dense intersections can still require pairwise tests among segments within the cursor radius.
 
+### Hardware GPU check
+
+Open **Design → 3D** and wait for the scene to load. Choose **Check GPU** with the view visible and keep the camera still. Use the same project, camera, viewport dimensions and display scaling to compare machines. Record the project name and the report, which includes the WebGL renderer, drawing buffer size, average throughput and 95th percentile frame interval.
+
+The check forces 10 warmup frames and 120 measured frames through the perspective postprocessing pipeline. A WebGL fence verifies completion without blocking the UI. Throughput includes the final fence wait. The default target is at least 30 fps with p95 at or below 33.33 ms. This measures the current scene and display cadence, including CPU work. It does not isolate GPU execution time. A recognized hardware renderer is required. Software and masked renderers stay unverified. Resizing, hiding the view, losing the context or dropping postprocessing invalidates a run.
+
+### Native solid editing
+
+Rebuild and stage the desktop geometry worker with `scripts/build-geometry-occt.ps1` and `scripts/stage-geometry-occt.ps1`. Select an active-level extrusion in **Plan** or **3D** and choose **Edit solid**. Select **Fillet** or **Chamfer**, choose one exterior corner by X/Z coordinates or all corners, and enter a radius or equal setback such as `100mm`. **Preview** evaluates the exact shape in OCCT and displays a wireframe and volume. **Apply** reuses that mesh and adds one undo step. Reopen the editor to adjust the treatment or choose **Restore extrusion**.
+
+One treatment applies to the vertical exterior edges of a direct extrusion with up to 256 profile corners. Interior holes remain untreated. Transformed, compound and boolean results are outside this editor. Restore the extrusion before changing its profile or height. Profile-based drawings and snapping still use the original polygon.
+
+### Wall editing
+
+In **Design → Plan** or **3D**, use Select to pick an active-level wall in the viewport or model tree. Choose **Edit wall**. For two-wall operations, Shift-select the reference second or choose it in the panel. The cyan lines and points show proposed centerlines and endpoints. Enter measurements such as `1250mm` or `4ft`. **Apply** commits the edit in one undo step. **Cancel** or Escape dismisses the preview.
+
+| Operation | How it works |
+| --- | --- |
+| Split | Measure from the chosen endpoint. Doors and windows transfer to the segment containing them. |
+| Stretch | Specify the new total length and which endpoint moves. |
+| Trim / Extend | Move the chosen endpoint to a finite wall or an infinite construction grid axis. |
+| Join | Combine two compatible, collinear walls with a shared endpoint. The first wall keeps its identity. |
+| Chamfer / Segmented fillet | Choose a shared corner with matching wall properties. Chamfer uses equal setbacks. Fillet approximates a circular arc with 2–32 straight wall segments. |
+| Offset / Linear array | Copy perpendicular to the centerline. Reverse the direction to switch sides. |
+| Mirror | Reflect a copy across a wall or grid axis. |
+| Radial array | Pick an endpoint as pivot and specify the angle between copies, e.g. `30deg`. |
+
+Arrays allow up to 32 additional walls. Copies omit hosted openings. Edits require at least 250 mm per segment and 150 mm clearance beside openings. These checks cover centerlines and hosted openings. Review physical clashes and junction details separately. Stretch, trim and extend only move the selected wall.
+
+When drawing a wall, **Ortho** follows the dominant horizontal direction. **X** and **Z** lock to one plan axis through the first point. With the length field focused, press X or Z to toggle a lock while retaining typed measurements. **Free** restores normal snapping.
+
 ## Project templates
 
 The **Templates** action opens a visual project library with a blank metric project, the complete Aurelia courtyard residence, the original Solstice Glass Villa visualization template, the Triad Supertall Systems Study, and five original construction-coordination samples: Northlight Civic Hospital, Meridian Metro Interchange, Horizon Stadium Bowl, Atlas Process Plant, and Cedar Mass-Timber Campus. Triad is a bounded parametric 168-storey BIM concept with tiered tri-wing plates, transfer floors, buttressed core, mega-columns, design-basis metadata, sheets, and skyline cameras. Solstice is designed around low western sunlight, a deep floating canopy, terrace, reflecting pool, two saved cameras, calibrated environment settings, documentation, and editable BIM/direct geometry. Templates are generated locally and contain no copied third-party models or media. Each construction sample includes discipline-oriented geometry, structural framing, BIM design-basis metadata, annotations, cameras, and coordinated A3 sheets. They intentionally begin with a blocked qualification state until project-specific jurisdiction, survey, engineering, authority, fabrication, and independent-check evidence is attached.

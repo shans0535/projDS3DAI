@@ -7,7 +7,7 @@ $RuntimeFiles = @(
   'formai-geometry-occt.exe',
   'TKernel.dll', 'TKMath.dll', 'TKG2d.dll', 'TKG3d.dll', 'TKGeomBase.dll',
   'TKBRep.dll', 'TKGeomAlgo.dll', 'TKTopAlgo.dll', 'TKPrim.dll', 'TKBO.dll',
-  'TKBool.dll', 'TKShHealing.dll', 'TKMesh.dll', 'tbb12.dll', 'jemalloc.dll'
+  'TKBool.dll', 'TKShHealing.dll', 'TKMesh.dll', 'TKOffset.dll', 'TKFillet.dll', 'tbb12.dll', 'jemalloc.dll'
 )
 
 if (-not (Test-Path (Join-Path $BuildOutput 'formai-geometry-occt.exe'))) {

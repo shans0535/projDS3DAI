@@ -35,7 +35,7 @@ $OcctBin = Join-Path $OcctRoot 'win64\vc14\bin'
 $RuntimeDlls = @(
   'TKernel.dll', 'TKMath.dll', 'TKG2d.dll', 'TKG3d.dll', 'TKGeomBase.dll',
   'TKBRep.dll', 'TKGeomAlgo.dll', 'TKTopAlgo.dll', 'TKPrim.dll', 'TKBO.dll',
-  'TKBool.dll', 'TKShHealing.dll', 'TKMesh.dll'
+  'TKBool.dll', 'TKShHealing.dll', 'TKMesh.dll', 'TKOffset.dll', 'TKFillet.dll'
 )
 foreach ($Dll in $RuntimeDlls) {
   Copy-Item (Join-Path $OcctBin $Dll) $Output -Force

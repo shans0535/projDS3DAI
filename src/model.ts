@@ -425,7 +425,17 @@ export type BooleanRecipe = {
   right: GeometryRecipe;
 };
 
+export type EdgeTreatmentRecipe = {
+  kind: "edgeTreatment";
+  source: ExtrusionRecipe;
+  operation: "fillet" | "chamfer";
+  distance: number;
+  /** Index in the exterior profile, or -1 for all exterior corners. */
+  corner: number;
+};
+
 export type GeometryRecipe =
+  | EdgeTreatmentRecipe
   | ExtrusionRecipe
   | RevolveRecipe
   | SweepRecipe
@@ -1264,7 +1274,37 @@ export const validateGeometryRecipe = (
     if (pointCount > MAX_RECIPE_POINTS)
       throw new Error("Geometry recipe exceeds the point limit");
   };
-  if (recipe.kind === "sweep") {
+  if (recipe.kind === "edgeTreatment") {
+    const source = recipe.source;
+    if (
+      source?.kind !== "extrusion" ||
+      !Array.isArray(source.profile) ||
+      source.profile.length > 256 ||
+      !["fillet", "chamfer"].includes(recipe.operation) ||
+      !Number.isFinite(recipe.distance) ||
+      recipe.distance <= MIN_RECIPE_LENGTH ||
+      !Number.isInteger(recipe.corner) ||
+      recipe.corner < -1 ||
+      recipe.corner >= source.profile.length
+    )
+      throw new Error(
+        "Choose a valid exterior corner and positive distance on an extrusion with up to 256 corners.",
+      );
+    validateDistinctSequence(source.profile, "Extrusion profile", 3);
+    count(source.profile);
+    if (!Array.isArray(source.holes))
+      throw new Error("Extrusion holes must be an array");
+    source.holes.forEach((hole, index) => {
+      validateDistinctSequence(hole, `Extrusion hole ${index}`, 3);
+      count(hole);
+    });
+    if (
+      !Number.isFinite(source.height) ||
+      Math.abs(source.height) <= MIN_RECIPE_LENGTH ||
+      Math.abs(source.height) > MAX_RECIPE_COORDINATE
+    )
+      throw new Error("Extrusion height must be finite and non-zero");
+  } else if (recipe.kind === "sweep") {
     validateDistinctSequence(recipe.profile, "Sweep profile", 3);
     validateDistinctSequence(recipe.path, "Sweep path", 2);
     count(recipe.profile);
