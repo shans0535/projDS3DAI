@@ -86,6 +86,48 @@ describe("locomotion contract", () => {
     ).toBeCloseTo(0.32);
   });
 
+  it("keeps forward and strafe aligned with look yaw", () => {
+    const facingSide = createLocomotionState(
+      { ...pose, yaw: Math.PI / 2 },
+      { speedMetersPerSecond: 2 },
+    );
+    expect(
+      stepLocomotion(
+        facingSide,
+        { ...neutralLocomotionInput(), moveZ: -1 },
+        0.1,
+      ).pose.position,
+    ).toEqual([expect.closeTo(-0.2), 1.65, expect.closeTo(0)]);
+    expect(
+      stepLocomotion(facingSide, { ...neutralLocomotionInput(), moveX: 1 }, 0.1)
+        .pose.position,
+    ).toEqual([expect.closeTo(0), 1.65, expect.closeTo(-0.2)]);
+  });
+
+  it("flies forward along pitch while walk stays level", () => {
+    const lookingUp = {
+      ...pose,
+      pitch: Math.PI / 6,
+    };
+    const flown = stepLocomotion(
+      createLocomotionState(lookingUp, {
+        mode: "fly",
+        speedMetersPerSecond: 2,
+      }),
+      { ...neutralLocomotionInput(), moveZ: -1 },
+      0.1,
+    );
+    expect(flown.pose.position[1]).toBeCloseTo(1.65 + 0.1);
+    expect(flown.pose.position[2]).toBeCloseTo(-0.2 * Math.cos(Math.PI / 6));
+    expect(
+      stepLocomotion(
+        createLocomotionState(lookingUp, { speedMetersPerSecond: 2 }),
+        { ...neutralLocomotionInput(), moveZ: -1 },
+        0.1,
+      ).pose.position,
+    ).toEqual([0, 1.65, -0.2]);
+  });
+
   it("turns pointer pixels into a direct look delta", () => {
     const looked = applyLookDelta(pose, 40, -20);
     expect(looked.yaw).toBeCloseTo(-40 * LOOK_RADIANS_PER_PIXEL);

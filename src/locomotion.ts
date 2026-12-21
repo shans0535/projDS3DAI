@@ -137,7 +137,7 @@ export function stepLocomotion(
     state.pose.yaw -
       lookX * state.config.lookRadiansPerSecond * delta * motionScale,
   );
-  const pitch = round(
+  const nextPitch = round(
     Math.min(
       Math.PI / 2,
       Math.max(
@@ -159,15 +159,18 @@ export function stepLocomotion(
   const right = moveX * scale;
   const forward = moveZ * scale;
   const vertical = state.config.mode === "fly" ? moveY * scale : 0;
+  const pitch = state.config.mode === "fly" ? nextPitch : 0;
+  const climb = state.config.mode === "fly" ? -forward * Math.sin(pitch) : 0;
+  const planar = state.config.mode === "fly" ? Math.cos(pitch) : 1;
   const desired: Vec3 = [
     round(
       state.pose.position[0] +
-        (right * Math.cos(yaw) - forward * Math.sin(yaw)) * speed,
+        (right * Math.cos(yaw) + forward * Math.sin(yaw) * planar) * speed,
     ),
-    round(state.pose.position[1] + vertical * speed),
+    round(state.pose.position[1] + (vertical + climb) * speed),
     round(
       state.pose.position[2] +
-        (right * Math.sin(yaw) + forward * Math.cos(yaw)) * speed,
+        (forward * Math.cos(yaw) * planar - right * Math.sin(yaw)) * speed,
     ),
   ];
   let position = vector(
@@ -183,7 +186,7 @@ export function stepLocomotion(
         position[2],
       ];
   }
-  return { ...state, pose: { position, yaw, pitch } };
+  return { ...state, pose: { position, yaw, pitch: nextPitch } };
 }
 
 export const LOOK_RADIANS_PER_PIXEL = 0.0026;
