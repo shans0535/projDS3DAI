@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { detectRooms } from "./geometry";
 import {
   prepareProjectDocument,
   validateProjectDocument,
@@ -18,6 +19,11 @@ describe("Reference Office 01", () => {
     expect(project.rooms).toHaveLength(
       REFERENCE_BUILDING_REQUIREMENTS.minimums.rooms,
     );
+    for (const level of project.levels.filter((item) => item.elevation < 6)) {
+      expect(
+        detectRooms(project.walls.filter((wall) => wall.levelId === level.id)),
+      ).toHaveLength(4);
+    }
   });
 
   it("survives a native save and reopen round trip", () => {

@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -494,6 +495,7 @@ function App() {
   const [navigationMode, setNavigationMode] = useState<
     "orbit" | "pan" | "walk" | "fly"
   >("orbit");
+  const exitNavigation = useCallback(() => setNavigationMode("orbit"), []);
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
@@ -3111,7 +3113,7 @@ function App() {
                     assetRetryToken={assetRetryToken}
                     navigationMode={navigationMode}
                     reducedMotion={reducedMotion}
-                    onNavigationExit={() => setNavigationMode("orbit")}
+                    onNavigationExit={exitNavigation}
                     zoomCommand={zoomCommand}
                     animationCommand={animationCommand}
                     onAnimationEvent={setAnimationEvent}

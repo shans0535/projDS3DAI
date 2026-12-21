@@ -7,7 +7,11 @@ import {
   previewComponentAuthoring,
   type ComponentAuthoringOperation,
 } from "./component-authoring";
-import { constrainOpenings, detectRooms } from "./geometry";
+import {
+  constrainOpenings,
+  detectRooms,
+  roomsMatchDetection,
+} from "./geometry";
 import {
   applyPointCloudIcpPreview,
   type PointCloudIcpPreview,
@@ -352,22 +356,35 @@ type EditorState = {
   undo: () => void;
   redo: () => void;
 };
-function normalized(project: Project, previousRooms = project.rooms): Project {
+function normalized(
+  project: Project,
+  previousRooms = project.rooms,
+  previousWalls = project.walls,
+): Project {
   project = normalizeProject(project);
   const openings = constrainOpenings(project.walls, project.openings);
-  const rooms = project.levels.flatMap((level) =>
-    detectRooms(
-      project.walls.filter((wall) => wall.levelId === level.id),
-      previousRooms.filter((room) => room.levelId === level.id),
-    ).map((room) => ({
+  const rooms = project.levels.flatMap((level) => {
+    const walls = project.walls.filter((wall) => wall.levelId === level.id);
+    const previousLevelRooms = previousRooms.filter(
+      (room) => room.levelId === level.id,
+    );
+    const detected = detectRooms(walls, previousLevelRooms);
+    const previousDetected = detectRooms(
+      previousWalls.filter((wall) => wall.levelId === level.id),
+    );
+    const keepAuthored =
+      previousLevelRooms.length > 0 &&
+      !roomsMatchDetection(previousLevelRooms, previousDetected) &&
+      !roomsMatchDetection(previousLevelRooms, detected);
+    return (keepAuthored ? previousLevelRooms : detected).map((room) => ({
       ...room,
       id:
         previousRooms.find(
           (item) => item.levelId === level.id && item.id === room.id,
         )?.id ?? `room-${level.id}-${room.signature}`,
       levelId: level.id,
-    })),
-  );
+    }));
+  });
   const roomTags = rooms.map((room) => {
     const existing = project.roomTags.find((item) => item.roomId === room.id);
     return (existing ?? {
@@ -408,7 +425,7 @@ const commit = (
 ) => ({
   project: finalizeProjectChange(
     state.project,
-    normalized(project, state.project.rooms),
+    normalized(project, state.project.rooms, state.project.walls),
     clock,
   ),
   history: [...state.history, state.project].slice(-50),
@@ -820,7 +837,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   replaceProject: (project) => {
     const restored = prepareProjectDocument(project);
     set({
-      project: normalized(restored, restored.rooms),
+      project: normalized(restored, restored.rooms, restored.walls),
       selectedId: null,
       selectedIds: [],
       history: [],
@@ -831,7 +848,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => {
       const restored = prepareProjectDocument(project);
       return {
-        ...commit(state, normalized(restored, restored.rooms)),
+        ...commit(state, normalized(restored, restored.rooms, restored.walls)),
         selectedId: null,
         selectedIds: [],
       };

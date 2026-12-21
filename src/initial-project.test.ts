@@ -155,10 +155,10 @@ describe("initial showcase project", () => {
         authored,
       );
       expect(authored.length).toBeGreaterThan(0);
-      expect(detected).toHaveLength(1);
-      expect(detected[0].area).toBeGreaterThanOrEqual(
-        Math.max(...authored.map(({ area }) => area)),
-      );
+      expect(detected.length).toBeGreaterThan(0);
+      expect(
+        detected.reduce((sum, room) => sum + room.area, 0),
+      ).toBeGreaterThanOrEqual(Math.max(...authored.map(({ area }) => area)));
     }
   });
 

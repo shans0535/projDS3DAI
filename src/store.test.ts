@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createBooleanSolid, createEmptyProject } from "./model";
+import { createInitialProject } from "./initial-project";
 import { useEditorStore } from "./store";
 import { projectSiteOrigin } from "./crs-reprojection";
 import { previewBundledPointCloudReprojection } from "./point-cloud-crs";
@@ -1543,5 +1544,26 @@ describe("editor command history", () => {
         revision: "01",
       });
     }
+  });
+
+  it("keeps authored room names after the first model edit", () => {
+    const project = createInitialProject();
+    const names = project.rooms.map((room) => room.name);
+    useEditorStore.getState().replaceProject(project);
+    expect(
+      useEditorStore.getState().project.rooms.map((room) => room.name),
+    ).toEqual(names);
+    const wall = useEditorStore
+      .getState()
+      .project.walls.find((item) => item.id === "wall-east")!;
+    useEditorStore.getState().editWall(useEditorStore.getState().project, {
+      source: wall.id,
+      tool: "offset",
+      distance: 1,
+      reverse: false,
+    });
+    expect(
+      useEditorStore.getState().project.rooms.map((room) => room.name),
+    ).toEqual(names);
   });
 });

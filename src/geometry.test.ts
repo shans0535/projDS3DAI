@@ -40,6 +40,27 @@ describe("architectural geometry", () => {
       expect(first[0].perimeter).toBe(14);
       expect(second[0].id).toBe(first[0].id);
     }
+    // splits host walls at T-junction partitions
+    {
+      const partitioned: Wall[] = [
+        ...walls,
+        {
+          id: "partition",
+          name: "partition",
+          start: [2, 0, 0],
+          end: [2, 0, 3],
+          height: 3,
+          thickness: 0.2,
+          material: "plaster",
+          levelId: "level-ground",
+        },
+      ];
+      const rooms = detectRooms(partitioned);
+      expect(rooms).toHaveLength(2);
+      expect(rooms.map((room) => room.area).sort((a, b) => a - b)).toEqual([
+        6, 6,
+      ]);
+    }
     // prefers endpoint and axis snaps over the grid
     {
       expect(snapPoint([0.1, 0, 0.08], walls).mode).toBe("endpoint");
