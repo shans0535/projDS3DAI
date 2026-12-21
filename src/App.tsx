@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -171,6 +172,7 @@ import {
 import { resolveStartupProjects } from "./project-recovery";
 import { evaluateGeometry, isTauriRuntime } from "./geometry-client";
 import type { ViewMode } from "./Viewport";
+import { projectWithLiveCamera } from "./live-camera";
 import type { ProductionWorkspaceTab } from "./ProductionWorkspace";
 import {
   WORKSPACE_COMMANDS,
@@ -494,6 +496,7 @@ function App() {
   const [navigationMode, setNavigationMode] = useState<
     "orbit" | "pan" | "walk" | "fly"
   >("orbit");
+  const exitNavigation = useCallback(() => setNavigationMode("orbit"), []);
   const [reducedMotion, setReducedMotion] = useState(
     () =>
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
@@ -844,7 +847,7 @@ function App() {
     if (!isTauriRuntime() || !startupComplete || !dirty) return;
     const timer = window.setTimeout(() => {
       invoke("autosave_project", {
-        projectJson: JSON.stringify(project, null, 2),
+        projectJson: JSON.stringify(projectWithLiveCamera(project), null, 2),
       }).catch((error) =>
         setOperation({
           tone: "error",
@@ -891,7 +894,7 @@ function App() {
         });
       }
       const savedPath = await invoke<string>("save_project", {
-        projectJson: JSON.stringify(project, null, 2),
+        projectJson: JSON.stringify(projectWithLiveCamera(project), null, 2),
         path,
       });
       setProjectPath(savedPath);
@@ -1474,7 +1477,7 @@ function App() {
     setOperation({ tone: "busy", message: `${label}…` });
     try {
       const path = await invoke<string>(command, {
-        projectJson: JSON.stringify(project, null, 2),
+        projectJson: JSON.stringify(projectWithLiveCamera(project), null, 2),
       });
       setOperation({ tone: "success", message: `${label} complete · ${path}` });
     } catch (error) {
@@ -1950,7 +1953,12 @@ function App() {
         fallbackReason: string | null;
       }>("render_scene", {
         sceneJson: JSON.stringify(
-          await createRenderScene(project, quality, undefined, jobId),
+          await createRenderScene(
+            projectWithLiveCamera(project),
+            quality,
+            undefined,
+            jobId,
+          ),
         ),
       });
       setRenderResult({ ...result, quality });
@@ -3111,7 +3119,7 @@ function App() {
                     assetRetryToken={assetRetryToken}
                     navigationMode={navigationMode}
                     reducedMotion={reducedMotion}
-                    onNavigationExit={() => setNavigationMode("orbit")}
+                    onNavigationExit={exitNavigation}
                     zoomCommand={zoomCommand}
                     animationCommand={animationCommand}
                     onAnimationEvent={setAnimationEvent}
@@ -5806,7 +5814,12 @@ function HighRiseSystemsPanel({
           onClick={() =>
             downloadBytes(
               `${project.name}.bcfzip`,
-              createBcfArchive(project, qualification, readiness, modelClashes),
+              createBcfArchive(
+                projectWithLiveCamera(project),
+                qualification,
+                readiness,
+                modelClashes,
+              ),
               "application/zip",
             )
           }

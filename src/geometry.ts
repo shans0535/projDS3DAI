@@ -156,6 +156,56 @@ const segmentsIntersect = (a: Vec3, b: Vec3, c: Vec3, d: Vec3) => {
   );
 };
 
+const interiorPointOnSegment = (point: Vec3, start: Vec3, end: Vec3) =>
+  pointOnSegment(point, start, end) &&
+  !samePoint(point, start) &&
+  !samePoint(point, end);
+
+const crossingPoint = (a: Vec3, b: Vec3, c: Vec3, d: Vec3): Vec3 | null => {
+  const rx = b[0] - a[0],
+    rz = b[2] - a[2],
+    sx = d[0] - c[0],
+    sz = d[2] - c[2];
+  const denom = rx * sz - rz * sx;
+  if (Math.abs(denom) <= 1e-12) return null;
+  const t = ((c[0] - a[0]) * sz - (c[2] - a[2]) * sx) / denom;
+  const u = ((c[0] - a[0]) * rz - (c[2] - a[2]) * rx) / denom;
+  if (t <= EPSILON || t >= 1 - EPSILON || u <= EPSILON || u >= 1 - EPSILON)
+    return null;
+  return [a[0] + t * rx, 0, a[2] + t * rz];
+};
+
+const roomCentroid = (boundary: Vec3[]): Vec3 => [
+  boundary.reduce((sum, point) => sum + point[0], 0) / boundary.length,
+  0,
+  boundary.reduce((sum, point) => sum + point[2], 0) / boundary.length,
+];
+
+const pointInBoundary = (point: Vec3, boundary: Vec3[]) => {
+  let inside = false;
+  for (let i = 0, j = boundary.length - 1; i < boundary.length; j = i++) {
+    const zi = boundary[i][2],
+      zj = boundary[j][2];
+    if (
+      zi > point[2] !== zj > point[2] &&
+      point[0] <
+        ((boundary[j][0] - boundary[i][0]) * (point[2] - zi)) / (zj - zi) +
+          boundary[i][0]
+    )
+      inside = !inside;
+  }
+  return inside;
+};
+
+export const roomsMatchDetection = (rooms: Room[], detected: Room[]) =>
+  rooms.length > 0 &&
+  rooms.length === detected.length &&
+  rooms.every((room) =>
+    detected.some((candidate) =>
+      pointInBoundary(roomCentroid(room.boundary), candidate.boundary),
+    ),
+  );
+
 export type CompoundProfile = { profile: Vec3[]; holes: Vec3[][] };
 
 export function circleProfile(center: Vec3, edge: Vec3, segments = 32): Vec3[] {
@@ -702,26 +752,62 @@ function cornerSignature(points: Vec3[]) {
 export function detectRooms(walls: Wall[], previous: Room[] = []): Room[] {
   const points = new Map<string, Vec3>();
   const neighbors = new Map<string, Set<string>>();
-  for (const wall of walls) {
-    const a = keyOf(wall.start),
-      b = keyOf(wall.end);
-    if (a === b) continue;
-    points.set(a, wall.start);
-    points.set(b, wall.end);
+  const addEdge = (start: Vec3, end: Vec3) => {
+    const a = keyOf(start),
+      b = keyOf(end);
+    if (a === b) return;
+    points.set(a, start);
+    points.set(b, end);
     if (!neighbors.has(a)) neighbors.set(a, new Set());
     if (!neighbors.has(b)) neighbors.set(b, new Set());
     neighbors.get(a)!.add(b);
     neighbors.get(b)!.add(a);
+  };
+  for (const wall of walls) {
+    const splits = [wall.start, wall.end];
+    for (const other of walls) {
+      if (other === wall) continue;
+      for (const point of [other.start, other.end])
+        if (interiorPointOnSegment(point, wall.start, wall.end))
+          splits.push(point);
+      const crossing = crossingPoint(
+        wall.start,
+        wall.end,
+        other.start,
+        other.end,
+      );
+      if (crossing) splits.push(crossing);
+    }
+    splits.sort(
+      (left, right) => distance(wall.start, left) - distance(wall.start, right),
+    );
+    for (let index = 1; index < splits.length; index++)
+      addEdge(splits[index - 1], splits[index]);
+  }
+  let pruned = true;
+  while (pruned) {
+    pruned = false;
+    for (const [key, adjacent] of neighbors) {
+      if (adjacent.size > 1) continue;
+      for (const next of adjacent) neighbors.get(next)?.delete(key);
+      neighbors.delete(key);
+      points.delete(key);
+      pruned = true;
+    }
   }
   const visited = new Set<string>();
   const faces: Vec3[][] = [];
+  const edgeCount = [...neighbors.values()].reduce(
+    (sum, adjacent) => sum + adjacent.size,
+    0,
+  );
   for (const [from, adjacent] of neighbors)
     for (const to of adjacent) {
       if (visited.has(`${from}>${to}`)) continue;
       const face: Vec3[] = [];
       let a = from,
         b = to;
-      for (let guard = 0; guard < walls.length * 4 + 4; guard++) {
+      for (let guard = 0; guard < edgeCount + 4; guard++) {
         const edge = `${a}>${b}`;
         if (visited.has(edge)) break;
         visited.add(edge);
@@ -747,9 +833,11 @@ export function detectRooms(walls: Wall[], previous: Room[] = []): Room[] {
   const unique = new Map<string, Vec3[]>();
   for (const face of faces) unique.set(canonicalBoundary(face), face);
   const saved = new Map(previous.map((room) => [room.signature, room]));
+  const usedPrevious = new Set<string>();
   let outlines: Map<string, Room> | undefined;
   return [...unique.entries()].map(([signature, boundary], index) => {
     let existing = saved.get(signature);
+    if (existing && usedPrevious.has(existing.id)) existing = undefined;
     if (!existing && previous.length) {
       outlines ??= new Map(
         previous
@@ -760,6 +848,14 @@ export function detectRooms(walls: Wall[], previous: Room[] = []): Room[] {
       existing = outlines.get(key);
       outlines.delete(key);
     }
+    if (!existing && previous.length) {
+      existing = previous.find(
+        (room) =>
+          !usedPrevious.has(room.id) &&
+          pointInBoundary(roomCentroid(room.boundary), boundary),
+      );
+    }
+    if (existing) usedPrevious.add(existing.id);
     const area = Math.abs(signedArea(boundary));
     const perimeter = boundary.reduce(
       (sum, point, i) =>
