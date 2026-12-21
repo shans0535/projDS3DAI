@@ -10,7 +10,7 @@
     "format": "prettier --write src",
     "format:check": "prettier --check src",
     "test": "vitest run --no-isolate",
-    "test:core": "vitest run --no-isolate src/geometry.test.ts src/geometry-profiles.test.ts src/exact-geometry.test.ts src/evaluated-geometry.test.ts src/geometry-client.test.ts src/snapping.test.ts src/viewport-helpers.test.ts src/viewport-scene-builders.test.ts src/store.test.ts src/performance-budgets.test.ts",
+    "test:core": "vitest run --no-isolate src/solid-edit.test.ts src/wall-edit.test.ts src/geometry.test.ts src/geometry-profiles.test.ts src/exact-geometry.test.ts src/evaluated-geometry.test.ts src/geometry-client.test.ts src/snapping.test.ts src/viewport-helpers.test.ts src/viewport-scene-builders.test.ts src/store.test.ts src/performance-budgets.test.ts",
     "test:benchmarks": "vitest run src/performance-budgets.test.ts",
     "test:openbim": "vitest run src/openbim-conformance.test.ts src/bcf-archive.test.ts src/ids-results.test.ts && tsx scripts/run-openbim-conformance.ts",
     "test:qualification": "vitest run src/qualification-matrix.test.ts",

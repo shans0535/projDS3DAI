@@ -334,6 +334,21 @@ fn validate_recipe(value: &Value, depth: usize, points: &mut usize) -> Result<()
                 return Err("Geometry extrusion height is too small".into());
             }
         }
+        "edgeTreatment" => {
+            let source = required(recipe, "source")?;
+            if string_field(object(source)?, "kind")? != "extrusion"
+                || !matches!(string_field(recipe, "operation")?, "fillet" | "chamfer")
+                || finite_number(required(recipe, "distance")?, "recipe.distance")? <= 1e-7
+            {
+                return Err("Invalid extrusion edge treatment".into());
+            }
+            validate_recipe(source, depth + 1, points)?;
+            let count = source["profile"].as_array().ok_or("Missing profile")?.len();
+            let corner = required(recipe, "corner")?.as_i64().ok_or("Expected integer corner")?;
+            if count > 256 || corner < -1 || corner >= count as i64 {
+                return Err("Invalid exterior corner or profile exceeds 256 corners".into());
+            }
+        }
         "revolve" => {
             validate_loop(required(recipe, "profile")?, "recipe.profile", points)?;
             let holes = required(recipe, "holes")?
@@ -655,6 +670,18 @@ mod tests {
             },
             "tessellation": {"linearDeflection": 0.01, "angularDeflection": 0.35}
         })
+    }
+
+    #[test]
+    fn validates_extrusion_edge_treatments() {
+        let mut request = extrusion_request();
+        request["recipe"] = serde_json::json!({
+            "kind": "edgeTreatment", "source": extrusion_request()["recipe"],
+            "operation": "fillet", "distance": 0.1, "corner": -1
+        });
+        assert!(validate_request(&request).is_ok());
+        request["recipe"]["corner"] = serde_json::json!(4);
+        assert!(validate_request(&request).is_err());
     }
 
     #[test]

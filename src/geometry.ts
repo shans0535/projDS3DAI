@@ -299,6 +299,8 @@ export function normalizeCompoundProfile(
   return { profile, holes };
 }
 
+export type DraftAxis = "Free" | "Ortho" | "X" | "Z";
+
 export function snapPoint(
   raw: Vec3,
   walls: Wall[],
@@ -307,14 +309,32 @@ export function snapPoint(
   grids: GridAxis[] = [],
   profilePoints: Vec3[] = [],
   gridStep = 0.5,
+  axis: DraftAxis = "Free",
 ): SnapResult {
+  // Keep the locked coordinate exact, even when the origin is off grid.
+  const fixed =
+    !origin || axis === "Free"
+      ? null
+      : axis === "X" ||
+          (axis === "Ortho" &&
+            Math.abs(raw[0] - origin[0]) >= Math.abs(raw[2] - origin[2]))
+        ? 2
+        : 0;
+  if (fixed !== null && origin) {
+    raw = [...raw];
+    raw[fixed] = origin[fixed];
+  }
   // Keep the first candidate on exact ties, matching stable priority order.
   const toleranceSq = tolerance * tolerance;
   let best: SnapResult | undefined;
   let priority = Infinity;
   let nearestSq = Infinity;
   function consider(point: Vec3, mode: SnapMode, rank: number) {
-    if (rank > priority) return;
+    if (
+      rank > priority ||
+      (fixed !== null && Math.abs(point[fixed] - raw[fixed]) > 1e-8)
+    )
+      return;
     const dx = raw[0] - point[0];
     const dz = raw[2] - point[2];
     const gapSq = dx * dx + dz * dz;
@@ -362,7 +382,14 @@ export function snapPoint(
     const rx = raw[0] - cx;
     const rz = raw[2] - cz;
     if (rx * rx + rz * rz > toleranceSq) return;
-    local.push({ start, dx, dz, length: Math.sqrt(lengthSq), grid });
+    if (fixed !== null) {
+      const span = end[fixed] - start[fixed];
+      if (Math.abs(span) > 1e-12) {
+        const hit = (raw[fixed] - start[fixed]) / span;
+        if (grid || (hit >= 0 && hit <= 1))
+          consider(at(hit), "intersection", 0);
+      }
+    } else local.push({ start, dx, dz, length: Math.sqrt(lengthSq), grid });
     if (grid) {
       consider([cx, 0, cz], "grid", 1);
       return;
@@ -396,7 +423,7 @@ export function snapPoint(
       );
     }
   }
-  if (origin) {
+  if (origin && fixed === null) {
     consider([origin[0], 0, raw[2]], "axis", 2);
     consider([raw[0], 0, origin[2]], "axis", 2);
     const radius = distance(origin, raw);
@@ -416,12 +443,18 @@ export function snapPoint(
       );
     }
   }
-  if (best) return { point: [...best.point], mode: best.mode };
+  if (best) {
+    const point: Vec3 = [...best.point];
+    if (fixed !== null) point[fixed] = raw[fixed];
+    return { point, mode: best.mode };
+  }
   const fallbackStep =
     Number.isFinite(gridStep) && gridStep > 0 ? gridStep : 0.5;
   const round = (value: number) =>
     Math.round(value / fallbackStep) * fallbackStep || 0;
-  return { point: [round(raw[0]), 0, round(raw[2])], mode: "grid" };
+  const point: Vec3 = [round(raw[0]), 0, round(raw[2])];
+  if (fixed !== null) point[fixed] = raw[fixed];
+  return { point, mode: fixed === null ? "grid" : "axis" };
 }
 
 const finitePositive = (value: number) => Number.isFinite(value) && value > 0;
@@ -649,6 +682,23 @@ function canonicalBoundary(points: Vec3[]) {
   return [...rotations(forward), ...rotations(reverse)].sort()[0];
 }
 
+// Split and join can change the list of vertices without moving any corner.
+// Use the simplified outline only as a fallback for saved room identities.
+function cornerSignature(points: Vec3[]) {
+  return canonicalBoundary(
+    points.filter((p, i) => {
+      const prev = points[(i + points.length - 1) % points.length];
+      const next = points[(i + 1) % points.length];
+      return (
+        Math.abs(orientation(prev, p, next)) > 1e-8 ||
+        (p[0] - prev[0]) * (next[0] - p[0]) +
+          (p[2] - prev[2]) * (next[2] - p[2]) <=
+          0
+      );
+    }),
+  );
+}
+
 export function detectRooms(walls: Wall[], previous: Room[] = []): Room[] {
   const points = new Map<string, Vec3>();
   const neighbors = new Map<string, Set<string>>();
@@ -696,8 +746,20 @@ export function detectRooms(walls: Wall[], previous: Room[] = []): Room[] {
     }
   const unique = new Map<string, Vec3[]>();
   for (const face of faces) unique.set(canonicalBoundary(face), face);
+  const saved = new Map(previous.map((room) => [room.signature, room]));
+  let outlines: Map<string, Room> | undefined;
   return [...unique.entries()].map(([signature, boundary], index) => {
-    const existing = previous.find((room) => room.signature === signature);
+    let existing = saved.get(signature);
+    if (!existing && previous.length) {
+      outlines ??= new Map(
+        previous
+          .filter((room) => !unique.has(room.signature))
+          .map((room) => [cornerSignature(room.boundary), room]),
+      );
+      const key = cornerSignature(boundary);
+      existing = outlines.get(key);
+      outlines.delete(key);
+    }
     const area = Math.abs(signedArea(boundary));
     const perimeter = boundary.reduce(
       (sum, point, i) =>

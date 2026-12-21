@@ -21,6 +21,13 @@
 #include <Standard_Failure.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS_Edge.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
+#include <Standard_Version.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
 #include <gp_Ax1.hxx>
@@ -48,6 +55,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -62,7 +70,14 @@ constexpr int kMaxRecipeDepth = 32;
 constexpr double kMinLength = 1e-7;
 constexpr double kMaxCoordinate = 1e9;
 constexpr double kPi = 3.14159265358979323846;
-constexpr const char* kKernelVersion = "OCCT 8.0.1";
+const char* failureMessage(const Standard_Failure& error) {
+#if OCC_VERSION_MAJOR >= 8
+  return error.what();
+#else
+  return error.GetMessageString() ? error.GetMessageString() : "OCCT failure";
+#endif
+}
+constexpr const char* kKernelVersion = "OCCT " OCC_VERSION_COMPLETE;
 constexpr int kExactOperationVersion = 1;
 const std::set<std::string> kExactOperations = {
     "offset", "shell", "chamfer", "fillet", "split", "trim", "intersect", "repair"};
@@ -98,9 +113,9 @@ void allowOnly(const json& value, std::initializer_list<const char*> allowed,
   }
 }
 
-const json& required(const json& value, const char* name, const std::string& path) {
+const json& required(const json& value, const char* name, std::string_view path) {
   const auto iterator = value.find(name);
-  if (iterator == value.end()) fail("missing_field", "missing required field '" + std::string(name) + "'", path + "/" + name);
+  if (iterator == value.end()) fail("missing_field", "missing required field '" + std::string(name) + "'", std::string(path) + "/" + name);
   return *iterator;
 }
 
@@ -201,6 +216,61 @@ TopoDS_Shape buildRecipe(const json& recipe, const std::string& path, int depth)
     const double height = finiteNumber(required(recipe, "height", path), path + "/height");
     if (std::abs(height) <= kMinLength) fail("invalid_dimensions", "extrusion height is too small", path + "/height");
     result = BRepPrimAPI_MakePrism(face.Face(), gp_Vec(0, height, 0), true).Shape();
+  } else if (kind == "edgeTreatment") {
+    allowOnly(recipe, {"kind", "source", "operation", "distance", "corner"}, path);
+    const auto& source = required(recipe, "source", path);
+    const auto& corner = required(recipe, "corner", path);
+    const auto operation = stringField(recipe, "operation", path, 16);
+    const double distance = finiteNumber(required(recipe, "distance", path), path + "/distance");
+    if (!source.is_object() || source.value("kind", "") != "extrusion" ||
+        (operation != "chamfer" && operation != "fillet") || distance <= kMinLength)
+      fail("invalid_edit", "Expected an extrusion and a positive fillet radius or chamfer setback", path);
+    const auto& profile = required(source, "profile", path);
+    if (!profile.is_array() || profile.size() > 256 || !corner.is_number_integer() ||
+        corner < -1 || corner >= static_cast<int>(profile.size()))
+      fail("invalid_edit", "Invalid corner or profile exceeds 256 corners", path);
+    const auto shape = buildRecipe(source, path + "/source", depth + 1);
+    const double height = source.at("height").get<double>();
+    // Resolve using profile coordinates, independent of OCCT traversal order and hole edges.
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(shape, TopAbs_EDGE, edges);
+    struct VerticalEdge { gp_Pnt base, top; TopoDS_Edge edge; };
+    std::multimap<double, VerticalEdge> vertical;
+    for (int j = 1; j <= edges.Extent(); ++j) {
+      const auto edge = TopoDS::Edge(edges(j));
+      BRepAdaptor_Curve curve(edge);
+      auto a = curve.Value(curve.FirstParameter()), b = curve.Value(curve.LastParameter());
+      if ((b.Y() - a.Y()) * height < 0) std::swap(a, b);
+      if (std::abs(b.Y() - a.Y() - height) <= kMinLength)
+        vertical.emplace(a.X(), VerticalEdge{a, b, edge});
+    }
+    std::vector<TopoDS_Edge> selected;
+    for (int i = 0; i < static_cast<int>(profile.size()); ++i) {
+      if (corner != -1 && corner != i) continue;
+      const auto v = vector3(profile[i], path + "/source/profile");
+      const gp_Pnt base(v[0], v[1], v[2]), top(v[0], v[1] + height, v[2]);
+      const auto before = selected.size();
+      const auto end = vertical.upper_bound(v[0] + kMinLength);
+      for (auto it = vertical.lower_bound(v[0] - kMinLength); it != end; ++it) {
+        const auto& candidate = it->second;
+        if (candidate.base.IsEqual(base, kMinLength) && candidate.top.IsEqual(top, kMinLength))
+          selected.push_back(candidate.edge);
+      }
+      if (selected.size() != before + 1) fail("invalid_edit", "Cannot identify a unique corner", path);
+    }
+    auto apply = [&](auto& builder) {
+      for (const auto& edge : selected) builder.Add(distance, edge);
+      builder.Build();
+      if (!builder.IsDone()) fail("invalid_edit", "Edge treatment failed. Try a smaller distance.", path);
+      result = builder.Shape();
+    };
+    if (operation == "fillet") {
+      BRepFilletAPI_MakeFillet builder(shape);
+      apply(builder);
+    } else {
+      BRepFilletAPI_MakeChamfer builder(shape);
+      apply(builder);
+    }
   } else if (kind == "revolve") {
     allowOnly(recipe, {"kind", "profile", "holes", "axisOrigin", "axisDirection", "angle"}, path);
     std::size_t pointCount = 0;
@@ -282,13 +352,16 @@ TopoDS_Shape buildRecipe(const json& recipe, const std::string& path, int depth)
     const TopoDS_Shape right = buildRecipe(required(recipe, "right", path), path + "/right", depth + 1);
     if (operation == "union") {
       BRepAlgoAPI_Fuse algorithm(left, right); algorithm.SetNonDestructive(true); algorithm.Build();
-      if (algorithm.HasErrors()) fail("boolean_failed", "OCCT union failed", path); result = algorithm.Shape();
+      if (algorithm.HasErrors()) fail("boolean_failed", "OCCT union failed", path);
+      result = algorithm.Shape();
     } else if (operation == "subtract") {
       BRepAlgoAPI_Cut algorithm(left, right); algorithm.SetNonDestructive(true); algorithm.Build();
-      if (algorithm.HasErrors()) fail("boolean_failed", "OCCT subtraction failed", path); result = algorithm.Shape();
+      if (algorithm.HasErrors()) fail("boolean_failed", "OCCT subtraction failed", path);
+      result = algorithm.Shape();
     } else if (operation == "intersect") {
       BRepAlgoAPI_Common algorithm(left, right); algorithm.SetNonDestructive(true); algorithm.Build();
-      if (algorithm.HasErrors()) fail("boolean_failed", "OCCT intersection failed", path); result = algorithm.Shape();
+      if (algorithm.HasErrors()) fail("boolean_failed", "OCCT intersection failed", path);
+      result = algorithm.Shape();
     } else fail("invalid_boolean", "operation must be union, subtract, or intersect", path + "/operation");
   } else {
     fail("unsupported_recipe", "unsupported recipe kind '" + kind + "'", path + "/kind");
@@ -389,7 +462,7 @@ Mesh tessellate(const TopoDS_Shape& shape, double linearDeflection, double angul
   for (TopExp_Explorer explorer(shape, TopAbs_FACE); explorer.More(); explorer.Next(), ++faceIndex) {
     const TopoDS_Face face = TopoDS::Face(explorer.Current());
     TopLoc_Location location;
-    const occ::handle<Poly_Triangulation>& triangulation = BRep_Tool::Triangulation(face, location);
+    const auto& triangulation = BRep_Tool::Triangulation(face, location);
     const std::size_t rangeStart = mesh.indices.size();
     if (!triangulation.IsNull()) {
       const gp_Trsf transform = location.Transformation();
@@ -536,7 +609,7 @@ class Worker {
   json health(const json& request) const {
     allowOnly(request, {"protocolVersion", "requestId", "operation"}, "");
     return {{"status", "ready"}, {"kernelVersion", kKernelVersion},
-            {"capabilities", {"extrusion", "revolve", "sweep", "loft", "holes", "transforms", "union", "subtract", "intersect"}},
+            {"capabilities", {"extrusion", "revolve", "sweep", "loft", "holes", "edgeTreatment", "transforms", "union", "subtract", "intersect"}},
             {"limits", {{"maxRequestBytes", kMaxRequestBytes}, {"maxCacheEntries", kMaxCacheEntries},
                          {"maxRecipeDepth", kMaxRecipeDepth}, {"maxProfilePoints", kMaxProfilePoints}}},
             {"cacheEntries", cache_.size()}};
@@ -718,6 +791,17 @@ int selfTest() {
   const json rawExtrusion = {{"kind", "extrusion"},
       {"profile", {{0, 0, 0}, {4, 0, 0}, {4, 0, 3}, {0, 0, 3}}},
       {"holes", {{{1, 0, 1}, {3, 0, 1}, {3, 0, 2}, {1, 0, 2}}}}, {"height", 2}};
+  json edit = {{"kind", "edgeTreatment"}, {"source", rawExtrusion}, {"distance", 0.25},
+               {"corner", 0}, {"operation", "chamfer"}};
+  expect(std::abs(propertiesFor(buildRecipe(edit, "/recipe", 0)).volume - 19.9375) < 1e-6, "single chamfer");
+  edit["corner"] = -1;
+  edit["operation"] = "fillet";
+  const double rounded = 20 - 8 * 0.25 * 0.25 * (1 - kPi / 4);
+  expect(std::abs(propertiesFor(buildRecipe(edit, "/recipe", 0)).volume - rounded) < 1e-6, "outer fillets preserve hole");
+  edit["source"]["height"] = -2;
+  expect(std::abs(propertiesFor(buildRecipe(edit, "/recipe", 0)).volume - rounded) < 1e-6, "negative extrusion");
+  edit["corner"] = 4;
+  expectError("invalid_edit", [&] { buildRecipe(edit, "/recipe", 0); });
   const json extrusion = {{"kind", "transform"}, {"source", rawExtrusion}, {"translation", {2, 3, 4}},
                           {"rotationY", 0}, {"scale", {1, 1, 1}}};
   json evaluated = worker.handle({{"protocolVersion", 2}, {"requestId", "eval-1"}, {"operation", "evaluate"},
@@ -775,7 +859,7 @@ int selfTest() {
   const json exactContract = {{"id", "repair-1"}, {"version", 1}, {"kind", "repair"},
       {"inputBodyIds", {"body-a"}}, {"parameters", json::object()},
       {"tolerance", {{"model", 1e-6}, {"angular", 1e-9}, {"relative", 1e-9}, {"sewing", 1e-5}}},
-      {"budget", {{"maxDurationMs", 30000}, {"maxOutputBytes", 67108864}, {"maxSubshapes", 100000}}}};
+      {"budget", {{"maxDurationMs", 30000u}, {"maxOutputBytes", 67108864u}, {"maxSubshapes", 100000u}}}};
   json validated = worker.handle({{"protocolVersion", 2}, {"requestId", "validate-exact"},
                                   {"operation", "validateExactOperation"}, {"exactOperation", exactContract}});
   expect(validated["valid"].get<bool>() && validated["operationVersion"] == 1,
@@ -789,7 +873,7 @@ int selfTest() {
   expect(released["released"].get<int>() == 1, "release body");
   worker.handle({{"protocolVersion", 2}, {"requestId", "reset"}, {"operation", "reset"}});
   expect(worker.cacheSize() == 0, "reset cache");
-  std::cout << "geometry-occt self-test passed: protocol, extrusion/revolve, holes/transforms, booleans, cache, mesh, exact contracts, cancellation, validation, recovery\n";
+  std::cout << "geometry-occt self-test passed: protocol, extrusion/revolve, holes/transforms, booleans, fillets, chamfers, cache, mesh, exact contracts, cancellation, validation, recovery\n";
   return 0;
 }
 }  // namespace
@@ -797,7 +881,7 @@ int selfTest() {
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--self-test") {
     try { return selfTest(); }
-    catch (const Standard_Failure& error) { std::cerr << "OCCT self-test failure: " << error.what() << '\n'; }
+    catch (const Standard_Failure& error) { std::cerr << "OCCT self-test failure: " << failureMessage(error) << '\n'; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; }
     return 1;
   }
@@ -820,7 +904,7 @@ int main(int argc, char** argv) {
     } catch (const json::exception& error) {
       response = errorResponse(requestId, "invalid_json", error.what());
     } catch (const Standard_Failure& error) {
-      response = errorResponse(requestId, "occt_failure", error.what());
+      response = errorResponse(requestId, "occt_failure", failureMessage(error));
     } catch (const std::exception& error) {
       response = errorResponse(requestId, "internal_error", error.what());
     }

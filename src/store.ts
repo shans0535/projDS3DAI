@@ -1,3 +1,6 @@
+import { edgeIdentity, type EdgePreview } from "./solid-edit";
+import { evaluatedGeometryCache } from "./evaluated-geometry";
+import { planWallEdit, type WallEdit } from "./wall-edit";
 import { create } from "zustand";
 import { editorEntityRegistry } from "./entity-registry";
 import {
@@ -170,6 +173,8 @@ type EditorState = {
     patch: Partial<Pick<Level, "name" | "elevation">>,
   ) => void;
   deleteLevel: (id: string) => void;
+  editSolid: (expected: Project, preview: EdgePreview) => void;
+  editWall: (expected: Project, edit: WallEdit) => void;
   createWall: (start: Vec3, end: Vec3) => void;
   createSlab: (start: Vec3, end: Vec3) => void;
   createRoof: (start: Vec3, end: Vec3) => void;
@@ -358,8 +363,7 @@ function normalized(project: Project, previousRooms = project.rooms): Project {
       ...room,
       id:
         previousRooms.find(
-          (item) =>
-            item.levelId === level.id && item.signature === room.signature,
+          (item) => item.levelId === level.id && item.id === room.id,
         )?.id ?? `room-${level.id}-${room.signature}`,
       levelId: level.id,
     })),
@@ -1084,6 +1088,58 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }),
         selectedId: null,
         selectedIds: [],
+      };
+    }),
+  editSolid: (expected, { solid, edit, mesh }) =>
+    set((state) => {
+      if (
+        state.project !== expected ||
+        !expected.directSolids.includes(solid) ||
+        state.selectedIds.length !== 1 ||
+        state.selectedIds[0] !== solid.id
+      )
+        throw Error("Selection or project changed. Preview the solid again.");
+      const geometry = edgeIdentity(solid, edit);
+      if (
+        mesh.bodyId !== geometry.bodyId ||
+        mesh.recipeHash !== geometry.recipeHash
+      )
+        throw Error("Preview is stale.");
+      const next = commit(state, {
+        ...expected,
+        directSolids: expected.directSolids.map((item) =>
+          item === solid ? { ...solid, geometry } : item,
+        ),
+      });
+      evaluatedGeometryCache.adopt(mesh);
+      return next;
+    }),
+  editWall: (expected, edit) =>
+    set((state) => {
+      if (state.project !== expected)
+        throw Error("Project changed. Review the wall again.");
+      const { walls, openings, preview } = planWallEdit(expected, edit);
+      const next = commit(state, { ...expected, walls, openings });
+      // Normalization must never silently remove or resize a hosted element.
+      if (
+        next.project.openings.length !== openings.length ||
+        next.project.openings.some((item, index) => {
+          const before = openings[index];
+          return (
+            item.id !== before.id ||
+            item.hostWallId !== before.hostWallId ||
+            Math.abs(item.offset - before.offset) > 1e-7 ||
+            item.width !== before.width ||
+            item.height !== before.height ||
+            item.sillHeight !== before.sillHeight
+          );
+        })
+      )
+        throw Error("This edit would change or remove an opening.");
+      return {
+        ...next,
+        selectedId: preview[0].id,
+        selectedIds: [preview[0].id],
       };
     }),
   createWall: (start, end) =>
