@@ -2162,11 +2162,13 @@ function App() {
     if (command.surface === "sheet") {
       setExplore(false);
       setShowSheet(true);
+      setNavigationMode("orbit");
     } else if (command.surface === "explore") {
       setShowSheet(false);
       setViewMode("perspective");
       setTool("select");
       select(null);
+      setNavigationMode("orbit");
       setExplore(true);
       setExploreCameraToken((token) => token + 1);
     } else if (command.surface === "design") {
@@ -2453,7 +2455,11 @@ function App() {
                 <button
                   key={id}
                   className={`tool-button ${activeTool === id ? "active" : ""}`}
-                  onClick={() => setTool(id)}
+                  onClick={() => {
+                    if (navigationMode === "walk" || navigationMode === "fly")
+                      setNavigationMode("orbit");
+                    setTool(id);
+                  }}
                   title={`${label} (${key})`}
                   aria-label={`${label} (${key})`}
                   aria-pressed={activeTool === id}
@@ -2980,6 +2986,7 @@ function App() {
                   setExplore(false);
                   setTouring(false);
                   setShowSheet(false);
+                  setNavigationMode("orbit");
                   setViewMode("plan");
                 }}
               >
@@ -2998,6 +3005,7 @@ function App() {
                   setExplore(false);
                   setTouring(false);
                   setShowSheet(false);
+                  setNavigationMode("orbit");
                   setViewMode("section");
                 }}
               >
@@ -3012,6 +3020,7 @@ function App() {
                   setExplore(false);
                   setTouring(false);
                   setShowSheet(true);
+                  setNavigationMode("orbit");
                 }}
               >
                 <FileText size={15} /> Sheet
@@ -3026,6 +3035,7 @@ function App() {
                   setViewMode("perspective");
                   setTool("select");
                   select(null);
+                  setNavigationMode("orbit");
                   setExplore(true);
                   setExploreCameraToken((token) => token + 1);
                 }}
@@ -3065,7 +3075,10 @@ function App() {
               <span />
               <button
                 title="Fit view"
-                onClick={() => setFitToken((value) => value + 1)}
+                onClick={() => {
+                  setNavigationMode("orbit");
+                  setFitToken((value) => value + 1);
+                }}
               >
                 <Maximize2 size={15} />
               </button>

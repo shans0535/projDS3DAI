@@ -203,6 +203,7 @@ function ViewportView({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const pendingZoomRef = useRef(0);
+  const locomotionZoomRef = useRef<((direction: number) => void) | null>(null);
   const orbitControlsEnabledRef = useRef(true);
   orbitControlsEnabledRef.current =
     !explore && navigationMode !== "walk" && navigationMode !== "fly";
@@ -1104,10 +1105,6 @@ function ViewportView({
     if (!(camera instanceof THREE.PerspectiveCamera) || !controls || !canvas)
       return;
     const offset = controls.target.clone().sub(camera.position);
-    const walkHooks = createWalkNavigationHooks([
-      modelGroupRef.current,
-      presentationGroupRef.current,
-    ]);
     const locomotionMode =
       navigationMode === "fly" || (explore && !locomotionEnabled)
         ? "fly"
@@ -1124,17 +1121,51 @@ function ViewportView({
         speedMetersPerSecond: explore && !locomotionEnabled ? 3.2 : 2.4,
       },
     );
+    const walkHooks = createWalkNavigationHooks(
+      [modelGroupRef.current, presentationGroupRef.current],
+      0,
+      state.config.eyeHeightMeters,
+    );
     const lookDistance = Math.max(offset.length(), 1);
     const syncCamera = () => {
+      const horizontal = Math.cos(state.pose.pitch) * lookDistance;
       camera.position.set(...state.pose.position);
       controls.target.set(
-        state.pose.position[0] - Math.sin(state.pose.yaw) * lookDistance,
+        state.pose.position[0] - Math.sin(state.pose.yaw) * horizontal,
         state.pose.position[1] + Math.sin(state.pose.pitch) * lookDistance,
-        state.pose.position[2] - Math.cos(state.pose.yaw) * lookDistance,
+        state.pose.position[2] - Math.cos(state.pose.yaw) * horizontal,
       );
       needsFrame.current = true;
       controls.update();
     };
+    const moveAlongLook = (step: number) => {
+      const forward = new THREE.Vector3(
+        -Math.sin(state.pose.yaw) * Math.cos(state.pose.pitch),
+        Math.sin(state.pose.pitch),
+        -Math.cos(state.pose.yaw) * Math.cos(state.pose.pitch),
+      );
+      const next: Vec3 = [
+        state.pose.position[0] + forward.x * step,
+        state.pose.position[1] + forward.y * step,
+        state.pose.position[2] + forward.z * step,
+      ];
+      if (state.config.mode === "walk") {
+        const walkGround = walkHooks.groundHeight(
+          next,
+          state.config.eyeHeightMeters,
+        );
+        if (walkGround !== null)
+          next[1] = walkGround + state.config.eyeHeightMeters;
+      }
+      state = {
+        ...state,
+        pose: { ...state.pose, position: next },
+      };
+      syncCamera();
+    };
+    pendingZoomRef.current = 0;
+    locomotionZoomRef.current = (direction) =>
+      moveAlongLook(direction > 0 ? 1.2 : -1.2);
     const ground = walkHooks.groundHeight(
       state.pose.position,
       state.config.eyeHeightMeters,
@@ -1162,6 +1193,15 @@ function ViewportView({
         onNavigationExit?.();
         return;
       }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLSelectElement ||
+          target instanceof HTMLTextAreaElement)
+      )
+        return;
       const key = event.key.toLowerCase();
       if (
         [
@@ -1246,30 +1286,7 @@ function ViewportView({
         event.deltaMode,
         canvas.clientHeight,
       );
-      const step = THREE.MathUtils.clamp(-deltaPixels * 0.01, -1.8, 1.8);
-      const forward = new THREE.Vector3(
-        -Math.sin(state.pose.yaw) * Math.cos(state.pose.pitch),
-        Math.sin(state.pose.pitch),
-        -Math.cos(state.pose.yaw) * Math.cos(state.pose.pitch),
-      );
-      const next: Vec3 = [
-        state.pose.position[0] + forward.x * step,
-        state.pose.position[1] + forward.y * step,
-        state.pose.position[2] + forward.z * step,
-      ];
-      if (state.config.mode === "walk") {
-        const walkGround = walkHooks.groundHeight(
-          next,
-          state.config.eyeHeightMeters,
-        );
-        if (walkGround !== null)
-          next[1] = walkGround + state.config.eyeHeightMeters;
-      }
-      state = {
-        ...state,
-        pose: { ...state.pose, position: next },
-      };
-      syncCamera();
+      moveAlongLook(THREE.MathUtils.clamp(-deltaPixels * 0.01, -1.8, 1.8));
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -1283,6 +1300,7 @@ function ViewportView({
     });
     frame = requestAnimationFrame(move);
     return () => {
+      locomotionZoomRef.current = null;
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
@@ -3624,6 +3642,10 @@ function ViewportView({
   };
   useEffect(() => {
     if (!zoomCommand) return;
+    if (locomotionZoomRef.current) {
+      locomotionZoomRef.current(zoomCommand);
+      return;
+    }
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!camera || !controls) return;

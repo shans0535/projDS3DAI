@@ -19,9 +19,21 @@ describe("walk navigation hooks", () => {
     const hooks = createWalkNavigationHooks([wall]);
 
     expect(hooks.resolveCollision([0, 1.65, 0], [1, 1.65, 0.4])).toEqual([
-      0,
-      1.65,
-      0.4,
+      0, 1.65, 0.4,
+    ]);
+  });
+
+  it("casts collision rays from the configured eye height", () => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 10));
+    rail.position.set(1, 1.9, 0);
+    rail.updateMatrixWorld(true);
+    const low = createWalkNavigationHooks([rail], 0, 1.2);
+    const tall = createWalkNavigationHooks([rail], 0, 1.65);
+    expect(low.resolveCollision([0, 1.65, 0], [1, 1.65, 0])).toEqual([
+      0, 1.65, 0,
+    ]);
+    expect(tall.resolveCollision([0, 1.65, 0], [1, 1.65, 0])).toEqual([
+      1, 1.65, 0,
     ]);
   });
 

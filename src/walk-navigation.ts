@@ -17,6 +17,7 @@ const walkMeshes = (roots: THREE.Object3D[]) => {
 export const createWalkNavigationHooks = (
   roots: THREE.Object3D[],
   fallbackGround = 0,
+  eyeHeightMeters = 1.65,
 ) => {
   const meshes = walkMeshes(roots);
   const raycaster = new THREE.Raycaster();
@@ -55,7 +56,10 @@ export const createWalkNavigationHooks = (
     if (distance < 1e-6) return false;
     delta.normalize();
     for (const height of [0.35, 1, 1.55]) {
-      raycaster.set(new THREE.Vector3(from[0], from[1] - 1.65 + height, from[2]), delta);
+      raycaster.set(
+        new THREE.Vector3(from[0], from[1] - eyeHeightMeters + height, from[2]),
+        delta,
+      );
       raycaster.near = 0;
       raycaster.far = distance + WALK_RADIUS;
       const hit = raycaster.intersectObjects(meshes, false)[0];

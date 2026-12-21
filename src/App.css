@@ -1655,6 +1655,17 @@ select:focus-visible {
   background: var(--line);
   margin: 5px 2px;
 }
+.view-toolbar label {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .render-settings {
   border-top: 1px solid var(--line-soft);
   padding: 12px 14px;
@@ -5068,6 +5079,11 @@ kbd {
   .view-toolbar button[aria-pressed]:has(svg) {
     font-size: 0;
     gap: 0;
+  }
+  .view-toolbar label {
+    font-size: 0;
+    gap: 0;
+    padding: 0 4px;
   }
   .viewport-hint {
     max-width: calc(100% - 115px);
