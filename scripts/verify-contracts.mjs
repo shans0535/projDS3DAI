@@ -55,7 +55,7 @@ if (renderCatalog.schemaVersion !== 1)
   fail("unsupported render preset catalog version");
 if (!renderBoundary.includes('include_str!("../../src/render-presets.json")'))
   fail("Rust no longer consumes the shared render preset catalog");
-if (!renderBoundary.includes("schema, 1 | 2 | 3 | 4 | 5"))
+if (!renderBoundary.includes("matches!(schema, 1..=5)"))
   fail("Rust render boundary does not retain schema v4 and validate schema v5");
 if (!renderWorkerBuild.includes("../../src/render-presets.json"))
   fail("C++ render worker no longer consumes the shared render preset catalog");
