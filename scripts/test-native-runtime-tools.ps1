@@ -31,13 +31,15 @@ try {
   [IO.File]::WriteAllBytes((Join-Path $LuxCore 'oidn\OpenImageDenoise.dll'), [Text.Encoding]::UTF8.GetBytes('oidn fixture'))
   Set-Content (Join-Path $LuxCore 'LICENSE.txt') 'Apache-2.0 fixture' -Encoding UTF8
 
+  # Run from the workspace: Resolve-Path -Relative breaks when temp and checkout are on different drives
+  Push-Location $Workspace
   & $StageScript `
     -LlamaCpuRuntimeDirectory $LlamaCpu `
     -LlamaVulkanRuntimeDirectory $LlamaVulkan `
     -AiModel $Model `
     -ModelLicenseFile $ModelLicense `
     -RenderWorker $Render `
-    -RenderRuntimeDirectory (Resolve-Path -Relative $LuxCore) `
+    -RenderRuntimeDirectory '.\inputs\luxcore' `
     -RuntimeLicense 'MIT test fixture' `
     -RuntimeSource 'https://github.com/ggml-org/llama.cpp' `
     -RuntimeVersion 'test-version' `
@@ -55,6 +57,7 @@ try {
     -LuxCoreVersion '2.11.2' `
     -LuxCoreArchiveSha256 ('a' * 64) `
     -ResourceRoot $Resources
+  Pop-Location
 
   & $VerifyScript -RequireAi -RequireRender -ResourceRoot $Resources
 
