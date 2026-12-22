@@ -344,7 +344,9 @@ fn validate_recipe(value: &Value, depth: usize, points: &mut usize) -> Result<()
             }
             validate_recipe(source, depth + 1, points)?;
             let count = source["profile"].as_array().ok_or("Missing profile")?.len();
-            let corner = required(recipe, "corner")?.as_i64().ok_or("Expected integer corner")?;
+            let corner = required(recipe, "corner")?
+                .as_i64()
+                .ok_or("Expected integer corner")?;
             if count > 256 || corner < -1 || corner >= count as i64 {
                 return Err("Invalid exterior corner or profile exceeds 256 corners".into());
             }

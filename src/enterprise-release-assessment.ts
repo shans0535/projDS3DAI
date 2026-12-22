@@ -11,7 +11,10 @@ import {
   type QualificationReadiness,
   type SignatureVerifier,
 } from "./external-qualification";
-import { assessOperationalAssurance, type OperationalEvidence } from "./operational-assurance";
+import {
+  assessOperationalAssurance,
+  type OperationalEvidence,
+} from "./operational-assurance";
 import {
   assessCapabilities,
   type CapabilityEvidence,
@@ -19,7 +22,10 @@ import {
 } from "./product-capabilities";
 import { parseDesktopUpdatePolicy } from "./desktop-update-policy";
 import { verifyReleaseProvenance } from "./release-provenance";
-import { assessRuntimeReadiness, type RuntimeReadinessInput } from "./runtime-readiness";
+import {
+  assessRuntimeReadiness,
+  type RuntimeReadinessInput,
+} from "./runtime-readiness";
 
 export const ENTERPRISE_RELEASE_ASSESSMENT_VERSION = 1 as const;
 export type EnterpriseReleaseBlocker = {
@@ -96,7 +102,9 @@ export async function assessEnterpriseRelease(
     updatePolicy.minimumSupportedVersion !== input.productVersion ||
     input.externalEvidence.binding.version !== input.productVersion
   )
-    throw new Error("Enterprise release controls target different product versions");
+    throw new Error(
+      "Enterprise release controls target different product versions",
+    );
 
   const capabilities = assessCapabilities(
     input.capabilities,
@@ -122,15 +130,21 @@ export async function assessEnterpriseRelease(
     assessedAt,
     input.verifyExternalSignature,
   );
-  const externalById = new Map(external.gates.map((gate) => [gate.gateId, gate]));
+  const externalById = new Map(
+    external.gates.map((gate) => [gate.gateId, gate]),
+  );
   const profileGateIds = new Set(
     profile.entries.flatMap((entry) => entry.acceptedExternalGates),
   );
   if (
-    input.qualificationGates.some(({ required, gateId }) => required && !profileGateIds.has(gateId)) ||
+    input.qualificationGates.some(
+      ({ required, gateId }) => required && !profileGateIds.has(gateId),
+    ) ||
     [...profileGateIds].some((gateId) => !externalById.has(gateId))
   )
-    throw new Error("Launch profile and external qualification gates are inconsistent");
+    throw new Error(
+      "Launch profile and external qualification gates are inconsistent",
+    );
 
   const blockers: EnterpriseReleaseBlocker[] = [];
   for (const capability of capabilities)
@@ -149,14 +163,20 @@ export async function assessEnterpriseRelease(
         detail: `${entry.capabilityId}: ${entry.blockers.join(", ")}`,
       });
   if (!runtime.ready)
-    blockers.push({ control: "runtime", detail: "Required runtime capability is unavailable" });
+    blockers.push({
+      control: "runtime",
+      detail: "Required runtime capability is unavailable",
+    });
   if (!operations.ready)
     blockers.push({
       control: "operations",
       detail: `Missing or expired controls: ${[...operations.missing, ...operations.expired].join(", ")}`,
     });
   if (updatePolicy.signatureRequired !== true)
-    blockers.push({ control: "updates", detail: "Update signatures are not required" });
+    blockers.push({
+      control: "updates",
+      detail: "Update signatures are not required",
+    });
   if (!external.ready)
     blockers.push({
       control: "external-qualification",
@@ -168,7 +188,9 @@ export async function assessEnterpriseRelease(
 
   const controls = {
     capabilities: !blockers.some(({ control }) => control === "capabilities"),
-    launchProfile: !blockers.some(({ control }) => control === "launch-profile"),
+    launchProfile: !blockers.some(
+      ({ control }) => control === "launch-profile",
+    ),
     runtime: runtime.ready,
     operations: operations.ready,
     updates: updatePolicy.signatureRequired,
@@ -187,7 +209,8 @@ export async function assessEnterpriseRelease(
       provenance: provenance.identity,
     },
     blockers: blockers.sort(
-      (a, b) => a.control.localeCompare(b.control) || a.detail.localeCompare(b.detail),
+      (a, b) =>
+        a.control.localeCompare(b.control) || a.detail.localeCompare(b.detail),
     ),
   };
   return { ...base, identity: sha256CanonicalSync(base) };
