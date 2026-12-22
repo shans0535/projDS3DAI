@@ -1,3 +1,5 @@
 fixtures/openbim/ifc/minimal.ifc -text
 fixtures/openbim/**/*.json text eol=lf
 fixtures/reference-buildings/**/*.json text eol=lf
+# Hashed in lighting/catalog.json as CRLF; keep the bytes identical on every OS
+public/assets/visual/lighting/*.ies text eol=crlf
