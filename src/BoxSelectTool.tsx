@@ -151,6 +151,13 @@ export function BoxSelectTool({
         if (!next) {
           const id = scene.element(pointer, () => true);
           if (id || !adding) store.select(id, adding);
+          // As with Select, a click outside an open group or component ends it.
+          if (id || adding) return;
+          if (store.component) store.closeComponent();
+          else if (store.openGroup) {
+            store.setOpenGroup(null);
+            store.select(scene.element(pointer, () => true));
+          }
           return;
         }
         const ids = objectsInBox(

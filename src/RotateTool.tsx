@@ -220,7 +220,8 @@ export function RotateTool({ context }: { context: ToolContext }) {
         }
         repeater.forget();
         const { project, selectedIds, select } = useEditorStore.getState();
-        const accept = (id: string) => isMovable(project, id);
+        const reach = scene.reach();
+        const accept = (id: string) => isMovable(project, id) && reach(id);
         // Something already selected can turn around any point.
         const hit =
           scene.hits(pointer, accept)[0] ?? scene.snap(pointer, { accept });

@@ -525,6 +525,7 @@ export function useTool(
     let frame = 0;
     let latest: PointerEvent | null = null;
     let orbiting = false;
+    let pressed = false;
     const at = (event: PointerEvent): Pointer => [event.clientX, event.clientY];
     const flush = () => {
       cancelAnimationFrame(frame);
@@ -539,6 +540,7 @@ export function useTool(
         return;
       }
       flush();
+      pressed = true;
       orbiting = !handlers.down?.(at(event), event);
       if (!orbiting) event.stopPropagation();
     };
@@ -553,7 +555,9 @@ export function useTool(
       if (!frame) frame = requestAnimationFrame(flush);
     };
     const onUp = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      // A click in the size box or a panel is not a click on the model.
+      if (event.button !== 0 || !pressed) return;
+      pressed = false;
       flush();
       orbiting = false;
       handlers.up?.(at(event), event);
@@ -673,6 +677,8 @@ export function useEntry(options: {
           autoFocus
           data-typed={typed !== null}
           value={typed ?? value}
+          // Clicking in the box means editing it, so its value stops following.
+          onPointerDown={() => setTyped(typed ?? value)}
           onFocus={(event) => {
             if (typed === null) event.target.select();
           }}
