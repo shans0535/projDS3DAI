@@ -3466,7 +3466,10 @@ select:focus-visible {
 .template-library {
   width: min(1040px, 100%);
   max-height: min(760px, 92vh);
-  overflow: auto;
+  /* Only the templates scroll, so Create project stays in view. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid #161b21;
   border-radius: 12px;
   background: #171819;
@@ -3555,6 +3558,14 @@ select:focus-visible {
   color: #7eafc9;
   font-size: 11px;
   line-height: 1.5;
+}
+.template-library > * {
+  flex: none;
+}
+.template-library > .template-grid {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 .template-grid {
   display: grid;

@@ -17,6 +17,13 @@ if (
   throw new Error(
     "Every desktop window must enable WebView2 zoom gestures for viewport touchpad input",
   );
+// Models and the sky are fetched from the app itself.
+const connectSources =
+  configuration.app?.security?.csp?.["connect-src"]?.split(" ") ?? [];
+if (!connectSources.includes("'self'"))
+  throw new Error("The content security policy blocks packaged visual assets");
+if (!configuration.build?.beforeBundleCommand?.includes("geometry-bundle"))
+  throw new Error("Installers must be checked for the geometry engine");
 const requiredMappings = {
   "resources/geometry-occt/": "geometry-occt/",
   "resources/render/": "render/",

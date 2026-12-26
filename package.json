@@ -25,6 +25,7 @@
     "verify:foundations": "npm run verify:metadata && npm run test:reference-building",
     "verify:phase0": "npm run verify:contracts && npm run verify:foundations && npm run test:benchmarks",
     "compliance": "node scripts/verify-visual-assets.mjs && node scripts/generate-sbom.mjs && node scripts/verify-release-package.mjs",
+    "verify:geometry-bundle": "node scripts/verify-geometry-bundle.mjs",
     "verify:visual-assets": "node scripts/verify-visual-assets.mjs",
     "verify:release-package": "node scripts/verify-release-package.mjs",
     "stage:runtimes": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stage-native-runtimes.ps1",

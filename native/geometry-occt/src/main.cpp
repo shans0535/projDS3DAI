@@ -22,7 +22,7 @@
 #include <TopAbs_Orientation.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Edge.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
@@ -232,7 +232,7 @@ TopoDS_Shape buildRecipe(const json& recipe, const std::string& path, int depth)
     const auto shape = buildRecipe(source, path + "/source", depth + 1);
     const double height = source.at("height").get<double>();
     // Resolve using profile coordinates, independent of OCCT traversal order and hole edges.
-    TopTools_IndexedMapOfShape edges;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
     TopExp::MapShapes(shape, TopAbs_EDGE, edges);
     struct VerticalEdge { gp_Pnt base, top; TopoDS_Edge edge; };
     std::multimap<double, VerticalEdge> vertical;

@@ -35,7 +35,11 @@ import { cutSegments } from "./solid-faces";
 import { isCanvasTool, isFaceShape, TOOL_HINTS } from "./tool-hints";
 import type { ToolContext } from "./tool-kit";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
-import { isGeometryRuntimeUnavailable } from "./geometry-client";
+import {
+  GeometryEngineMissingError,
+  isGeometryEngineAbsent,
+  isGeometryRuntimeUnavailable,
+} from "./geometry-client";
 import type { Vec3, VisualizationLight } from "./model";
 import { createArchitecturalAssemblies } from "./architectural-assemblies";
 import { createPresentationContext } from "./presentation-context";
@@ -1713,7 +1717,8 @@ function ViewportView({
       const local =
         transient ||
         (!authoritativeMesh &&
-          evaluated?.status !== "error" &&
+          (evaluated?.status !== "error" ||
+            isGeometryEngineAbsent(evaluated.error)) &&
           solid.geometry.recipe.kind === "extrusion");
       const geometry = local
         ? extrusionGeometry(profile, holes, solid.height)
@@ -1784,7 +1789,8 @@ function ViewportView({
         const local =
           Boolean(profileEdit) ||
           (!authoritativeMesh &&
-            evaluated?.status !== "error" &&
+            (evaluated?.status !== "error" ||
+              isGeometryEngineAbsent(evaluated.error)) &&
             solid.geometry.recipe.kind === "extrusion");
         const geometry = local
           ? extrusionGeometry(profile, holes, solid.height)
@@ -3680,6 +3686,11 @@ function ViewportView({
     ({ state }) =>
       state.status === "error" && isGeometryRuntimeUnavailable(state.error),
   );
+  const geometryEngineMissing = failedGeometry.some(
+    ({ state }) =>
+      state.status === "error" &&
+      state.error instanceof GeometryEngineMissingError,
+  );
   const retryFailedGeometry = () => {
     for (const { identity } of failedGeometry)
       void evaluatedGeometryCache.retry(identity).catch(() => undefined);
@@ -4048,11 +4059,13 @@ function ViewportView({
               ×
             </button>
             <strong>
-              {geometryRuntimeUnavailable
-                ? "Desktop runtime required"
-                : failedGeometry.length
-                  ? `${failedGeometry.length} authoritative ${failedGeometry.length === 1 ? "solid" : "solids"} failed`
-                  : `Evaluating ${pendingGeometry.length} authoritative ${pendingGeometry.length === 1 ? "solid" : "solids"}…`}
+              {geometryEngineMissing
+                ? "Geometry engine missing"
+                : geometryRuntimeUnavailable
+                  ? "Desktop runtime required"
+                  : failedGeometry.length
+                    ? `${failedGeometry.length} authoritative ${failedGeometry.length === 1 ? "solid" : "solids"} failed`
+                    : `Evaluating ${pendingGeometry.length} authoritative ${pendingGeometry.length === 1 ? "solid" : "solids"}…`}
             </strong>
             {geometryRuntimeUnavailable ? (
               <span>
@@ -4062,12 +4075,12 @@ function ViewportView({
             ) : (
               failedGeometry[0]?.state.status === "error" && (
                 <span title={failedGeometry[0].state.error.message}>
-                  {failedGeometry[0].label}:{" "}
+                  {!geometryEngineMissing && `${failedGeometry[0].label}: `}
                   {failedGeometry[0].state.error.message}
                 </span>
               )
             )}
-            {failedGeometry.length > 0 && !geometryRuntimeUnavailable && (
+            {!geometryEngineMissing && !geometryRuntimeUnavailable && (
               <button type="button" onClick={retryFailedGeometry}>
                 Retry OCCT
               </button>
