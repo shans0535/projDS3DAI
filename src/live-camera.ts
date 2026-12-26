@@ -1,3 +1,4 @@
+import { withoutStandIns } from "./component-session";
 import type { Project, Vec3 } from "./model";
 
 export type LiveViewportCamera = {
@@ -14,17 +15,19 @@ export const liveViewportCamera: { current: LiveViewportCamera | null } = {
 const sameVec = (left: Vec3, right: Vec3) =>
   left[0] === right[0] && left[1] === right[1] && left[2] === right[2];
 
-export function projectWithLiveCamera(project: Project): Project {
+/** The project as it should be saved or exported right now. */
+export function projectWithLiveCamera(current: Project): Project {
+  const project = withoutStandIns(current);
   const live = liveViewportCamera.current;
   if (!live || live.id !== project.visualization.activeCameraId) return project;
-  const current = project.visualization.cameras.find(
+  const camera = project.visualization.cameras.find(
     (camera) => camera.id === live.id,
   );
   if (
-    !current ||
-    (current.fieldOfView === live.fieldOfView &&
-      sameVec(current.position, live.position) &&
-      sameVec(current.target, live.target))
+    !camera ||
+    (camera.fieldOfView === live.fieldOfView &&
+      sameVec(camera.position, live.position) &&
+      sameVec(camera.target, live.target))
   )
     return project;
   return {

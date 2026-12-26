@@ -1,3 +1,14 @@
+import {
+  closeSession,
+  hasStandIns,
+  insideSession,
+  instanceSolids,
+  openSession,
+  syncSession,
+  withoutStandIns,
+  type ComponentSession,
+} from "./component-session";
+import { bake, translation, withRecipe } from "./solid-ops";
 import { edgeIdentity, type EdgePreview } from "./solid-edit";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
 import { planWallEdit, type WallEdit } from "./wall-edit";
@@ -164,6 +175,15 @@ type EditorState = {
   setTool: (tool: EditorTool) => void;
   select: (id: string | null, additive?: boolean) => void;
   selectAll: () => void;
+  /** Runs one undoable edit; returning null leaves the project alone. */
+  applyEdit: (change: (project: Project) => ProjectEdit | null) => boolean;
+  /** The component opened for editing, or null. */
+  component: ComponentSession | null;
+  openComponent: (instanceId: string) => boolean;
+  closeComponent: () => void;
+  /** The ready-made model waiting to be placed. */
+  placing: ComponentDefinition | null;
+  startPlacing: (definition: ComponentDefinition) => void;
   replaceProject: (project: Project) => void;
   replaceProjectUndoable: (project: Project) => void;
   setActiveLevel: (id: string) => void;
@@ -367,6 +387,7 @@ type EditorState = {
   undo: () => void;
   redo: () => void;
 };
+export type ProjectEdit = { project: Project; selectedIds?: string[] };
 function normalized(
   project: Project,
   previousRooms = project.rooms,
@@ -436,12 +457,27 @@ const commit = (
 ) => ({
   project: finalizeProjectChange(
     state.project,
-    normalized(project, state.project.rooms, state.project.walls),
+    normalized(
+      state.component ? syncSession(project, state.component) : project,
+      state.project.rooms,
+      state.project.walls,
+    ),
     clock,
   ),
   history: [...state.history, state.project].slice(-50),
   future: [],
 });
+/** A past state, which may lie before or after a component was open. */
+const restored = (state: EditorState, target: Project) => {
+  const open = state.component && hasStandIns(target);
+  return {
+    project: finalizeProjectChange(
+      state.project,
+      open ? target : withoutStandIns(target),
+    ),
+    component: open ? state.component : null,
+  };
+};
 const withTerrainPoints = (
   project: Project,
   terrainPoints: TerrainPoint[],
@@ -502,7 +538,7 @@ function removeIds(project: Project, ids: Set<string>) {
     ),
   });
 }
-function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
+export function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
   // Walls, slabs, stairs, grids and notes belong to a level and never leave it.
   const flat: Vec3 = [delta[0], 0, delta[2]];
   return {
@@ -830,7 +866,7 @@ function duplicateIds(
 }
 
 /** Copies objects by a distance, with the doors and windows of copied walls. */
-function copyIds(project: Project, ids: Set<string>, delta: Vec3) {
+export function copyIds(project: Project, ids: Set<string>, delta: Vec3) {
   const openings = project.openings.filter(
     (item) => ids.has(item.id) && !ids.has(item.hostWallId),
   );
@@ -882,10 +918,62 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeTool: "select",
   history: [],
   future: [],
+  component: null,
+  placing: null,
   setTool: (activeTool) => set({ activeTool }),
+  startPlacing: (placing) => set({ placing, activeTool: "place" }),
+  openComponent: (instanceId) => {
+    const state = get();
+    const opened = openSession(
+      state.component
+        ? closeSession(state.project, state.component)
+        : state.project,
+      instanceId,
+    );
+    if (!opened) return false;
+    set({
+      project: opened.project,
+      component: opened.session,
+      activeTool: "select",
+      selectedId: null,
+      selectedIds: [],
+    });
+    return true;
+  },
+  closeComponent: () =>
+    set((state) => {
+      if (!state.component) return state;
+      const { instanceId } = state.component;
+      const project = closeSession(state.project, state.component);
+      const kept = project.componentInstances.some(
+        (item) => item.id === instanceId,
+      );
+      return {
+        project,
+        component: null,
+        selectedId: kept ? instanceId : null,
+        selectedIds: kept ? [instanceId] : [],
+      };
+    }),
+  applyEdit: (change) => {
+    let applied = false;
+    set((state) => {
+      const edit = change(state.project);
+      if (!edit) return state;
+      applied = true;
+      const selectedIds = edit.selectedIds ?? state.selectedIds;
+      return {
+        ...commit(state, edit.project),
+        selectedIds,
+        selectedId: selectedIds[selectedIds.length - 1] ?? null,
+      };
+    });
+    return applied;
+  },
   select: (id, additive = false) =>
     set((state) => {
       if (!id) return { selectedId: null, selectedIds: [] };
+      if (!insideSession(state.component, state.project, id)) return state;
       if (!additive) return { selectedId: id, selectedIds: [id] };
       const exists = state.selectedIds.includes(id);
       const selectedIds = exists
@@ -898,7 +986,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   selectAll: () =>
     set((state) => {
-      const selectedIds = [...editorEntityRegistry(state.project).ids];
+      const selectedIds = editorEntityRegistry(state.project).ids.filter((id) =>
+        insideSession(state.component, state.project, id),
+      );
       return {
         selectedIds,
         selectedId: selectedIds[selectedIds.length - 1] ?? null,
@@ -907,6 +997,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   replaceProject: (project) => {
     const restored = prepareProjectDocument(project);
     set({
+      component: null,
       project: normalized(restored, restored.rooms, restored.walls),
       selectedId: null,
       selectedIds: [],
@@ -2362,28 +2453,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           Math.max(...points.map((point) => point[2]))) /
           2,
       ];
+      const toOrigin = translation([-origin[0], -origin[1], -origin[2]]);
       const definition: ComponentDefinition = {
         id: crypto.randomUUID(),
         name: `Component ${state.project.componentDefinitions.length + 1}`,
-        solids: solids.map(({ id, name, profile, holes, height, material }) =>
-          synchronizeExtrusionGeometry({
-            id,
-            name,
-            profile: profile.map((point) => [
-              point[0] - origin[0],
-              point[1],
-              point[2] - origin[2],
-            ]),
-            holes: holes.map((hole) =>
-              hole.map((point) => [
-                point[0] - origin[0],
-                point[1],
-                point[2] - origin[2],
-              ]),
-            ),
-            height,
-            material,
-          }),
+        solids: solids.map(({ levelId: _level, ...solid }) =>
+          withRecipe(solid, bake(solid.geometry.recipe, toOrigin)),
         ),
       };
       const instance: ComponentInstance = {
@@ -2444,39 +2519,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         (item) => item.id === instance?.definitionId,
       );
       if (!instance || !definition) return state;
-      const cosine = Math.cos(instance.rotation);
-      const sine = Math.sin(instance.rotation);
-      const solids: DirectSolid[] = definition.solids.map((solid) => {
-        const id = crypto.randomUUID();
-        return synchronizeExtrusionGeometry({
-          ...solid,
-          geometry: undefined,
-          id,
-          name: `${solid.name} exploded`,
-          profile: solid.profile.map((point) => {
-            const x = point[0] * instance.scale[0];
-            const z = point[2] * instance.scale[2];
-            return [
-              instance.position[0] + x * cosine + z * sine,
-              0,
-              instance.position[2] - x * sine + z * cosine,
-            ];
-          }),
-          holes: solid.holes.map((hole) =>
-            hole.map((point) => {
-              const x = point[0] * instance.scale[0];
-              const z = point[2] * instance.scale[2];
-              return [
-                instance.position[0] + x * cosine + z * sine,
-                0,
-                instance.position[2] - x * sine + z * cosine,
-              ];
-            }),
-          ),
-          height: solid.height * instance.scale[1],
-          levelId: instance.levelId,
-        });
-      });
+      const solids = instanceSolids(state.project, instance).map((solid) => ({
+        ...solid,
+        name: `${solid.name} exploded`,
+      }));
       const project = pruneDefinitions({
         ...state.project,
         directSolids: [...state.project.directSolids, ...solids],
@@ -2669,7 +2715,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const previous = state.history[state.history.length - 1];
       return previous
         ? {
-            project: finalizeProjectChange(state.project, previous),
+            ...restored(state, previous),
             history: state.history.slice(0, -1),
             future: [state.project, ...state.future],
             selectedId: null,
@@ -2682,7 +2728,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const next = state.future[0];
       return next
         ? {
-            project: finalizeProjectChange(state.project, next),
+            ...restored(state, next),
             history: [...state.history, state.project],
             future: state.future.slice(1),
             selectedId: null,

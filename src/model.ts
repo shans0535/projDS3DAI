@@ -1212,6 +1212,9 @@ export type EditorTool =
   | "move"
   | "rotate"
   | "scale"
+  | "followMe"
+  | "sectionPlane"
+  | "place"
   | "dimension"
   | "text"
   | "section";
