@@ -86,6 +86,7 @@ import {
   validateRoadCorridor,
   type RoadGradingPreview,
 } from "./road-corridor";
+import { openingSlide } from "./move-tool";
 
 const now = () => new Date().toISOString();
 const translated = (point: Vec3, delta: Vec3): Vec3 => [
@@ -103,13 +104,22 @@ const translatedSolid = (solid: DirectSolid, delta: Vec3): DirectSolid => {
   };
   if (solid.geometry.recipe.kind === "extrusion")
     return synchronizeExtrusionGeometry(moved);
-  const recipe: GeometryRecipe = {
-    kind: "transform",
-    source: structuredClone(solid.geometry.recipe),
-    translation: delta,
-    rotationY: 0,
-    scale: [1, 1, 1],
-  };
+  // Translation is applied last, so repeated moves merge instead of nesting
+  // toward the geometry kernel's recipe depth limit.
+  const source = solid.geometry.recipe;
+  const recipe: GeometryRecipe =
+    source.kind === "transform"
+      ? {
+          ...structuredClone(source),
+          translation: translated(source.translation, delta),
+        }
+      : {
+          kind: "transform",
+          source: structuredClone(source),
+          translation: delta,
+          rotationY: 0,
+          scale: [1, 1, 1],
+        };
   return {
     ...moved,
     geometry: {
@@ -331,6 +341,7 @@ type EditorState = {
   deleteSelection: () => void;
   duplicateSelection: () => void;
   moveSelection: (delta: Vec3) => void;
+  copySelection: (delta: Vec3) => void;
   createComponentFromSelection: () => void;
   duplicateComponentInstance: (id: string) => void;
   explodeComponentInstance: (id: string) => void;
@@ -492,14 +503,16 @@ function removeIds(project: Project, ids: Set<string>) {
   });
 }
 function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
+  // Walls, slabs, stairs, grids and notes belong to a level and never leave it.
+  const flat: Vec3 = [delta[0], 0, delta[2]];
   return {
     ...project,
     walls: project.walls.map((item) =>
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
           }
         : item,
     ),
@@ -507,8 +520,8 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
           }
         : item,
     ),
@@ -516,8 +529,9 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
+            baseElevation: item.baseElevation + delta[1],
           }
         : item,
     ),
@@ -525,20 +539,26 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
           }
         : item,
     ),
     openings: project.openings.map((item) =>
-      ids.has(item.id) ? { ...item, offset: item.offset + delta[0] } : item,
+      ids.has(item.id) && !ids.has(item.hostWallId)
+        ? {
+            ...item,
+            offset:
+              item.offset + openingSlide(project, item.id, delta).distance,
+          }
+        : item,
     ),
     grids: project.grids.map((item) =>
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
           }
         : item,
     ),
@@ -551,8 +571,9 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
+            elevation: item.elevation + delta[1],
           }
         : item,
     ),
@@ -568,34 +589,37 @@ function moveIds(project: Project, ids: Set<string>, delta: Vec3) {
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
           }
         : item,
     ),
     annotations: project.annotations.map((item) =>
       ids.has(item.id)
-        ? { ...item, position: translated(item.position, delta) }
+        ? { ...item, position: translated(item.position, flat) }
         : item,
     ),
     roomTags: project.roomTags.map((item) =>
       ids.has(item.id)
-        ? { ...item, position: translated(item.position, delta) }
+        ? { ...item, position: translated(item.position, flat) }
         : item,
     ),
     sectionCallouts: project.sectionCallouts.map((item) =>
       ids.has(item.id)
         ? {
             ...item,
-            start: translated(item.start, delta),
-            end: translated(item.end, delta),
+            start: translated(item.start, flat),
+            end: translated(item.end, flat),
           }
         : item,
     ),
   };
 }
-function duplicateIds(project: Project, ids: Set<string>) {
-  const delta: Vec3 = [0.5, 0, 0.5];
+function duplicateIds(
+  project: Project,
+  ids: Set<string>,
+  delta: Vec3 = [0.5, 0, 0.5],
+) {
   const created: string[] = [];
   const walls = [...project.walls],
     slabs = [...project.slabs],
@@ -802,6 +826,52 @@ function duplicateIds(project: Project, ids: Set<string>) {
         annotations.some((item) => item.id === id) ||
         sectionCallouts.some((item) => item.id === id),
     ),
+  };
+}
+
+/** Copies objects by a distance, with the doors and windows of copied walls. */
+function copyIds(project: Project, ids: Set<string>, delta: Vec3) {
+  const openings = project.openings.filter(
+    (item) => ids.has(item.id) && !ids.has(item.hostWallId),
+  );
+  const openingIds = new Set(project.openings.map((item) => item.id));
+  const placed = duplicateIds(
+    project,
+    new Set([...ids].filter((id) => !openingIds.has(id))),
+    [0, 0, 0],
+  );
+  const moved = moveIds(placed.project, new Set(placed.created), delta);
+  const newWalls = moved.walls.slice(project.walls.length);
+  const hosted = project.walls
+    .filter((wall) => ids.has(wall.id))
+    .flatMap((wall, index) =>
+      project.openings
+        .filter((item) => item.hostWallId === wall.id)
+        .map((item) => ({
+          ...item,
+          id: crypto.randomUUID(),
+          name: `${item.name} copy`,
+          hostWallId: newWalls[index].id,
+        })),
+    );
+  const slid = openings.map((item) => ({
+    ...item,
+    id: crypto.randomUUID(),
+    name: `${item.name} copy`,
+    offset: item.offset + openingSlide(project, item.id, delta).distance,
+  }));
+  const next = constrainOpenings(moved.walls, [
+    ...project.openings,
+    ...hosted,
+    ...slid,
+  ]);
+  const kept = new Set(next.map((item) => item.id));
+  return {
+    project: { ...moved, openings: next },
+    created: [
+      ...placed.created,
+      ...slid.filter((item) => kept.has(item.id)).map((item) => item.id),
+    ],
   };
 }
 
@@ -2239,6 +2309,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   duplicateSelection: () =>
     set((state) => {
       const result = duplicateIds(state.project, new Set(state.selectedIds));
+      return result.created.length
+        ? {
+            ...commit(state, result.project),
+            selectedIds: result.created,
+            selectedId: result.created[result.created.length - 1],
+          }
+        : state;
+    }),
+  copySelection: (delta) =>
+    set((state) => {
+      const result = copyIds(state.project, new Set(state.selectedIds), delta);
       return result.created.length
         ? {
             ...commit(state, result.project),

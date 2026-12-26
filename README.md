@@ -50,6 +50,19 @@ Rebuild and stage the desktop geometry worker with `scripts/build-geometry-occt.
 
 One treatment applies to the vertical exterior edges of a direct extrusion with up to 256 profile corners. Interior holes remain untreated. Transformed, compound and boolean results are outside this editor. Restore the extrusion before changing its profile or height. Profile-based drawings and snapping still use the original polygon.
 
+### Moving and copying
+
+Choose **Move** (M), then drag an object, or click it and click again where it should go. This works in 3D, Plan and Section.
+
+| Key | Effect |
+| --- | --- |
+| Right / Left / Up arrow | Lock to the red axis, the green axis or vertical. Press again to unlock, or press Down |
+| Ctrl | Switch between moving and copying. Copied walls keep their doors and windows |
+| A distance, then Enter | Place at an exact distance, such as `1.5`, `1500mm` or `4ft` |
+| Escape | Cancel |
+
+Solids, components, columns, beams and roofs move in any direction. Walls, slabs, stairs, grids and notes stay on their level. A door or window slides along its wall. Dimension now uses Y as its shortcut.
+
 ### Wall editing
 
 In **Design → Plan** or **3D**, use Select to pick an active-level wall in the viewport or model tree. Choose **Edit wall**. For two-wall operations, Shift-select the reference second or choose it in the panel. The cyan lines and points show proposed centerlines and endpoints. Enter measurements such as `1250mm` or `4ft`. **Apply** commits the edit in one undo step. **Cancel** or Escape dismisses the preview.

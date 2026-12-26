@@ -21,6 +21,7 @@ import {
   type SnapMode,
   type DraftAxis,
 } from "./geometry";
+import { MOVE_START_HINT, MoveTool } from "./MoveTool";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
 import { isGeometryRuntimeUnavailable } from "./geometry-client";
 import type { Vec3, VisualizationLight } from "./model";
@@ -1567,7 +1568,9 @@ function ViewportView({
           [column.width, column.height, column.depth],
           [
             column.position[0],
-            elevationFor(column.levelId) + column.height / 2,
+            elevationFor(column.levelId) +
+              column.position[1] +
+              column.height / 2,
             column.position[2],
           ],
           0,
@@ -1744,6 +1747,8 @@ function ViewportView({
         viewMode === "plan" && solid.levelId !== project.activeLevelId;
       if (transient) mesh.rotation.x = -Math.PI / 2;
       mesh.position.y = elevationFor(solid.levelId);
+      // Evaluated meshes already include the profile's height above the level.
+      if (!authoritativeMesh) mesh.position.y += solid.profile[0]?.[1] ?? 0;
       if (!transient && !authoritativeMesh) {
         mesh.position.x =
           profile.reduce((sum, point) => sum + point[0], 0) / profile.length;
@@ -2129,6 +2134,7 @@ function ViewportView({
               : null;
           const profile = preview?.profile ?? solid.profile;
           const holes = preview?.holes ?? solid.holes;
+          const base = solid.profile[0]?.[1] ?? 0;
           const height =
             pushPullPreview?.id === solid.id
               ? pushPullPreview.height
@@ -2136,7 +2142,7 @@ function ViewportView({
           addProfileHandles(
             group,
             profile,
-            elevationFor(solid.levelId) + height + 0.06,
+            elevationFor(solid.levelId) + base + height + 0.06,
             { kind: "direct", id: solid.id, solidId: solid.id },
             preview?.valid ?? true,
           );
@@ -2144,7 +2150,7 @@ function ViewportView({
             addProfileHandles(
               group,
               hole,
-              elevationFor(solid.levelId) + height + 0.07,
+              elevationFor(solid.levelId) + base + height + 0.07,
               {
                 kind: "direct",
                 id: solid.id,
@@ -2456,6 +2462,7 @@ function ViewportView({
       } else preview.add(line, marker);
     };
     const processPointerMove = (event: PointerEvent) => {
+      if (activeTool === "move") return;
       if (explore || navigationMode === "walk" || navigationMode === "fly")
         return;
       if (profileEditRef.current && activeTool === "profileEdit") {
@@ -2660,7 +2667,7 @@ function ViewportView({
       renderPreview(drawStartRef.current, result.point, result.mode);
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || activeTool === "move") return;
       if (explore || navigationMode === "walk" || navigationMode === "fly")
         return;
       wallPointer.current = null;
@@ -2808,8 +2815,8 @@ function ViewportView({
           id: solid.id,
           startHeight: solid.height,
           baseElevation:
-            project.levels.find((level) => level.id === solid.levelId)
-              ?.elevation ?? 0,
+            (project.levels.find((level) => level.id === solid.levelId)
+              ?.elevation ?? 0) + (solid.profile[0]?.[1] ?? 0),
           startClientY: event.clientY,
         };
         setPushPullPreview({ id: solid.id, height: solid.height });
@@ -2911,7 +2918,7 @@ function ViewportView({
           );
           const elevation = solid
             ? (project.levels.find((level) => level.id === solid.levelId)
-                ?.elevation ?? 0)
+                ?.elevation ?? 0) + (solid.profile[0]?.[1] ?? 0)
             : 0;
           const topElevation = solid ? elevation + solid.height : 0;
           const hitTopFace =
@@ -3001,7 +3008,7 @@ function ViewportView({
           );
           const elevation = solid
             ? (project.levels.find((level) => level.id === solid.levelId)
-                ?.elevation ?? 0)
+                ?.elevation ?? 0) + (solid.profile[0]?.[1] ?? 0)
             : 0;
           const topElevation = solid ? elevation + solid.height : 0;
           const hitTopFace =
@@ -3410,43 +3417,45 @@ function ViewportView({
           ? "Walk · drag to look · W/A/S/D to move · Escape to exit"
           : navigationMode === "fly"
             ? "Fly · drag to look · W/A/S/D to move · Q/E to change height · Escape to exit"
-            : activeTool === "door" || activeTool === "window"
-              ? `Click a wall to place a ${activeTool}`
-              : activeTool === "cutOpening"
-                ? "Click a standalone solid top face, then draw a rectangular opening"
-                : activeTool === "polygonOpening"
-                  ? "Click a standalone solid top face, add vertices, and close the polygon"
-                  : activeTool === "pushPull"
-                    ? "Drag a generic solid face vertically to push / pull"
-                    : activeTool === "profileEdit"
-                      ? "Select a solid or component, then drag a profile vertex or edge"
-                      : activeTool === "rotate" || activeTool === "scale"
-                        ? `Drag a component instance horizontally to ${activeTool}`
-                        : activeTool === "line" || activeTool === "freehand"
-                          ? "Click connected points and close on the first point"
-                          : activeTool === "wall" ||
-                              activeTool === "slab" ||
-                              activeTool === "roof" ||
-                              activeTool === "stair" ||
-                              activeTool === "grid" ||
-                              activeTool === "beam" ||
-                              activeTool === "rectangle" ||
-                              activeTool === "circle" ||
-                              activeTool === "arc" ||
-                              activeTool === "dimension" ||
-                              activeTool === "section"
-                            ? `Click on the grid to begin a ${activeTool}`
-                            : activeTool === "column"
-                              ? "Click a grid intersection or point to place a column"
-                              : activeTool === "text"
-                                ? "Click in Plan view to place a text annotation"
-                                : viewMode === "plan"
-                                  ? "Plan editing · drag selected geometry to move"
-                                  : viewMode === "section"
-                                    ? "Orthographic section · adjust the X cut plane"
-                                    : navigationMode === "pan"
-                                      ? "Pan mode · drag on the touchpad to move the view · pinch to zoom"
-                                      : "Orbit mode · drag on the touchpad to rotate · pinch to zoom",
+            : activeTool === "move"
+              ? MOVE_START_HINT
+              : activeTool === "door" || activeTool === "window"
+                ? `Click a wall to place a ${activeTool}`
+                : activeTool === "cutOpening"
+                  ? "Click a standalone solid top face, then draw a rectangular opening"
+                  : activeTool === "polygonOpening"
+                    ? "Click a standalone solid top face, add vertices, and close the polygon"
+                    : activeTool === "pushPull"
+                      ? "Drag a generic solid face vertically to push / pull"
+                      : activeTool === "profileEdit"
+                        ? "Select a solid or component, then drag a profile vertex or edge"
+                        : activeTool === "rotate" || activeTool === "scale"
+                          ? `Drag a component instance horizontally to ${activeTool}`
+                          : activeTool === "line" || activeTool === "freehand"
+                            ? "Click connected points and close on the first point"
+                            : activeTool === "wall" ||
+                                activeTool === "slab" ||
+                                activeTool === "roof" ||
+                                activeTool === "stair" ||
+                                activeTool === "grid" ||
+                                activeTool === "beam" ||
+                                activeTool === "rectangle" ||
+                                activeTool === "circle" ||
+                                activeTool === "arc" ||
+                                activeTool === "dimension" ||
+                                activeTool === "section"
+                              ? `Click on the grid to begin a ${activeTool}`
+                              : activeTool === "column"
+                                ? "Click a grid intersection or point to place a column"
+                                : activeTool === "text"
+                                  ? "Click in Plan view to place a text annotation"
+                                  : viewMode === "plan"
+                                    ? "Plan editing · drag selected geometry to move"
+                                    : viewMode === "section"
+                                      ? "Orthographic section · adjust the X cut plane"
+                                      : navigationMode === "pan"
+                                        ? "Pan mode · drag on the touchpad to move the view · pinch to zoom"
+                                        : "Orbit mode · drag on the touchpad to rotate · pinch to zoom",
     );
   }, [
     activeTool,
@@ -3680,6 +3689,24 @@ function ViewportView({
             reference={selectedIds[1]}
             overlay={wallOverlay.current}
             needsFrame={needsFrame}
+          />
+        )}
+      {activeTool === "move" &&
+        !explore &&
+        navigationMode !== "walk" &&
+        navigationMode !== "fly" && (
+          <MoveTool
+            key={viewMode}
+            host={hostRef}
+            camera={cameraRef}
+            controls={controlsRef}
+            controlsEnabled={orbitControlsEnabledRef}
+            model={modelGroupRef}
+            overlay={wallOverlay}
+            needsFrame={needsFrame}
+            plane={viewMode === "section" ? "section" : "ground"}
+            step={snapStep}
+            setHint={setHint}
           />
         )}
       {activeTool === "wall" && !explore && (

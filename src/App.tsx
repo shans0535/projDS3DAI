@@ -43,6 +43,7 @@ import {
   Spline,
   PenLine,
   Pentagon,
+  Move,
   MoveUp,
   SquareDashed,
   Columns2,
@@ -291,6 +292,7 @@ const tools: {
   key: string;
 }[] = [
   { id: "select", label: "Select", icon: MousePointer2, key: "V" },
+  { id: "move", label: "Move", icon: Move, key: "M" },
   { id: "wall", label: "Wall", icon: BrickWall, key: "W" },
   { id: "slab", label: "Slab", icon: Box, key: "S" },
   { id: "roof", label: "Roof", icon: Warehouse, key: "R" },
@@ -316,7 +318,7 @@ const tools: {
   { id: "profileEdit", label: "Edit profile", icon: SquareDashed, key: "E" },
   { id: "rotate", label: "Rotate component", icon: RotateCw, key: "O" },
   { id: "scale", label: "Scale component", icon: Scaling, key: "X" },
-  { id: "dimension", label: "Dimension", icon: UnfoldHorizontal, key: "M" },
+  { id: "dimension", label: "Dimension", icon: UnfoldHorizontal, key: "Y" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
 ];
@@ -2184,35 +2186,37 @@ function App() {
   const activeWorkspaceCommand = workspaceCommand(activeWorkspace);
 
   const toolInstruction =
-    activeTool === "door" || activeTool === "window"
-      ? `Click a wall to host a ${activeTool}`
-      : activeTool === "cutOpening"
-        ? "Click a standalone solid top face, then draw a rectangular cut-through opening"
-        : activeTool === "polygonOpening"
-          ? "Click a standalone solid top face, add vertices, and close on the first point"
-          : activeTool === "pushPull"
-            ? "Drag a generic solid face vertically to extrude"
-            : activeTool === "profileEdit"
-              ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
-              : activeTool === "rotate" || activeTool === "scale"
-                ? `Drag a component instance horizontally to ${activeTool}`
-                : activeTool === "line"
-                  ? "Click connected points and close on the first point to create a face"
-                  : activeTool === "wall" ||
-                      activeTool === "slab" ||
-                      activeTool === "roof" ||
-                      activeTool === "stair" ||
-                      activeTool === "grid" ||
-                      activeTool === "beam" ||
-                      activeTool === "rectangle" ||
-                      activeTool === "dimension" ||
-                      activeTool === "section"
-                    ? `Click two points to create a ${activeTool}`
-                    : activeTool === "column"
-                      ? "Click a grid intersection or point to place a column"
-                      : activeTool === "text"
-                        ? "Click in Plan view to place an annotation"
-                        : "Select an element or choose a modeling tool";
+    activeTool === "move"
+      ? "Click or drag an object to move it · arrow keys lock an axis · Ctrl copies"
+      : activeTool === "door" || activeTool === "window"
+        ? `Click a wall to host a ${activeTool}`
+        : activeTool === "cutOpening"
+          ? "Click a standalone solid top face, then draw a rectangular cut-through opening"
+          : activeTool === "polygonOpening"
+            ? "Click a standalone solid top face, add vertices, and close on the first point"
+            : activeTool === "pushPull"
+              ? "Drag a generic solid face vertically to extrude"
+              : activeTool === "profileEdit"
+                ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
+                : activeTool === "rotate" || activeTool === "scale"
+                  ? `Drag a component instance horizontally to ${activeTool}`
+                  : activeTool === "line"
+                    ? "Click connected points and close on the first point to create a face"
+                    : activeTool === "wall" ||
+                        activeTool === "slab" ||
+                        activeTool === "roof" ||
+                        activeTool === "stair" ||
+                        activeTool === "grid" ||
+                        activeTool === "beam" ||
+                        activeTool === "rectangle" ||
+                        activeTool === "dimension" ||
+                        activeTool === "section"
+                      ? `Click two points to create a ${activeTool}`
+                      : activeTool === "column"
+                        ? "Click a grid intersection or point to place a column"
+                        : activeTool === "text"
+                          ? "Click in Plan view to place an annotation"
+                          : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">

@@ -136,8 +136,8 @@ export function createAnalyticalModel(project: Project): AnalyticalModel {
   const members: AnalyticalModel["members"] = [];
   project.columns.forEach((column) => {
     const levelElevation =
-      project.levels.find((level) => level.id === column.levelId)?.elevation ??
-      0;
+      (project.levels.find((level) => level.id === column.levelId)?.elevation ??
+        0) + column.position[1];
     const base = `${column.id}-base`,
       top = `${column.id}-top`;
     nodes.push(

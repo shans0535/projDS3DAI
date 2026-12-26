@@ -1209,6 +1209,7 @@ export type EditorTool =
   | "profileEdit"
   | "cutOpening"
   | "polygonOpening"
+  | "move"
   | "rotate"
   | "scale"
   | "dimension"

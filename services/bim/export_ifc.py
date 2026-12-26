@@ -238,7 +238,8 @@ def add_proxy(model, body, storeys, project_id, item, kind, property_sets, class
         representation.Items = tuple(item for rep in representations for item in rep.Items)
         for extra in representations[1:]:
             model.remove(extra)
-    position = item.get("position", [0, 0, 0])
+    # A direct solid keeps its height above the level in its flat profile.
+    position = item.get("position") or [0, 0 if definition else item["profile"][0][1], 0]
     scale = item.get("scale", [1, 1, 1])
     if definition and scale != [1, 1, 1]:
         raise ValueError(f"Component instance {item.get('id')} requires unsupported non-unit scale")
@@ -546,7 +547,7 @@ def export_project(input_path: Path, output_path: Path) -> None:
             model,
             column,
             representation,
-            placement(item["position"][0], item["position"][2], storey.Elevation),
+            placement(item["position"][0], item["position"][2], storey.Elevation + item["position"][1]),
             storey,
         )
 
