@@ -1567,3 +1567,9 @@ describe("editor command history", () => {
     ).toEqual(names);
   });
 });
+
+it("marks every opened project as a new document", () => {
+  const { documentId, project, replaceProject } = useEditorStore.getState();
+  replaceProject(project);
+  expect(useEditorStore.getState().documentId).toBe(documentId + 1);
+});

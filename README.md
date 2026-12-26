@@ -291,4 +291,6 @@ The console also reviews strict local runtime-probe bundles for OCCT geometry, L
 
 ## Commercial distribution
 
+Tauri stops before creating a Windows installer if the geometry engine is not staged. On a new machine, run `scripts/setup-geometry-occt.ps1`, `scripts/build-geometry-occt.ps1` and `scripts/stage-geometry-occt.ps1` first. If the app is started without the engine, it opens, says so and shows plain shapes only.
+
 Before a production package, run the strict runtime preflight, real-binary smoke test, `npm run compliance`, and `npm run tauri -- build`. CI uses fixture smoke tests and cannot replace the strict preflight or real-binary gate. Compliance generates `src-tauri/resources/compliance/sbom.cdx.json` and bundles the third-party register. The pinned model is recorded as an optional external SBOM component, while its license and verification metadata remain bundled. Optional runtime and asset licenses must be reviewed for the exact release. No model weights are bundled by default. The offline starter material maps and sky-only Farm Field HDRI are pinned Poly Haven CC0 assets with per-file provenance in `public/assets/visual/provenance.json`.

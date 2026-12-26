@@ -420,6 +420,7 @@ function App() {
     setTool,
     select,
     replaceProject,
+    documentId,
     replaceProjectUndoable,
     setActiveLevel,
     updateVisualizationCamera,
@@ -635,6 +636,7 @@ function App() {
   const [startupComplete, setStartupComplete] = useState(false);
   const [rendererAvailable, setRendererAvailable] = useState(false);
   const [rendererMessage, setRendererMessage] = useState("Checking renderer…");
+  const [geometryStatus, setGeometryStatus] = useState("Desktop only");
   const [bimAvailable, setBimAvailable] = useState(false);
   const [bimMessage, setBimMessage] = useState("Checking IFC exporter…");
   const [dwgCapabilities, setDwgCapabilities] =
@@ -1476,6 +1478,11 @@ function App() {
         setRendererMessage(capabilities.message);
       })
       .catch((error) => setRendererMessage(String(error)));
+    invoke<{ available: boolean; message: string }>("geometry_capabilities")
+      .then(({ available }) =>
+        setGeometryStatus(available ? "Native" : "Missing"),
+      )
+      .catch(() => setGeometryStatus("Unavailable"));
     invoke<{ available: boolean; message: string }>("bim_capabilities")
       .then((capabilities) => {
         setBimAvailable(capabilities.available);
@@ -2485,6 +2492,8 @@ function App() {
               }
             >
               <ProductionWorkspace
+                // Drafts belong to one project, so another one starts afresh.
+                key={documentId}
                 project={project}
                 replaceProjectUndoable={replaceProjectUndoable}
                 initialTab={productionTab}
@@ -4048,7 +4057,7 @@ function App() {
             <b>{visualAssetProblems.length ? "Issues" : "Ready"}</b>
           </span>
           <span>
-            OCCT geometry <b>{isTauriRuntime() ? "Native" : "Desktop only"}</b>
+            OCCT geometry <b>{geometryStatus}</b>
           </span>
           <span>
             LuxCore rendering{" "}

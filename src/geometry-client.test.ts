@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   evaluateGeometry,
   GeometryRuntimeUnavailableError,
+  isGeometryEngineAbsent,
   isGeometryRuntimeUnavailable,
   isTauriRuntime,
 } from "./geometry-client";
@@ -12,6 +13,7 @@ const runtime = globalThis as typeof globalThis & Record<string, unknown>;
 
 afterEach(() => {
   delete runtime[tauriInternals];
+  vi.unstubAllGlobals();
 });
 
 describe("geometry runtime detection", () => {
@@ -33,6 +35,37 @@ describe("geometry runtime detection", () => {
       name: "GeometryRuntimeUnavailableError",
       code: "GEOMETRY_RUNTIME_UNAVAILABLE",
     });
+  });
+
+  it("tells a missing engine apart from a failed shape", async () => {
+    const invoke = vi.fn();
+    Object.defineProperty(runtime, tauriInternals, {
+      configurable: true,
+      value: { invoke },
+    });
+    vi.stubGlobal("window", runtime);
+    const recipe = extrusionRecipe(
+      [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 0, 1],
+      ],
+      [],
+      1,
+    );
+    const failure = (reason: string) => {
+      invoke.mockRejectedValueOnce(reason);
+      return evaluateGeometry("body-1", "hash", recipe).catch(
+        (error: unknown) => error,
+      );
+    };
+    const missing = await failure("GEOMETRY_ENGINE_MISSING");
+    expect(missing).toMatchObject({ name: "GeometryEngineMissingError" });
+    expect(isGeometryEngineAbsent(missing)).toBe(true);
+    expect(isGeometryRuntimeUnavailable(missing)).toBe(false);
+    const failed = await failure("OCCT geometry error invalid_recipe");
+    expect(failed).toBe("OCCT geometry error invalid_recipe");
+    expect(isGeometryEngineAbsent(failed)).toBe(false);
   });
 
   it("uses deterministic hashes for bounded revolve recipes", () => {

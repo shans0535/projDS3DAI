@@ -212,6 +212,8 @@ type EditorState = {
   /** The ready-made model waiting to be placed. */
   placing: ComponentDefinition | null;
   startPlacing: (definition: ComponentDefinition) => void;
+  /** Changes whenever another project is opened, even the same one again. */
+  documentId: number;
   replaceProject: (project: Project) => void;
   replaceProjectUndoable: (project: Project) => void;
   setActiveLevel: (id: string) => void;
@@ -1158,9 +1160,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedId: selectedIds[selectedIds.length - 1] ?? null,
       };
     }),
+  documentId: 0,
   replaceProject: (project) => {
     const restored = prepareProjectDocument(project);
     set({
+      documentId: get().documentId + 1,
       component: null,
       openGroup: null,
       project: normalized(restored, restored.rooms, restored.walls),
