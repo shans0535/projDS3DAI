@@ -160,10 +160,49 @@ const validOpenings = (wall: Wall, openings: HostedOpening[]) => {
     .sort((left, right) => left.offset - right.offset);
 };
 
+/**
+ * How much longer to draw each end of a wall so that walls meeting at a
+ * gentle bend, such as the pieces of a curved wall, leave no gap outside.
+ */
+const wallBends = (walls: Wall[]) => {
+  const ends = new Map<
+    string,
+    { wall: Wall; at: 0 | 1; x: number; z: number }[]
+  >();
+  for (const wall of walls) {
+    const x = wall.end[0] - wall.start[0];
+    const z = wall.end[2] - wall.start[2];
+    const length = Math.hypot(x, z) || 1;
+    ([0, 1] as const).forEach((at) => {
+      const point = at ? wall.end : wall.start;
+      const key = `${wall.levelId}/${point[0].toFixed(4)}/${point[2].toFixed(4)}`;
+      const out = at ? 1 : -1;
+      ends.set(key, [
+        ...(ends.get(key) ?? []),
+        { wall, at, x: (x / length) * out, z: (z / length) * out },
+      ]);
+    });
+  }
+  const bends = new Map<string, [number, number]>();
+  for (const meeting of ends.values()) {
+    if (meeting.length !== 2) continue;
+    const [a, b] = meeting;
+    const angle = Math.acos(Math.min(1, Math.max(-1, -a.x * b.x - a.z * b.z)));
+    if (angle < 0.001 || angle > 0.6) continue;
+    for (const { wall, at } of meeting) {
+      const extra = bends.get(wall.id) ?? [0, 0];
+      extra[at] = (wall.thickness / 2) * Math.tan(angle / 2);
+      bends.set(wall.id, extra);
+    }
+  }
+  return bends;
+};
+
 const wallAssembly = (
   project: Pick<Project, "levels" | "bimTypes" | "openings">,
   wall: Wall,
   lod: ArchitecturalLod,
+  [before, after]: [number, number] = [0, 0],
 ): ArchitecturalPart[] => {
   const dx = wall.end[0] - wall.start[0];
   const dz = wall.end[2] - wall.start[2];
@@ -192,7 +231,7 @@ const wallAssembly = (
       {
         name: "Interior finish",
         thickness: wall.thickness * 0.14,
-        material: "plaster",
+        material: wall.interiorMaterial ?? "plaster",
       },
     ]),
     wall.thickness,
@@ -203,7 +242,7 @@ const wallAssembly = (
   for (const [layerIndex, layer] of layers.entries()) {
     const layerOffset = layerCursor + layer.thickness / 2;
     layerCursor += layer.thickness;
-    let cursor = 0;
+    let cursor = -before;
     const addSegment = (
       from: number,
       to: number,
@@ -244,7 +283,7 @@ const wallAssembly = (
       );
       cursor = Math.max(cursor, right);
     });
-    addSegment(cursor, length, 0, wall.height, "end");
+    addSegment(cursor, length + after, 0, wall.height, "end");
   }
 
   for (const opening of openings) {
@@ -527,7 +566,8 @@ const slabAssembly = (
       [width, finish, depth],
       [centerX, elevation - finish / 2, centerZ],
       0,
-      slab.material === "timber" ? "timber" : "stone-tile",
+      slab.finishMaterial ??
+        (slab.material === "timber" ? "timber" : "stone-tile"),
     ),
   ];
   if (lod === "render") {
@@ -896,9 +936,14 @@ export const createArchitecturalAssemblies = (
     "levels" | "bimTypes" | "openings" | "walls" | "slabs" | "roofs" | "stairs"
   >,
   lod: ArchitecturalLod,
-): ArchitecturalPart[] => [
-  ...project.walls.flatMap((wall) => wallAssembly(project, wall, lod)),
-  ...project.slabs.flatMap((slab) => slabAssembly(project, slab, lod)),
-  ...project.roofs.flatMap((roof) => roofAssembly(project, roof, lod)),
-  ...project.stairs.flatMap((stair) => stairAssembly(project, stair, lod)),
-];
+): ArchitecturalPart[] => {
+  const bends = wallBends(project.walls);
+  return [
+    ...project.walls.flatMap((wall) =>
+      wallAssembly(project, wall, lod, bends.get(wall.id)),
+    ),
+    ...project.slabs.flatMap((slab) => slabAssembly(project, slab, lod)),
+    ...project.roofs.flatMap((roof) => roofAssembly(project, roof, lod)),
+    ...project.stairs.flatMap((stair) => stairAssembly(project, stair, lod)),
+  ];
+};

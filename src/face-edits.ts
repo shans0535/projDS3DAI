@@ -17,7 +17,9 @@ import {
   withRecipe,
   type FaceLoop,
 } from "./solid-ops";
-import type { ProjectEdit } from "./store";
+import { groupIds } from "./organise";
+import { arcPoints } from "./shape-outlines";
+import { newWall, useEditorStore, type ProjectEdit } from "./store";
 
 const elevationOf = (project: Project, levelId: string) =>
   project.levels.find((level) => level.id === levelId)?.elevation ?? 0;
@@ -169,6 +171,7 @@ export function extrudeOnFace(
   outline: Vec3[],
   normal: Vec3,
   depth: number,
+  holes: Vec3[][] = [],
 ): ProjectEdit {
   const host = project.directSolids.find((item) => item.id === id);
   if (host) {
@@ -185,6 +188,9 @@ export function extrudeOnFace(
                   outline.map((point) => add(point, [0, drop, 0])),
                   normal,
                   depth,
+                  holes.map((ring) =>
+                    ring.map((point) => add(point, [0, drop, 0])),
+                  ),
                 ),
               )
             : item,
@@ -193,7 +199,11 @@ export function extrudeOnFace(
       selectedIds: [id],
     };
   }
-  if (depth < 0) return cutOpening(project, id, outline, normal);
+  if (depth < 0) {
+    if (holes.length)
+      throw new Error("Only free-form solids can have a border cut in");
+    return cutOpening(project, id, outline, normal);
+  }
   const owner = [
     project.walls,
     project.slabs,
@@ -211,7 +221,7 @@ export function extrudeOnFace(
     `Solid ${project.directSolids.length + 1}`,
     prismRecipe({
       profile: outline.map((point) => add(point, [0, drop, 0])),
-      holes: [],
+      holes: holes.map((ring) => ring.map((point) => add(point, [0, drop, 0]))),
       vector: times(normal, depth),
     }),
     levelId,
@@ -286,5 +296,46 @@ function cutOpening(
   return {
     project: { ...project, openings: [...project.openings, opening] },
     selectedIds: [opening.id],
+  };
+}
+
+/** A run of short walls along an arc, grouped so they move as one. */
+export function curvedWall(
+  project: Project,
+  start: Vec3,
+  end: Vec3,
+  bulge: number,
+): ProjectEdit {
+  const flat = ([x, , z]: Vec3): Vec3 => [x, 0, z];
+  const points = arcPoints(
+    flat(start),
+    flat(end),
+    bulge,
+    [0, 1, 0],
+    (angle, radius) =>
+      // Pieces turn about 10° each but stay long enough to be walls.
+      Math.max(
+        2,
+        Math.min(Math.ceil(angle / 0.18), Math.floor((angle * radius) / 0.3)),
+      ),
+  );
+  const walls = points.slice(1).map((point, at) => ({
+    ...newWall(project, points[at], point),
+    name: `Curved wall ${project.walls.length + 1} · ${at + 1}`,
+  }));
+  if (
+    walls.some(
+      ({ start: [x, , z], end: [toX, , toZ] }) =>
+        Math.hypot(toX - x, toZ - z) < 0.25,
+    )
+  )
+    throw new Error("That curve is too small for walls");
+  const selectedIds = walls.map(({ id }) => id);
+  const placed = { ...project, walls: [...project.walls, ...walls] };
+  return {
+    project:
+      groupIds(placed, selectedIds, useEditorStore.getState().openGroup) ??
+      placed,
+    selectedIds,
   };
 }

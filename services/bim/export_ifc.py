@@ -20,6 +20,7 @@ import ifcopenshell.api.root
 import ifcopenshell.api.spatial
 import ifcopenshell.api.type
 import ifcopenshell.api.unit
+import ifcopenshell.util.unit
 
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
 MAX_PRODUCTS = 100_000
@@ -230,9 +231,18 @@ def add_proxy(model, body, storeys, project_id, item, kind, property_sets, class
                     or any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in point)):
                 raise ValueError(f"{kind} {item.get('id')} has invalid profile coordinates")
             points.append((float(point[0]), float(point[2])))
-        representations.append(ifcopenshell.api.geometry.add_slab_representation(
+        part = ifcopenshell.api.geometry.add_slab_representation(
             model, context=body, depth=float(height), polyline=points
-        ))
+        )
+        if definition and float(profile[0][1]):
+            # A component part keeps its own height above the component.
+            lift = float(profile[0][1]) / ifcopenshell.util.unit.calculate_unit_scale(model)
+            for extrusion in part.Items:
+                extrusion.Position = model.create_entity(
+                    "IfcAxis2Placement3D",
+                    Location=model.create_entity("IfcCartesianPoint", Coordinates=(0.0, 0.0, lift)),
+                )
+        representations.append(part)
     representation = representations[0]
     if len(representations) > 1:
         representation.Items = tuple(item for rep in representations for item in rep.Items)

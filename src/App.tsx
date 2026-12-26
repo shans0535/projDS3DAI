@@ -57,6 +57,12 @@ import {
   RotateCw,
   Route,
   Slice,
+  Eraser,
+  Frame,
+  Group,
+  Hexagon,
+  PaintBucket,
+  SquareDashedMousePointer,
   Scaling,
   Trash2,
   Home,
@@ -192,11 +198,9 @@ import type { RoadGradingPreview } from "./road-corridor";
 import { ExplorePanel } from "./ExplorePanel";
 import { createExploreStops } from "./explore";
 import { MATERIAL_CATALOG } from "./materials";
-import {
-  createRenderScene,
-  createRenderSessionId,
-  type RenderQuality,
-} from "./render-scene";
+import type { RenderQuality } from "./render-scene";
+import { groupMembers, hiddenIds } from "./organise";
+import { SelectionActions } from "./SelectionActions";
 import {
   createRenderJob,
   loadRenderHistory,
@@ -300,6 +304,12 @@ const tools: {
   key: string;
 }[] = [
   { id: "select", label: "Select", icon: MousePointer2, key: "V" },
+  {
+    id: "boxSelect",
+    label: "Box select",
+    icon: SquareDashedMousePointer,
+    key: "⇧V",
+  },
   { id: "move", label: "Move", icon: Move, key: "M" },
   { id: "wall", label: "Wall", icon: BrickWall, key: "W" },
   { id: "slab", label: "Slab", icon: Box, key: "S" },
@@ -313,7 +323,8 @@ const tools: {
   { id: "line", label: "Line / Face", icon: Pencil, key: "L" },
   { id: "rectangle", label: "Rectangle", icon: RectangleHorizontal, key: "Q" },
   { id: "circle", label: "Circle", icon: Circle, key: "I" },
-  { id: "arc", label: "Semicircular face", icon: Spline, key: "U" },
+  { id: "polygon", label: "Polygon", icon: Hexagon, key: "⇧G" },
+  { id: "arc", label: "Arc", icon: Spline, key: "U" },
   { id: "freehand", label: "Freehand face", icon: PenLine, key: "F" },
   { id: "cutOpening", label: "Cut opening", icon: SquareStack, key: "H" },
   {
@@ -323,10 +334,14 @@ const tools: {
     key: "J",
   },
   { id: "pushPull", label: "Push / Pull", icon: MoveUp, key: "P" },
+  { id: "offset", label: "Offset", icon: Frame, key: "⇧F" },
   { id: "profileEdit", label: "Edit profile", icon: SquareDashed, key: "E" },
   { id: "followMe", label: "Follow Me", icon: Route, key: "" },
   { id: "rotate", label: "Rotate", icon: RotateCw, key: "O" },
   { id: "scale", label: "Scale", icon: Scaling, key: "X" },
+  { id: "eraser", label: "Eraser", icon: Eraser, key: "⇧E" },
+  { id: "paint", label: "Paint", icon: PaintBucket, key: "⇧B" },
+  { id: "tape", label: "Tape measure", icon: Ruler, key: "⇧T" },
   { id: "dimension", label: "Dimension", icon: UnfoldHorizontal, key: "Y" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
@@ -446,6 +461,9 @@ function App() {
     explodeComponentInstance,
     transformComponentInstances,
     openComponent,
+    paint,
+    setPaint,
+    selectMany,
     applyTransaction,
     selectAll,
     undo,
@@ -1939,7 +1957,7 @@ function App() {
       setOperation({ tone: "error", message: rendererMessage });
       return;
     }
-    const jobId = createRenderSessionId();
+    const jobId = crypto.randomUUID();
     setRenderHistory((jobs) =>
       prependRenderJob(jobs, createRenderJob(jobId, project.id, quality)),
     );
@@ -1968,7 +1986,9 @@ function App() {
         fallbackReason: string | null;
       }>("render_scene", {
         sceneJson: JSON.stringify(
-          await createRenderScene(
+          await (
+            await import("./render-scene")
+          ).createRenderScene(
             projectWithLiveCamera(project),
             quality,
             undefined,
@@ -2092,7 +2112,8 @@ function App() {
       )
         return;
       const tool = tools.find(
-        (item) => item.key.toLowerCase() === event.key.toLowerCase(),
+        (item) =>
+          item.key === `${event.shiftKey ? "⇧" : ""}${event.key.toUpperCase()}`,
       );
       if (tool && !event.ctrlKey && !event.metaKey && !event.altKey)
         setTool(tool.id);
@@ -2129,10 +2150,18 @@ function App() {
         selectAll();
       }
       if (event.key === "Escape") {
-        const { activeTool, component, closeComponent, selectedId } =
-          useEditorStore.getState();
-        if (component && activeTool === "select" && !selectedId)
-          closeComponent();
+        const {
+          activeTool,
+          component,
+          closeComponent,
+          openGroup,
+          selectedId,
+          setOpenGroup,
+        } = useEditorStore.getState();
+        if (activeTool === "select" && !selectedId) {
+          if (component) closeComponent();
+          else if (openGroup) setOpenGroup(null);
+        }
         select(null);
         setTool("select");
       }
@@ -2154,6 +2183,12 @@ function App() {
     setTool,
     undo,
   ]);
+
+  useEffect(() => {
+    if (activeTool !== "paint") return;
+    setShowModelStructure(true);
+    setProjectPanelTab("materials");
+  }, [activeTool]);
 
   const elementCount =
     project.walls.length +
@@ -2592,23 +2627,22 @@ function App() {
                   </span>
                   {Object.values(MATERIAL_CATALOG).map((material) => (
                     <button
-                      className="material-card"
+                      className={`material-card ${activeTool === "paint" && paint === material.id ? "active" : ""}`}
                       key={material.id}
                       title={
-                        selectedEntity
+                        selectedEntity && activeTool !== "paint"
                           ? `Apply ${material.label} to ${selectedEntity.name}`
-                          : material.label
+                          : `Paint with ${material.label}`
                       }
-                      disabled={
-                        !selectedEntity || !("material" in selectedEntity)
-                      }
-                      onClick={() =>
-                        selectedEntity &&
-                        "material" in selectedEntity &&
-                        updateEntity(selectedEntity.id, {
-                          material: material.id as Material,
-                        })
-                      }
+                      onClick={() => {
+                        setPaint(material.id);
+                        if (activeTool === "paint") return;
+                        if (selectedEntity && "material" in selectedEntity)
+                          updateEntity(selectedEntity.id, {
+                            material: material.id as Material,
+                          });
+                        else setTool("paint");
+                      }}
                     >
                       <span
                         className={`material-chip material-chip-${material.id}`}
@@ -2698,6 +2732,35 @@ function App() {
                         Delete
                       </button>
                     </div>
+                    {(project.authoring.groups ?? [])
+                      .filter((item) => modelMatches(item.name))
+                      .map((item) => {
+                        const members = groupMembers(project, item.id);
+                        return (
+                          <TreeItem
+                            key={item.id}
+                            id={item.id}
+                            name={item.name}
+                            detail={`Group · ${members.length}`}
+                            selectedIds={
+                              members.every((id) => selectedIds.includes(id))
+                                ? [item.id]
+                                : []
+                            }
+                            icon={<Group size={14} />}
+                            onSelect={(_id, additive) =>
+                              additive &&
+                              members.every((id) => selectedIds.includes(id))
+                                ? selectMany(
+                                    selectedIds.filter(
+                                      (id) => !members.includes(id),
+                                    ),
+                                  )
+                                : selectMany(members, additive)
+                            }
+                          />
+                        );
+                      })}
                     {project.walls
                       .filter(
                         (item) =>
@@ -3294,6 +3357,7 @@ function App() {
                         {item.label}
                       </button>
                     ))}
+                <SelectionActions />
                 {selectedId && (
                   <>
                     {project.componentInstances.some(
@@ -6974,16 +7038,17 @@ function TreeItem({
   icon: React.ReactNode;
   onSelect: (id: string, additive?: boolean) => void;
 }) {
+  const hidden = useEditorStore((state) => hiddenIds(state.project).has(id));
   return (
     <button
-      className={`tree-row object ${selectedIds.includes(id) ? "selected" : ""}`}
+      className={`tree-row object ${selectedIds.includes(id) ? "selected" : ""} ${hidden ? "is-hidden" : ""}`}
       onClick={(event) =>
         onSelect(id, event.ctrlKey || event.metaKey || event.shiftKey)
       }
     >
       {icon}
       <span>{name}</span>
-      <small>{detail}</small>
+      <small>{hidden ? "hidden" : detail}</small>
     </button>
   );
 }

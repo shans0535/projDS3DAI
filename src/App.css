@@ -491,7 +491,7 @@ button {
 .tool-group {
   display: grid;
   grid-template-columns: repeat(2, 36px);
-  gap: 3px;
+  gap: 1px 3px;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -503,7 +503,7 @@ button {
 }
 .tool-button {
   width: 36px;
-  height: 36px;
+  height: 31px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -786,7 +786,7 @@ select:focus-visible {
   flex: none;
   border-radius: 4px;
   border: 1px solid #161b21;
-  background: linear-gradient(135deg, #6c6257, #25292b);
+  background: linear-gradient(135deg, #fff2, #0004);
 }
 .resource-swatch.environment {
   background: linear-gradient(145deg, #8da7b4, #d5a66d 55%, #414b3b);
@@ -907,6 +907,9 @@ select:focus-visible {
   flex: 1;
 }
 .tree-row small {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font: 400 11px var(--mono);
   color: #95a2b2;
 }
@@ -1544,6 +1547,32 @@ select:focus-visible {
   border-radius: 4px;
   color: var(--paper);
   font-size: 12px;
+}
+.component-banner input {
+  width: 130px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--paper);
+  padding: 3px 6px;
+  font: inherit;
+}
+.selection-box {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border: 1px solid #4f8fe6;
+  background: #4f8fe61f;
+}
+.selection-box.touching {
+  border: 1px dashed #58b368;
+  background: #58b3681f;
+}
+.tree-row.is-hidden {
+  opacity: 0.5;
+}
+.material-card.active {
+  border-color: var(--accent);
 }
 .component-banner button,
 .section-cut-actions button,
@@ -4973,12 +5002,9 @@ kbd {
   .tool-rail {
     padding-block: 6px;
   }
-  .tool-group {
-    gap: 2px;
-  }
   .tool-button {
     width: 34px;
-    height: 34px;
+    height: 28px;
   }
 }
 

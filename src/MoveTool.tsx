@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import * as THREE from "three";
 import { runEdit } from "./commit-edit";
+import { copyRepeater } from "./copy-repeat";
 import type { Vec3 } from "./model";
 import {
   canMoveVertically,
@@ -44,10 +45,12 @@ type Session = {
 export function MoveTool({ context }: { context: ToolContext }) {
   const { setHint, step, viewMode } = context;
   const finish = useRef<(length?: number) => void>(() => undefined);
+  const repeat = useRef<ReturnType<typeof copyRepeater> | null>(null);
   const { node, api } = useEntry({
     label: "Move distance with optional unit",
     units: "m, cm, mm, ft or in",
     submit: (text) => {
+      if (repeat.current?.open()) return repeat.current.submit(text);
       if (text === null) return finish.current();
       const size = signedLength(text);
       if (size !== null) finish.current(size);
@@ -57,6 +60,7 @@ export function MoveTool({ context }: { context: ToolContext }) {
 
   useTool(context, (scene) => {
     let session: Session | null = null;
+    const repeater = (repeat.current = copyRepeater(api, setHint));
     const plane = viewMode === "section" ? "section" : "ground";
     const end = (hint: string) => {
       scene.restore();
@@ -158,7 +162,18 @@ export function MoveTool({ context }: { context: ToolContext }) {
         },
         setHint,
         copy ? "Copy placed" : "Moved",
-      );
+      ).then((applied) => {
+        if (applied && copy)
+          repeater.remember(
+            (project, share) =>
+              copyIds(
+                project,
+                ids,
+                delta.map((value) => value * share) as Vec3,
+              ),
+            ids.size,
+          );
+      });
     };
     finish.current = commit;
 
@@ -170,8 +185,10 @@ export function MoveTool({ context }: { context: ToolContext }) {
           commit();
           return true;
         }
+        repeater.forget();
         const { project, selectedIds, select } = useEditorStore.getState();
-        const accept = (id: string) => isMovable(project, id);
+        const reach = scene.reach();
+        const accept = (id: string) => isMovable(project, id) && reach(id);
         const hit = scene.hits(pointer, accept)[0];
         // A highlighted corner can be grabbed from just outside the object.
         const near = hit ?? scene.snap(pointer, { accept });
@@ -199,9 +216,12 @@ export function MoveTool({ context }: { context: ToolContext }) {
       move: (pointer) => {
         if (!session) {
           const { project } = useEditorStore.getState();
+          const reach = scene.reach();
           scene.clear();
           scene.cue(
-            scene.snap(pointer, { accept: (id) => isMovable(project, id) }),
+            scene.snap(pointer, {
+              accept: (id) => isMovable(project, id) && reach(id),
+            }),
           );
           return;
         }
@@ -214,8 +234,9 @@ export function MoveTool({ context }: { context: ToolContext }) {
         if (session && travelled(pointer, session.downAt) > DRAG_PIXELS)
           commit();
       },
+      active: () => session !== null,
       key: (event) => {
-        if (!session) return false;
+        if (!session) return repeater.key(event);
         if (event.key === "Escape") {
           end(TOOL_HINTS.move);
           return true;
@@ -243,11 +264,7 @@ export function MoveTool({ context }: { context: ToolContext }) {
           track();
           return true;
         }
-        return (
-          event.key === "Delete" ||
-          ((event.ctrlKey || event.metaKey) &&
-            ["z", "y", "d", "a"].includes(event.key.toLowerCase()))
-        );
+        return false;
       },
       stop: () => api.hide(),
     };

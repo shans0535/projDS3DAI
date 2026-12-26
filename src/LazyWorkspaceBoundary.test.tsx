@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LazyWorkspaceBoundary } from "./LazyWorkspaceBoundary";
+
+// Test files share one page, so nothing may be left behind.
+afterEach(cleanup);
 
 function Broken(): never {
   throw new Error("chunk unavailable");

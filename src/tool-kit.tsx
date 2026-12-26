@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import { insideSession } from "./component-session";
+import { insideSession, reachable } from "./component-session";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
 import type { Vec3 } from "./model";
 import { MOVE_AXES, type MoveAxis } from "./move-tool";
@@ -9,6 +9,7 @@ import {
   elementIdOf,
   SNAP_COLORS,
   snapToAxis,
+  snapToGuides,
   snapToScene,
   type SceneSnap,
   type SnapView,
@@ -78,6 +79,7 @@ export class ToolScene {
   private readonly raycaster = new THREE.Raycaster();
   private readonly shifted = new Map<THREE.Object3D, THREE.Matrix4>();
   private readonly ghosts = new THREE.Group();
+  private readonly tints = new THREE.Group();
   constructor(readonly context: ToolContext) {}
 
   private rect() {
@@ -104,9 +106,17 @@ export class ToolScene {
     );
     return this.raycaster.ray.clone();
   }
-  meshes(accept: (id: string) => boolean = () => true) {
+  /** Objects a tool may change: inside the open component or group, if any. */
+  reach() {
+    return reachable(useEditorStore.getState());
+  }
+  /** `around` adds what surrounds an open group, which can be snapped to. */
+  meshes(accept: (id: string) => boolean = () => true, around = false) {
     const found: THREE.Mesh[] = [];
     const { component, project } = useEditorStore.getState();
+    const allowed = around
+      ? (id: string) => insideSession(component, project, id)
+      : this.reach();
     for (const child of this.context.model.current.children)
       child.traverse((object) => {
         if (
@@ -117,18 +127,77 @@ export class ToolScene {
         )
           return;
         const id = elementIdOf(object);
-        if (id && insideSession(component, project, id) && accept(id))
-          found.push(object);
+        if (id && allowed(id) && accept(id)) found.push(object);
       });
     return found;
   }
-  hits(pointer: Pointer, accept?: (id: string) => boolean) {
+  hits(pointer: Pointer, accept?: (id: string) => boolean, around = false) {
     this.ray(pointer);
     const planes = this.context.cuts();
     return this.raycaster
-      .intersectObjects(this.meshes(accept), false)
+      .intersectObjects(this.meshes(accept, around), false)
       .filter((hit) => !isCutAway(planes, tuple(hit.point)))
       .map((hit) => ({ ...hit, id: elementIdOf(hit.object)! }));
+  }
+  /** Like hits, but also finds grid lines, dimensions and notes. */
+  element(pointer: Pointer, accept: (id: string) => boolean) {
+    const front = this.hits(pointer, accept)[0];
+    const view = this.view(pointer);
+    const at = new THREE.Vector2(...view.pointer);
+    const reach = front ? front.distance * 1.01 + 0.1 : Infinity;
+    const allowed = this.reach();
+    for (const object of this.context.model.current.children) {
+      const id = object.userData.elementId as string | undefined;
+      if (
+        !id ||
+        object.userData.selectionOverlay ||
+        !allowed(id) ||
+        !accept(id)
+      )
+        continue;
+      if (object instanceof THREE.Sprite) {
+        if (this.raycaster.intersectObject(object, false).length) return id;
+        continue;
+      }
+      if (!(object instanceof THREE.Line)) continue;
+      const position = object.geometry.getAttribute("position");
+      const points = Array.from({ length: position.count }, (_, index) =>
+        new THREE.Vector3()
+          .fromBufferAttribute(position, index)
+          .applyMatrix4(object.matrixWorld),
+      );
+      const flat = points.map((point) => this.screen(point));
+      for (let index = 1; index < points.length; index += 1) {
+        const [a, b] = [flat[index - 1], flat[index]];
+        if (!a || !b) continue;
+        const span = b.clone().sub(a);
+        const share = THREE.MathUtils.clamp(
+          at.clone().sub(a).dot(span) / Math.max(span.lengthSq(), 1e-6),
+          0,
+          1,
+        );
+        const point = points[index - 1].clone().lerp(points[index], share);
+        if (
+          a.addScaledVector(span, share).distanceTo(at) < 6 &&
+          view.ray.origin.distanceTo(point) <= reach
+        )
+          return id;
+      }
+    }
+    return front?.id ?? null;
+  }
+  /** Where a point lands on the canvas, or null when it is behind. */
+  screen(point: THREE.Vector3) {
+    const camera = this.context.camera.current!;
+    // Behind a perspective camera, projecting would mirror the point.
+    const depth = point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    if (depth >= 0) return null;
+    const { width, height } = this.rect();
+    const flat = point.clone().project(camera);
+    return new THREE.Vector2(
+      ((flat.x + 1) / 2) * width,
+      ((1 - flat.y) / 2) * height,
+    );
   }
   face(pointer: Pointer, accept?: (id: string) => boolean): PickedFace | null {
     const hit = this.hits(pointer, accept)[0];
@@ -177,14 +246,60 @@ export class ToolScene {
     pointer: Pointer,
     options: { accept?: (id: string) => boolean } = {},
   ): SceneSnap | null {
-    const front = this.hits(pointer, options.accept)[0];
+    const front = this.hits(pointer, options.accept, true)[0];
     const planes = this.context.cuts();
-    return snapToScene(
-      this.view(pointer),
-      this.meshes(options.accept),
+    const view = this.view(pointer);
+    const shown = (point: THREE.Vector3) => !isCutAway(planes, tuple(point));
+    const found = snapToScene(
+      view,
+      this.meshes(options.accept, true),
       front ?? null,
-      (point) => !isCutAway(planes, tuple(point)),
+      shown,
     );
+    const reach = front ? front.distance * 1.004 + 0.02 : Infinity;
+    return snapToGuides(
+      view,
+      useEditorStore.getState().project.authoring.guides ?? [],
+      found,
+      (point) => shown(point) && view.ray.origin.distanceTo(point) <= reach,
+    );
+  }
+  /** Any guide under the pointer, for tools that work on guides. */
+  guide(pointer: Pointer) {
+    const view = this.view(pointer);
+    const guides = useEditorStore.getState().project.authoring.guides ?? [];
+    return guides.find((guide) => snapToGuides(view, [guide], null));
+  }
+  /**
+   * The point a free pointer means: a snap, a face, an axis through the
+   * anchor, or the level plane through it.
+   */
+  locate(pointer: Pointer, anchor: THREE.Vector3 | null) {
+    const snap = this.snap(pointer);
+    if (snap && snap.kind !== "face") return { point: snap.point, snap };
+    const { viewMode, step } = this.context;
+    if (anchor) {
+      const guide = this.axis(pointer, anchor, ["x", "y", "z"]);
+      if (guide) {
+        const size = guide.point.clone().sub(anchor);
+        const reach = roundTo(size.length(), Math.min(step, 0.05));
+        return {
+          point: anchor.clone().add(size.setLength(reach)),
+          snap: null,
+          axis: guide.axis,
+        };
+      }
+    }
+    if (snap) return { point: snap.point, snap };
+    const { level } = useEditorStore.getState().project;
+    const point = this.onPlane(
+      pointer,
+      anchor ?? new THREE.Vector3(0, level.elevation, 0),
+      viewMode === "section"
+        ? new THREE.Vector3(1, 0, 0)
+        : new THREE.Vector3(0, 1, 0),
+    );
+    return point && { point, snap: null };
   }
   axis(pointer: Pointer, anchor: THREE.Vector3, axes: MoveAxis[]) {
     return snapToAxis(this.view(pointer), anchor, axes);
@@ -338,7 +453,38 @@ export class ToolScene {
       }
     this.redraw();
   }
+  /** Colours objects without touching their own materials. */
+  tint(ids: ReadonlySet<string>, color: number) {
+    this.untint();
+    const { model } = this.context;
+    if (!ids.size) return;
+    const material = new THREE.MeshBasicMaterial({
+      color,
+      opacity: 0.55,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    for (const mesh of this.meshes((id) => ids.has(id))) {
+      const copy = new THREE.Mesh(mesh.geometry, material);
+      copy.matrixAutoUpdate = false;
+      copy.matrix.copy(mesh.matrixWorld);
+      this.tints.add(copy);
+    }
+    model.current.parent?.add(this.tints);
+    this.redraw();
+  }
+  private untint() {
+    // The geometry belongs to the model; only the shared colour is ours.
+    const first = this.tints.children[0] as THREE.Mesh | undefined;
+    (first?.material as THREE.Material | undefined)?.dispose();
+    this.tints.clear();
+    this.tints.removeFromParent();
+    this.redraw();
+  }
   restore() {
+    this.untint();
     // Ghosts share geometry and materials with the model, so only detach.
     this.ghosts.clear();
     this.ghosts.removeFromParent();
@@ -359,6 +505,8 @@ export type ToolHandlers = {
   up?: (pointer: Pointer, event: PointerEvent) => void;
   /** Return true when the key was used. */
   key?: (event: KeyboardEvent) => boolean | void;
+  /** True while Escape would cancel something that is under way. */
+  active?: () => boolean;
   stop?: () => void;
 };
 
@@ -377,6 +525,7 @@ export function useTool(
     let frame = 0;
     let latest: PointerEvent | null = null;
     let orbiting = false;
+    let pressed = false;
     const at = (event: PointerEvent): Pointer => [event.clientX, event.clientY];
     const flush = () => {
       cancelAnimationFrame(frame);
@@ -391,6 +540,7 @@ export function useTool(
         return;
       }
       flush();
+      pressed = true;
       orbiting = !handlers.down?.(at(event), event);
       if (!orbiting) event.stopPropagation();
     };
@@ -405,7 +555,9 @@ export function useTool(
       if (!frame) frame = requestAnimationFrame(flush);
     };
     const onUp = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      // A click in the size box or a panel is not a click on the model.
+      if (event.button !== 0 || !pressed) return;
+      pressed = false;
       flush();
       orbiting = false;
       handlers.up?.(at(event), event);
@@ -416,9 +568,42 @@ export function useTool(
         "input, select, textarea, [contenteditable], [role=dialog]",
       );
       if (field && !field.closest(".measurement-entry")) return;
-      if (!handlers.key?.(event)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      const consume = () => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      if (handlers.key?.(event)) return consume();
+      if (!handlers.active?.()) return;
+      const command = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      // Typed text keeps its own editing keys, undo included.
+      if ((field as HTMLElement | null)?.dataset.typed === "true") {
+        if (command) event.stopImmediatePropagation();
+        return;
+      }
+      // Moving the objects now would leave the tool working on old positions.
+      if (key.startsWith("arrow")) return consume();
+      const undo = command && key === "z" && !event.shiftKey;
+      const edits = command
+        ? ["z", "y", "d", "a", "g"].includes(key)
+        : key === "delete" ||
+          (!field &&
+            (key === "backspace" ||
+              (event.shiftKey && ["h", "i", "u"].includes(key))));
+      if (!undo && !edits) return;
+      consume();
+      handlers.key?.(new KeyboardEvent("keydown", { key: "Escape" }));
+      // Undo only cancels what is under way; other commands then run.
+      if (!undo)
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: event.key,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            shiftKey: event.shiftKey,
+            cancelable: true,
+          }),
+        );
     };
     // Capture runs before OrbitControls sees the same press.
     element.addEventListener("pointerdown", onDown, true);
@@ -447,6 +632,8 @@ export type EntryApi = {
   hide: () => void;
   focus: () => void;
   typed: () => boolean;
+  /** Opens the box with text that counts as typed. */
+  type: (text: string) => void;
 };
 
 /** The box that shows a live size and takes an exact one. */
@@ -471,6 +658,10 @@ export function useEntry(options: {
       if (document.activeElement !== input.current) input.current?.focus();
     },
     typed: () => input.current?.dataset.typed === "true",
+    type: (text) => {
+      setValue("");
+      setTyped(text);
+    },
   });
   const node =
     value === null ? null : (
@@ -486,7 +677,11 @@ export function useEntry(options: {
           autoFocus
           data-typed={typed !== null}
           value={typed ?? value}
-          onFocus={(event) => event.target.select()}
+          // Clicking in the box means editing it, so its value stops following.
+          onPointerDown={() => setTyped(typed ?? value)}
+          onFocus={(event) => {
+            if (typed === null) event.target.select();
+          }}
           onChange={(event) => setTyped(event.target.value)}
           onKeyDown={(event) => {
             // The first key replaces the live value instead of adding to it.

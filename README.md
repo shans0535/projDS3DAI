@@ -59,9 +59,23 @@ Choose **Move** (M), then drag an object, or click it and click again where it s
 | Right / Left / Up arrow | Lock to the red axis, the green axis or vertical. Press again to unlock, or press Down |
 | Ctrl | Switch between moving and copying. Copied walls keep their doors and windows |
 | A distance, then Enter | Place at an exact distance, such as `1.5`, `1500mm` or `4ft`. A minus sign goes the other way |
+| `x5` or `/5`, then Enter | Straight after a copy: repeat it five times, or fit five copies into the same distance. Works for turned copies too |
 | Escape | Cancel |
 
 Solids, components, columns, beams and roofs move in any direction. Walls, slabs, stairs, grids and notes stay on their level. A door or window slides along its wall. Dimension now uses Y as its shortcut.
+
+### Selecting, grouping and hiding
+
+| Action | How to use it |
+| --- | --- |
+| Box select (Shift+V) | Drag right to select what is fully inside, or left to select everything the box touches. With Select, hold Shift and drag. Shift adds to the selection |
+| Eraser (Shift+E) | Click or brush over objects and guides. Hold Shift to hide objects instead, which leaves guides alone. One undo brings everything back |
+| Group (Ctrl+G) | Keeps objects together without making a reusable component. Double-click to work inside: the rest of the model fades and tools leave it alone, though you can still snap to it, and anything you make joins the group. To finish, click outside, press Escape or choose **Done**. Ctrl+Shift+G ungroups |
+| Hide (Shift+H) | Hides the selection. Shift+I hides everything else and Shift+U shows everything. Hidden objects stay in the model tree, where you can select one and press Shift+H to show it |
+
+Groups can contain other groups. Doors and windows follow their wall. Switching a tag off now hides its objects in the 3D, Plan and Section views.
+
+Hidden objects are left out of renders, but still appear in sheets, schedules, quantities and exports.
 
 ### Shaping objects in 3D
 
@@ -69,11 +83,15 @@ While a tool is active, coloured points mark what it will snap to: green for an 
 
 | Tool | How to use it |
 | --- | --- |
-| Line, Rectangle, Circle, Semicircle, Freehand | Start on the ground as before, or on any flat face. On a face, finish the outline, then move away from it to raise the shape or into it to cut. A rectangle pushed into a wall becomes a window, or a door if it reaches the floor |
+| Line, Rectangle, Circle, Polygon (Shift+G), Freehand | Start on the ground as before, or on any flat face. On a face, finish the outline, then move away from it to raise the shape or into it to cut. A rectangle pushed into a wall becomes a window, or a door if it reaches the floor |
+| Arc (U) | Click both ends, then pull out the curve. Type its depth, or an angle such as `90deg`. On the ground, Tab switches to a curved wall made of short straight pieces in one group |
+| Offset (Shift+F) | Click a flat face, then move in or out. Next, raise the new shape or push it in; Tab switches between the middle and the border |
 | Push / Pull (P) | Point at a flat face, then drag it or click twice. A minus sign pushes in. Pushing a wall's side changes its thickness on both sides, so its corners still meet |
 | Rotate (O) | Click the point to turn around, a direction to turn from, then the new direction. Arrow keys choose the axis and Ctrl copies |
 | Scale (X) | Drag a grip. Corners keep proportions, sides stretch one way and Ctrl scales about the center. Side grips also accept a size such as `1.2m` |
 | Follow Me | Click a flat face as the profile, then another face to go around its boundary. Or click connected edges and press Enter |
+| Tape measure (Shift+T) | Click a point or an edge, then where to measure to. Starting on an edge leaves a parallel guide line, and an open end leaves a guide point. Ctrl measures without a guide. Drawing tools snap to guides |
+| Paint (Shift+B) | Pick a material, then click objects. Alt picks up a material from the model. Walls take a different material on each side, and floors on top |
 | Section plane (Z) | Click a face to cut parallel to it, then set the depth. Arrow keys cut along an axis. Adjust the angle and position in the **Section cuts** panel. Cuts are saved with the project |
 
 Double-click a component to edit inside it. Every copy changes with it. Click outside, press Escape or choose **Done** to finish.
@@ -88,6 +106,9 @@ Limits:
 - Roofs and stairs are resized in the inspector or with Scale, not Push / Pull.
 - Solids with rounded or bevelled edges cannot tilt.
 - IFC and drawing exports describe a tilted, cut or joined solid by its overall outline and height.
+- Polygons change sides with the up and down arrows, or by typing `8s`.
+- Walls and slabs whose type defines layers take their materials from that type. Doors and windows keep their own finish.
+- Only free-form solids can have a border cut into a face.
 - Section planes outline the cut faces but do not fill them.
 
 These shapes need the desktop geometry engine. A plain browser preview draws simple extrusions only.
@@ -163,7 +184,7 @@ The Production workspace retains a keyboard-accessible locomotion contract previ
 
 ## Modeling tools
 
-The direct-modeling workspace supports connected line faces, rectangles, segmented circles, semicircular faces, freehand polygon faces, Push/Pull, profile editing, cut-through openings, linked components, transforms, snapping, typed dimensions, and OCCT-backed booleans. Circle and arc faces are stored as deterministic polygonal profiles so they remain editable, renderable, and compatible with the existing geometry contract.
+The direct-modeling workspace supports connected line faces, rectangles, segmented circles, arcs, polygons, freehand polygon faces, Push/Pull, profile editing, cut-through openings, linked components, transforms, snapping, typed dimensions, and OCCT-backed booleans. Circle and arc faces are stored as deterministic polygonal profiles so they remain editable, renderable, and compatible with the existing geometry contract.
 
 The Production workspace includes deterministic bounded follow-path sweep and compatible-section loft preview/review/apply workflows. Recipes enforce finite coordinates within supported bounds, minimum profile/path/section inputs, matching loft vertex counts, aggregate point and input-byte limits, stale-preview rejection, stable canonical hashes, and persistent `GeometryIdentity` values compatible with `DirectSolid`; apply uses the editor undo boundary. The OCCT worker evaluates both recipe kinds and emits deterministic geometry-derived `stableTopologyId` values across cache regeneration while preserving legacy revision-scoped topology tokens. Swept/lofted holes and advanced guide/continuity controls remain outside this workflow.
 
