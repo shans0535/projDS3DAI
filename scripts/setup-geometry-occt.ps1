@@ -9,12 +9,31 @@ $ExpectedSha256 = 'afe36b6abcc7964d0f8b0404ccb16e7c1f6ddd8e43b450c865f7e7f092440
 $Uri = 'https://github.com/Open-Cascade-SAS/OCCT/releases/download/V8.0.1/occt-combined-release-no-pch.zip'
 
 New-Item -ItemType Directory -Force $Cache | Out-Null
-if (-not (Test-Path $OuterArchive)) {
-  Invoke-WebRequest -Uri $Uri -OutFile $OuterArchive
+function Test-Archive {
+  param([string]$Path)
+  (Test-Path $Path) -and
+    (Get-FileHash $Path -Algorithm SHA256).Hash.ToLowerInvariant() -eq $ExpectedSha256
 }
-$ActualSha256 = (Get-FileHash $OuterArchive -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($ActualSha256 -ne $ExpectedSha256) {
-  throw "OCCT archive checksum mismatch: $ActualSha256"
+
+if (-not (Test-Archive $OuterArchive)) {
+  # Download beside the archive, so a stopped download is never mistaken for it.
+  $Partial = "$OuterArchive.partial"
+  if (-not (Test-Archive $Partial)) {
+    foreach ($Attempt in 1..4) {
+      Write-Host "Downloading OCCT 8.0.1 (246 MB), attempt $Attempt of 4"
+      # Gives up on a stalled transfer; the next attempt continues where it stopped.
+      & curl.exe --fail --location --continue-at - --connect-timeout 30 `
+        --speed-limit 10000 --speed-time 30 --output $Partial $Uri
+      if ($LASTEXITCODE -eq 0) { break }
+      if ($Attempt -eq 4) { throw "OCCT download failed with curl exit code $LASTEXITCODE" }
+      Start-Sleep -Seconds (5 * $Attempt)
+    }
+  }
+  if (-not (Test-Archive $Partial)) {
+    Remove-Item $Partial -Force
+    throw 'OCCT archive checksum mismatch. The download was removed; run this script again.'
+  }
+  Move-Item $Partial $OuterArchive -Force
 }
 if (-not (Test-Path $InnerArchive)) {
   Expand-Archive -Path $OuterArchive -DestinationPath $OuterDirectory -Force

@@ -998,9 +998,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let worker = geometry::resolve_worker(app.handle()).map_err(std::io::Error::other)?;
+            let worker = geometry::resolve_worker(app.handle());
+            if let Err(error) = &worker {
+                eprintln!("{error}");
+            }
             app.manage(ProjectPathAuthorizations::default());
-            app.manage(geometry::GeometryService::new(worker));
+            app.manage(geometry::GeometryService::new(worker.ok()));
             app.manage(render::RenderService::default());
             app.manage(dwg::DwgService::default());
             app.manage(ai::AiService::new().map_err(std::io::Error::other)?);
@@ -1022,6 +1025,7 @@ pub fn run() {
             dwg::dwg_capabilities,
             dwg::import_dwg,
             dwg::cancel_dwg_job,
+            geometry::geometry_capabilities,
             geometry::geometry_request,
             render::render_capabilities,
             render::render_scene,

@@ -14,10 +14,19 @@ const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_RECIPE_DEPTH: usize = 32;
 const MAX_PROFILE_POINTS: usize = 10_000;
 const WORKER_TIMEOUT: Duration = Duration::from_secs(10);
+/// The frontend recognizes this prefix; keep it in step with geometry-client.ts.
+const ENGINE_MISSING: &str = "GEOMETRY_ENGINE_MISSING";
 
 #[derive(Clone)]
 pub struct GeometryService {
-    commands: Sender<ActorCommand>,
+    /// None when the engine is not installed; the rest of the app still works.
+    commands: Option<Sender<ActorCommand>>,
+}
+
+#[derive(serde::Serialize)]
+pub struct GeometryCapabilities {
+    available: bool,
+    message: String,
 }
 
 enum ActorCommand {
@@ -137,16 +146,21 @@ impl WorkerProcess {
 }
 
 impl GeometryService {
-    pub fn new(worker_path: PathBuf) -> Self {
-        let (commands, receiver) = mpsc::channel();
-        thread::spawn(move || actor_loop(worker_path, receiver));
-        Self { commands }
+    pub fn new(worker_path: Option<PathBuf>) -> Self {
+        Self {
+            commands: worker_path.map(|path| {
+                let (commands, receiver) = mpsc::channel();
+                thread::spawn(move || actor_loop(path, receiver));
+                commands
+            }),
+        }
     }
 
     fn request(&self, request: Value) -> Result<Value, String> {
         validate_request(&request)?;
+        let commands = self.commands.as_ref().ok_or(ENGINE_MISSING)?;
         let (sender, receiver) = mpsc::channel();
-        self.commands
+        commands
             .send(ActorCommand::Request {
                 request,
                 reply: sender,
@@ -643,6 +657,19 @@ pub fn resolve_worker(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
+pub fn geometry_capabilities(service: State<'_, GeometryService>) -> GeometryCapabilities {
+    let available = service.commands.is_some();
+    GeometryCapabilities {
+        available,
+        message: if available {
+            "Exact solids are available".into()
+        } else {
+            "The geometry engine is missing from this installation".into()
+        },
+    }
+}
+
+#[tauri::command]
 pub async fn geometry_request(
     service: State<'_, GeometryService>,
     request: Value,
@@ -656,6 +683,15 @@ pub async fn geometry_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_a_missing_engine_instead_of_stopping() {
+        let service = GeometryService::new(None);
+        assert_eq!(
+            service.request(extrusion_request()),
+            Err(ENGINE_MISSING.to_string())
+        );
+    }
 
     fn extrusion_request() -> Value {
         serde_json::json!({
@@ -778,7 +814,7 @@ mod tests {
             eprintln!("skipping OCCT integration test; build the worker first");
             return;
         }
-        let service = GeometryService::new(worker);
+        let service = GeometryService::new(Some(worker));
         let first = service.request(extrusion_request()).expect("evaluate body");
         assert_eq!(first["ok"], true);
         let second = service

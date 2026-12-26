@@ -7,6 +7,7 @@
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "npm run verify:geometry-bundle",
     "frontendDist": "../dist"
   },
   "app": {
@@ -15,15 +16,16 @@
         "title": "FORM/AI Architectural Studio",
         "width": 1440,
         "height": 900,
-        "minWidth": 1060,
-        "minHeight": 680,
+        "minWidth": 960,
+        "minHeight": 600,
+        "preventOverflow": true,
         "zoomHotkeysEnabled": true
       }
     ],
     "security": {
       "csp": {
         "default-src": "'self'",
-        "connect-src": "ipc: http://ipc.localhost",
+        "connect-src": "'self' ipc: http://ipc.localhost",
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "style-src": "'self'"
       },
