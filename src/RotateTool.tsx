@@ -277,6 +277,7 @@ export function RotateTool({ context }: { context: ToolContext }) {
           draw();
         } else commit();
       },
+      active: () => session !== null,
       key: (event) => {
         if (!session && repeater.key(event)) return true;
         const chosen = ARROW_AXES[event.key];
@@ -312,7 +313,7 @@ export function RotateTool({ context }: { context: ToolContext }) {
           session.copy = !session.copy;
           if (last) track(last);
         }
-        return event.key === "Delete";
+        return false;
       },
       stop: () => api.hide(),
     };

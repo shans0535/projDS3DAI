@@ -483,6 +483,7 @@ export function ShapeTool({
           close(session.points);
         else if (session.points.length === 1) place();
       },
+      active: () => session !== null,
       key: (event) => {
         if (!session) return false;
         if (event.key === "Escape") {

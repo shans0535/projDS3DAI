@@ -2749,7 +2749,14 @@ function App() {
                             }
                             icon={<Group size={14} />}
                             onSelect={(_id, additive) =>
-                              selectMany(members, additive)
+                              additive &&
+                              members.every((id) => selectedIds.includes(id))
+                                ? selectMany(
+                                    selectedIds.filter(
+                                      (id) => !members.includes(id),
+                                    ),
+                                  )
+                                : selectMany(members, additive)
                             }
                           />
                         );

@@ -40,6 +40,8 @@ export function offsetRegions(
   const { normal, outer, holes } = face;
   if (holes.some((hole) => ringsCross(hole, ring, normal)))
     throw new Error("That outline runs into a hole in the face");
+  if (holes.some((hole) => ringContains(hole, ring[0], normal)))
+    throw new Error("That outline falls inside a hole in the face");
   const inside = (hole: Vec3[]) => ringContains(ring, hole[0], normal);
   const middle = { outer: ring, holes: holes.filter(inside) };
   if (!inward) return [middle];
@@ -245,6 +247,7 @@ export function OffsetTool({ context }: { context: ToolContext }) {
         if (picked)
           scene.fill(picked.face.outer, picked.face.holes, 0x4f8fe6, 0.2);
       },
+      active: () => session !== null,
       key: (event) => {
         if (!session) return false;
         if (event.key === "Escape") {
@@ -256,7 +259,7 @@ export function OffsetTool({ context }: { context: ToolContext }) {
           draw();
           return true;
         }
-        return event.key === "Delete";
+        return false;
       },
       stop: () => api.hide(),
     };

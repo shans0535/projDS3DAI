@@ -8,7 +8,6 @@ import {
   type ScreenBox,
   type ScreenPoint,
 } from "./box-select";
-import { insideSession } from "./component-session";
 import { elementIdOf } from "./scene-snap";
 import { useEditorStore } from "./store";
 import {
@@ -28,7 +27,8 @@ function objectsInBox(
   box: ScreenBox,
   touching: boolean,
 ) {
-  const { component, project } = useEditorStore.getState();
+  const { project } = useEditorStore.getState();
+  const reach = scene.reach();
   const touched = new Set<string>();
   const outside = new Set<string>();
   model.traverse((object) => {
@@ -41,7 +41,7 @@ function objectsInBox(
       userData.profileHandle ||
       userData.roomFill ||
       userData.materialFaded ||
-      !insideSession(component, project, id) ||
+      !reach(id) ||
       (touching ? touched : outside).has(id)
     )
       return;
@@ -167,6 +167,7 @@ export function BoxSelectTool({
             : TOOL_HINTS.boxSelect,
         );
       },
+      active: () => start !== null,
       key: (event) => {
         if (!start || event.key !== "Escape") return false;
         start = null;

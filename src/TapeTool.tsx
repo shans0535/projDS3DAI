@@ -182,6 +182,7 @@ export function TapeTool({ context }: { context: ToolContext }) {
         if (session && travelled(pointer, session.downAt) > DRAG_PIXELS)
           commit();
       },
+      active: () => session !== null,
       key: (event) => {
         if (!session) return false;
         if (event.key === "Escape") {
@@ -206,7 +207,7 @@ export function TapeTool({ context }: { context: ToolContext }) {
           session.guides = !session.guides;
           draw();
         }
-        return event.key === "Delete";
+        return false;
       },
       stop: () => api.hide(),
     };

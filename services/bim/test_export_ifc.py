@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import ifcopenshell
+import ifcopenshell.geom
 import ifcopenshell.util.placement
 
 from export_ifc import export_project, stable_global_id
@@ -220,6 +221,7 @@ class ExportIfcTest(unittest.TestCase):
         geometry = {"bodyId": "body", "revision": 1, "recipeHash": "hash", "recipe": {"kind": "extrusion", "profile": [[0, 0, 0], [2, 0, 0], [2, 0, 1], [0, 0, 1]], "holes": [], "height": 0.5}}
         solid = {"id": "solid-1", "name": "Bench", "profile": [[0, 1.5, 0], [2, 1.5, 0], [2, 1.5, 1], [0, 1.5, 1]], "holes": [], "height": 0.5, "material": "timber", "levelId": "ground", "geometry": geometry}
         definition = {"id": "chair", "name": "Chair", "solids": [{"id": "seat", "name": "Seat", "profile": [[-0.3, 0, -0.3], [0.3, 0, -0.3], [0.3, 0, 0.3], [-0.3, 0, 0.3]], "holes": [], "height": 0.45, "material": "timber", "geometry": geometry}]}
+        definition["solids"].append({**definition["solids"][0], "id": "back", "name": "Back", "profile": [[-0.3, 0.45, 0.2], [0.3, 0.45, 0.2], [0.3, 0.45, 0.3], [-0.3, 0.45, 0.3]]})
         project = {
             "schemaVersion": 3, "id": "authored-depth", "name": "Authored depth", "units": "metric",
             "level": {"id": "ground", "name": "Ground", "elevation": 0}, "levels": [{"id": "ground", "name": "Ground", "elevation": 0}], "activeLevelId": "ground",
@@ -243,6 +245,11 @@ class ExportIfcTest(unittest.TestCase):
             columns = {column.Tag: column for column in model.by_type("IfcColumn")}
             for product, height_mm in ((proxies["solid-1"], 1500), (columns["column-1"], 2000)):
                 self.assertAlmostEqual(ifcopenshell.util.placement.get_local_placement(product.ObjectPlacement)[2][3], height_mm)
+            # The back of the chair starts where the seat ends.
+            settings = ifcopenshell.geom.settings()
+            shape = ifcopenshell.geom.create_shape(settings, proxies["chair-1"])
+            heights = {round(value, 4) for value in shape.geometry.verts[2::3]}
+            self.assertEqual(heights, {0.0, 0.45, 0.9})
             import_project(ifc, imported_path)
             imported = json.loads(imported_path.read_text(encoding="utf-8"))
             self.assertEqual(imported["grids"], project["grids"])

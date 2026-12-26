@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { runEdit } from "./commit-edit";
 import type { Vec3 } from "./model";
 import { isMovable, movingIds } from "./move-tool";
+import { evaluatedGeometryCache } from "./evaluated-geometry";
 import { parseTypedMeasurement } from "./snapping";
 import { useEditorStore } from "./store";
 import {
@@ -139,6 +140,21 @@ export function ScaleTool({ context }: { context: ToolContext }) {
       if (!grips.length) return;
       frame(undefined, pointer ? nearest(pointer) : null);
     };
+    let stopped = false;
+    let waiting = false;
+    /** Measures again once the changed model has been drawn. */
+    const refresh = () => {
+      if (waiting) return;
+      waiting = true;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          waiting = false;
+          if (stopped || session) return;
+          measure();
+          idle();
+        }),
+      );
+    };
     const end = (hint: string) => {
       scene.restore();
       session = null;
@@ -196,15 +212,7 @@ export function ScaleTool({ context }: { context: ToolContext }) {
         }),
         setHint,
         "Scaled",
-      ).then(() => {
-        // Wait for the resized model to be drawn before measuring it.
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            measure();
-            idle();
-          }),
-        );
-      });
+      ).then(refresh);
     };
     finish.current = (text) => {
       if (!session) return;
@@ -233,6 +241,17 @@ export function ScaleTool({ context }: { context: ToolContext }) {
       measure();
       idle();
     });
+    // Arrow keys, undo and the inspector change objects behind the grips.
+    const unwatch = [
+      useEditorStore.subscribe((state, before) => {
+        if (
+          state.project !== before.project ||
+          state.selectedIds !== before.selectedIds
+        )
+          refresh();
+      }),
+      evaluatedGeometryCache.subscribe(() => refresh()),
+    ];
 
     return {
       down: (pointer, event) => {
@@ -272,6 +291,7 @@ export function ScaleTool({ context }: { context: ToolContext }) {
         if (session && travelled(pointer, session.downAt) > DRAG_PIXELS)
           commit();
       },
+      active: () => session !== null,
       key: (event) => {
         if (!session) return false;
         if (event.key === "Escape") {
@@ -285,9 +305,13 @@ export function ScaleTool({ context }: { context: ToolContext }) {
           session.centered = !session.centered;
           track();
         }
-        return event.key === "Delete";
+        return false;
       },
-      stop: () => api.hide(),
+      stop: () => {
+        stopped = true;
+        unwatch.forEach((stop) => stop());
+        api.hide();
+      },
     };
   });
   return node;

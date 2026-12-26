@@ -45,6 +45,16 @@ export function materialAt(
 const isInside = (wall: Project["walls"][number], normal: Vec3) =>
   dot(cross(unit(sub(wall.end, wall.start)), [0, 1, 0]), normal) > 0.5;
 
+/** False for doors, notes and anything whose type sets its materials. */
+export function canPaint(project: Project, id: string, material: string) {
+  try {
+    paintObject(project, id, material);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Paints one object. Walls and slabs take a material on each side. */
 export function paintObject(
   project: Project,

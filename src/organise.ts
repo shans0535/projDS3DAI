@@ -153,6 +153,38 @@ export function ungroup(
   );
 }
 
+/** Puts objects made while a group is open into that group. */
+export function joinOpenGroup(
+  project: Project,
+  before: Project,
+  openGroup: string | null,
+): Project {
+  const groups = groupsOf(project);
+  if (
+    !groups.some((group) => group.id === openGroup) ||
+    // Copying a whole level is not work inside the group.
+    project.levels.length !== before.levels.length
+  )
+    return project;
+  const known = groupableIds(before);
+  for (const group of groupsOf(before)) known.add(group.id);
+  const claimed = new Set(groups.flatMap((group) => group.memberIds));
+  const added = [
+    ...groupableIds(project),
+    ...groups.map((group) => group.id),
+  ].filter((id) => !known.has(id) && !claimed.has(id));
+  return added.length
+    ? withGroups(
+        project,
+        groups.map((group) =>
+          group.id === openGroup
+            ? { ...group, memberIds: [...group.memberIds, ...added] }
+            : group,
+        ),
+      )
+    : project;
+}
+
 export const renameGroup = (project: Project, id: string, name: string) =>
   withGroups(
     project,

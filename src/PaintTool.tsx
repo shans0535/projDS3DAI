@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { runEdit } from "./commit-edit";
 import { materialDefinition } from "./materials";
 import type { Vec3 } from "./model";
-import { materialAt, paintObject, type PaintSpot } from "./paint";
+import { canPaint, materialAt, paintObject, type PaintSpot } from "./paint";
 import { useEditorStore } from "./store";
 import { useTool, type Pointer, type ToolContext } from "./tool-kit";
 import { TOOL_HINTS } from "./tool-hints";
@@ -50,13 +50,12 @@ export function PaintTool({ context }: { context: ToolContext }) {
         const others =
           selectedIds.length > 1 && selectedIds.includes(picked.id)
             ? selectedIds.filter(
-                (id) =>
-                  id !== picked.id && materialAt(project, id, {}) !== null,
+                (id) => id !== picked.id && canPaint(project, id, paint),
               )
             : [];
         const { label } = materialDefinition(paint);
         const copies = project.componentInstances.some(
-          (item) => item.id === picked.id,
+          (item) => item.id === picked.id || others.includes(item.id),
         );
         void runEdit(
           (current) => ({

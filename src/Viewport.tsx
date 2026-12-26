@@ -21,7 +21,7 @@ import {
   type DraftAxis,
 } from "./geometry";
 import { CanvasTools } from "./CanvasTools";
-import { insideSession } from "./component-session";
+import { insideSession, reachable } from "./component-session";
 import { groupChain, hiddenIds, renameGroup, unitOf } from "./organise";
 import {
   elementIdOf,
@@ -389,6 +389,11 @@ function ViewportView({
     state.project.authoring.groups?.find(({ id }) => id === state.openGroup),
   );
   const closeComponent = useEditorStore((state) => state.closeComponent);
+  const openGroupId = openGroup?.id ?? null;
+  const reach = useMemo(
+    () => reachable({ component, openGroup: openGroupId, project }),
+    [component, openGroupId, project],
+  );
   const updateDirectSolidProfile = useEditorStore(
     (state) => state.updateDirectSolidProfile,
   );
@@ -1436,8 +1441,7 @@ function ViewportView({
     );
     modelMaterialsRef.current = modelMaterial;
     const fadedFor = (id: string, levelId: string) =>
-      (viewMode === "plan" && levelId !== project.activeLevelId) ||
-      !insideSession(component, project, id);
+      (viewMode === "plan" && levelId !== project.activeLevelId) || !reach(id);
     const materialForLevel = (kind: string, id: string, levelId: string) =>
       modelMaterial(kind, false, fadedFor(id, levelId));
     const addBox = (
@@ -1960,6 +1964,7 @@ function ViewportView({
     profilePreview,
     project,
     component,
+    reach,
     viewMode,
     explore,
     isolateActiveLevel,
@@ -2638,8 +2643,7 @@ function ViewportView({
           .find((hit) => {
             const id = elementIdOf(hit.object);
             return (
-              (!id || insideSession(component, project, id)) &&
-              !isCutAway(planes, hit.point.toArray())
+              (!id || reach(id)) && !isCutAway(planes, hit.point.toArray())
             );
           });
       };
@@ -3154,19 +3158,23 @@ function ViewportView({
       });
     };
     // Double-click opens a component; clicking away from it closes it.
+    /** What is under the pointer; inside an open group, its objects first. */
     const pickAny = (event: MouseEvent) => {
       cast(event);
-      return raycaster
+      const ids = raycaster
         .intersectObjects(modelMeshes(), false)
-        .map((hit) => elementIdOf(hit.object))[0];
+        .map((hit) => elementIdOf(hit.object)!);
+      return ids.find(reach) ?? ids[0];
     };
     const onDoubleClick = (event: MouseEvent) => {
       if (activeTool !== "select" || explore) return;
       cast(event);
       const planes = hidingCuts();
-      const hit = raycaster
+      const hits = raycaster
         .intersectObjects(modelMeshes(), false)
-        .find((item) => !isCutAway(planes, item.point.toArray()));
+        .filter((item) => !isCutAway(planes, item.point.toArray()));
+      const hit =
+        hits.find((item) => reach(elementIdOf(item.object)!)) ?? hits[0];
       const id = hit && elementIdOf(hit.object);
       if (id && !component) {
         const { openGroup, setOpenGroup, select } = useEditorStore.getState();
@@ -3271,6 +3279,7 @@ function ViewportView({
     explore,
     navigationMode,
     component,
+    reach,
     select,
     updateComponentSolidHole,
     updateComponentSolidProfile,

@@ -207,6 +207,7 @@ export function SectionPlaneTool({ context }: { context: ToolContext }) {
         if (session && travelled(pointer, session.downAt) > DRAG_PIXELS)
           commit();
       },
+      active: () => session !== null,
       key: (event) => {
         if (event.key === "Escape" && session) {
           end(TOOL_HINTS.sectionPlane);

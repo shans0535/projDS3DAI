@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createArchitecturalAssemblies } from "./architectural-assemblies";
 import { boxBetween, lineTouchesBox, triangleTouchesBox } from "./box-select";
+import { reachable } from "./component-session";
 import { repeatCopies } from "./copy-repeat";
 import { curvedWall, extrudeOnFace } from "./face-edits";
 import {
@@ -11,7 +12,7 @@ import {
 } from "./model";
 import { offsetRegions } from "./OffsetTool";
 import { groupMembers, hiddenIds, setGuides, unitOf } from "./organise";
-import { materialAt, paintObject } from "./paint";
+import { canPaint, materialAt, paintObject } from "./paint";
 import { prepareProjectDocument } from "./project-document";
 import { createRenderScene } from "./render-scene";
 import {
@@ -117,6 +118,39 @@ describe("groups", () => {
     store().setOpenGroup(null);
     store().select("a");
     expect(store().selectedIds).toEqual(["a"]);
+  });
+
+  it("keeps edits inside an open group until something else is chosen", () => {
+    group("a", "wall");
+    const { groupId } = unitOf(store().project, "a", null);
+    store().setOpenGroup(groupId);
+    const reach = reachable(store());
+    expect(["a", "wall", "door", "b"].map(reach)).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    store().selectAll();
+    expect([...store().selectedIds].sort()).toEqual(["a", "door", "wall"]);
+    store().select("b");
+    expect(store().openGroup).toBeNull();
+    expect(store().selectedIds).toEqual(["b"]);
+  });
+
+  it("adds what is made inside an open group to that group", () => {
+    group("a", "b");
+    const { groupId } = unitOf(store().project, "a", null);
+    store().setOpenGroup(groupId);
+    store().createWall([0, 0, 8], [3, 0, 8]);
+    store().select("b");
+    store().duplicateSelection();
+    const members = groupMembers(store().project, groupId!);
+    expect(members).toHaveLength(4);
+    expect(members).toContain(store().project.walls[1].id);
+    store().setOpenGroup(null);
+    store().createWall([0, 0, 9], [3, 0, 9]);
+    expect(groupMembers(store().project, groupId!)).toHaveLength(4);
   });
 
   it("nests, and ungroups one layer at a time", () => {
@@ -249,6 +283,7 @@ describe("paint", () => {
     project = paintObject(project, "slab", "timber", { normal: [1, 0, 0] });
     expect(materialAt(project, "slab", { normal: UP })).toBe("stone-tile");
     expect(() => paintObject(project, "door", "brick")).toThrow(/own finish/);
+    expect(canPaint(project, "door", "brick")).toBe(false);
   });
 
   it("paints one part of a component in every copy", () => {
@@ -263,6 +298,12 @@ describe("paint", () => {
     const spot = (solidId: string) =>
       materialAt(painted, instance.id, { solidId });
     expect([spot(first.id), spot(second.id)]).toEqual(["timber", "brick"]);
+    // One of several painted objects: no part was clicked, so all of it.
+    expect(canPaint(project, instance.id, "brick")).toBe(true);
+    const whole = paintObject(project, instance.id, "brick");
+    expect(
+      whole.componentDefinitions[0].solids.map((item) => item.material),
+    ).toEqual(["brick", "brick"]);
   });
 });
 
@@ -351,6 +392,11 @@ describe("offset outlines", () => {
     ];
     expect(() => offsetRegions({ ...face, holes: [hole] }, ring, true)).toThrow(
       /hole/,
+    );
+    // Nothing touches, but the whole outline lies in the opening.
+    const wide = offsetRing(face.outer, UP, -0.05)!;
+    expect(() => offsetRegions({ ...face, holes: [wide] }, ring, true)).toThrow(
+      /inside a hole/,
     );
   });
 });

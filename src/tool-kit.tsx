@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import { insideSession } from "./component-session";
+import { insideSession, reachable } from "./component-session";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
 import type { Vec3 } from "./model";
 import { MOVE_AXES, type MoveAxis } from "./move-tool";
@@ -106,9 +106,17 @@ export class ToolScene {
     );
     return this.raycaster.ray.clone();
   }
-  meshes(accept: (id: string) => boolean = () => true) {
+  /** Objects a tool may change: inside the open component or group, if any. */
+  reach() {
+    return reachable(useEditorStore.getState());
+  }
+  /** `around` adds what surrounds an open group, which can be snapped to. */
+  meshes(accept: (id: string) => boolean = () => true, around = false) {
     const found: THREE.Mesh[] = [];
     const { component, project } = useEditorStore.getState();
+    const allowed = around
+      ? (id: string) => insideSession(component, project, id)
+      : this.reach();
     for (const child of this.context.model.current.children)
       child.traverse((object) => {
         if (
@@ -119,16 +127,15 @@ export class ToolScene {
         )
           return;
         const id = elementIdOf(object);
-        if (id && insideSession(component, project, id) && accept(id))
-          found.push(object);
+        if (id && allowed(id) && accept(id)) found.push(object);
       });
     return found;
   }
-  hits(pointer: Pointer, accept?: (id: string) => boolean) {
+  hits(pointer: Pointer, accept?: (id: string) => boolean, around = false) {
     this.ray(pointer);
     const planes = this.context.cuts();
     return this.raycaster
-      .intersectObjects(this.meshes(accept), false)
+      .intersectObjects(this.meshes(accept, around), false)
       .filter((hit) => !isCutAway(planes, tuple(hit.point)))
       .map((hit) => ({ ...hit, id: elementIdOf(hit.object)! }));
   }
@@ -138,9 +145,16 @@ export class ToolScene {
     const view = this.view(pointer);
     const at = new THREE.Vector2(...view.pointer);
     const reach = front ? front.distance * 1.01 + 0.1 : Infinity;
+    const allowed = this.reach();
     for (const object of this.context.model.current.children) {
       const id = object.userData.elementId as string | undefined;
-      if (!id || object.userData.selectionOverlay || !accept(id)) continue;
+      if (
+        !id ||
+        object.userData.selectionOverlay ||
+        !allowed(id) ||
+        !accept(id)
+      )
+        continue;
       if (object instanceof THREE.Sprite) {
         if (this.raycaster.intersectObject(object, false).length) return id;
         continue;
@@ -232,13 +246,13 @@ export class ToolScene {
     pointer: Pointer,
     options: { accept?: (id: string) => boolean } = {},
   ): SceneSnap | null {
-    const front = this.hits(pointer, options.accept)[0];
+    const front = this.hits(pointer, options.accept, true)[0];
     const planes = this.context.cuts();
     const view = this.view(pointer);
     const shown = (point: THREE.Vector3) => !isCutAway(planes, tuple(point));
     const found = snapToScene(
       view,
-      this.meshes(options.accept),
+      this.meshes(options.accept, true),
       front ?? null,
       shown,
     );
@@ -491,6 +505,8 @@ export type ToolHandlers = {
   up?: (pointer: Pointer, event: PointerEvent) => void;
   /** Return true when the key was used. */
   key?: (event: KeyboardEvent) => boolean | void;
+  /** True while Escape would cancel something that is under way. */
+  active?: () => boolean;
   stop?: () => void;
 };
 
@@ -548,9 +564,42 @@ export function useTool(
         "input, select, textarea, [contenteditable], [role=dialog]",
       );
       if (field && !field.closest(".measurement-entry")) return;
-      if (!handlers.key?.(event)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      const consume = () => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      if (handlers.key?.(event)) return consume();
+      if (!handlers.active?.()) return;
+      const command = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      // Typed text keeps its own editing keys, undo included.
+      if ((field as HTMLElement | null)?.dataset.typed === "true") {
+        if (command) event.stopImmediatePropagation();
+        return;
+      }
+      // Moving the objects now would leave the tool working on old positions.
+      if (key.startsWith("arrow")) return consume();
+      const undo = command && key === "z" && !event.shiftKey;
+      const edits = command
+        ? ["z", "y", "d", "a", "g"].includes(key)
+        : key === "delete" ||
+          (!field &&
+            (key === "backspace" ||
+              (event.shiftKey && ["h", "i", "u"].includes(key))));
+      if (!undo && !edits) return;
+      consume();
+      handlers.key?.(new KeyboardEvent("keydown", { key: "Escape" }));
+      // Undo only cancels what is under way; other commands then run.
+      if (!undo)
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: event.key,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            shiftKey: event.shiftKey,
+            cancelable: true,
+          }),
+        );
     };
     // Capture runs before OrbitControls sees the same press.
     element.addEventListener("pointerdown", onDown, true);

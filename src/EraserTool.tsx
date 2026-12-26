@@ -31,7 +31,8 @@ export function EraserTool({ context }: { context: ToolContext }) {
       );
     };
     const find = (pointer: Pointer, known: ReadonlySet<string>) => {
-      const guide = scene.guide(pointer);
+      // Guides cannot be hidden, so a hiding stroke leaves them alone.
+      const guide = hiding ? undefined : scene.guide(pointer);
       if (guide) return { guide: guide.id };
       const id = scene.element(pointer, (item) => known.has(item));
       if (!id) return {};
@@ -129,6 +130,7 @@ export function EraserTool({ context }: { context: ToolContext }) {
           `${hide ? "Hid" : "Erased"} ${count} ${count === 1 ? "object" : "objects"} · Ctrl+Z brings ${count === 1 ? "it" : "them"} back`,
         );
       },
+      active: () => last !== null,
       key: (event) => {
         if (!last || event.key !== "Escape") return false;
         reset(TOOL_HINTS.eraser);

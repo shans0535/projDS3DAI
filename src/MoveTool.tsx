@@ -187,7 +187,8 @@ export function MoveTool({ context }: { context: ToolContext }) {
         }
         repeater.forget();
         const { project, selectedIds, select } = useEditorStore.getState();
-        const accept = (id: string) => isMovable(project, id);
+        const reach = scene.reach();
+        const accept = (id: string) => isMovable(project, id) && reach(id);
         const hit = scene.hits(pointer, accept)[0];
         // A highlighted corner can be grabbed from just outside the object.
         const near = hit ?? scene.snap(pointer, { accept });
@@ -215,9 +216,12 @@ export function MoveTool({ context }: { context: ToolContext }) {
       move: (pointer) => {
         if (!session) {
           const { project } = useEditorStore.getState();
+          const reach = scene.reach();
           scene.clear();
           scene.cue(
-            scene.snap(pointer, { accept: (id) => isMovable(project, id) }),
+            scene.snap(pointer, {
+              accept: (id) => isMovable(project, id) && reach(id),
+            }),
           );
           return;
         }
@@ -230,6 +234,7 @@ export function MoveTool({ context }: { context: ToolContext }) {
         if (session && travelled(pointer, session.downAt) > DRAG_PIXELS)
           commit();
       },
+      active: () => session !== null,
       key: (event) => {
         if (!session) return repeater.key(event);
         if (event.key === "Escape") {
@@ -259,11 +264,7 @@ export function MoveTool({ context }: { context: ToolContext }) {
           track();
           return true;
         }
-        return (
-          event.key === "Delete" ||
-          ((event.ctrlKey || event.metaKey) &&
-            ["z", "y", "d", "a"].includes(event.key.toLowerCase()))
-        );
+        return false;
       },
       stop: () => api.hide(),
     };

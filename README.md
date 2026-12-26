@@ -69,8 +69,8 @@ Solids, components, columns, beams and roofs move in any direction. Walls, slabs
 | Action | How to use it |
 | --- | --- |
 | Box select (Shift+V) | Drag right to select what is fully inside, or left to select everything the box touches. With Select, hold Shift and drag. Shift adds to the selection |
-| Eraser (Shift+E) | Click or brush over objects and guides. Hold Shift to hide them instead. One undo brings everything back |
-| Group (Ctrl+G) | Keeps objects together without making a reusable component. Double-click to work inside, then click outside, press Escape or choose **Done**. Ctrl+Shift+G ungroups |
+| Eraser (Shift+E) | Click or brush over objects and guides. Hold Shift to hide objects instead, which leaves guides alone. One undo brings everything back |
+| Group (Ctrl+G) | Keeps objects together without making a reusable component. Double-click to work inside: the rest of the model fades and tools leave it alone, though you can still snap to it, and anything you make joins the group. To finish, click outside, press Escape or choose **Done**. Ctrl+Shift+G ungroups |
 | Hide (Shift+H) | Hides the selection. Shift+I hides everything else and Shift+U shows everything. Hidden objects stay in the model tree, where you can select one and press Shift+H to show it |
 
 Groups can contain other groups. Doors and windows follow their wall. Switching a tag off now hides its objects in the 3D, Plan and Section views.

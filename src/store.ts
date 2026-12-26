@@ -2,6 +2,7 @@ import {
   closeSession,
   hasStandIns,
   insideSession,
+  reachable,
   instanceSolids,
   openSession,
   syncSession,
@@ -9,6 +10,7 @@ import {
   type ComponentSession,
 } from "./component-session";
 import {
+  joinOpenGroup,
   copyGroups,
   GROUPABLE,
   groupIds,
@@ -484,7 +486,9 @@ const commit = (
   project: finalizeProjectChange(
     state.project,
     normalized(
-      state.component ? syncSession(project, state.component) : project,
+      state.component
+        ? syncSession(project, state.component)
+        : joinOpenGroup(project, state.project, state.openGroup),
       state.project.rooms,
       state.project.walls,
     ),
@@ -1043,25 +1047,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => {
       if (!id) return { selectedId: null, selectedIds: [] };
       if (!insideSession(state.component, state.project, id)) return state;
-      const { ids } = unitOf(state.project, id, state.openGroup);
-      if (!additive) return { selectedId: id, selectedIds: ids };
+      // Choosing something outside an open group closes the group.
+      const openGroup = reachable(state)(id) ? state.openGroup : null;
+      const { ids } = unitOf(state.project, id, openGroup);
+      if (!additive) return { selectedId: id, selectedIds: ids, openGroup };
       const exists = ids.every((item) => state.selectedIds.includes(item));
       const others = state.selectedIds.filter((item) => !ids.includes(item));
       const selectedIds = exists ? others : [...others, ...ids];
       return {
+        openGroup,
         selectedIds,
         selectedId: selectedIds[selectedIds.length - 1] ?? null,
       };
     }),
   selectMany: (ids, additive = false) =>
     set((state) => {
-      const found = withUnits(state.project, ids, state.openGroup).filter(
-        (id) => insideSession(state.component, state.project, id),
+      const openGroup = ids.every(reachable(state)) ? state.openGroup : null;
+      const found = withUnits(state.project, ids, openGroup).filter((id) =>
+        insideSession(state.component, state.project, id),
       );
       const selectedIds = [
         ...new Set(additive ? [...state.selectedIds, ...found] : found),
       ];
       return {
+        openGroup,
         selectedIds,
         selectedId: selectedIds[selectedIds.length - 1] ?? null,
       };
@@ -1140,9 +1149,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectAll: () =>
     set((state) => {
       const hidden = hiddenIds(state.project);
+      const reach = reachable(state);
       const selectedIds = editorEntityRegistry(state.project).ids.filter(
-        (id) =>
-          !hidden.has(id) && insideSession(state.component, state.project, id),
+        (id) => !hidden.has(id) && reach(id),
       );
       return {
         selectedIds,
