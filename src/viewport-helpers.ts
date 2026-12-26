@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GeometryMesh } from "./geometry-client";
 import { materialDefinition, visualMaterialIdFor } from "./materials";
-import type { ProjectVisualization } from "./model";
+import type { ProjectVisualization, Vec3 } from "./model";
 import { visualAssetLibrary } from "./visual-assets";
 import {
   proceduralMaterialMaps,
@@ -343,6 +343,31 @@ export const applyMeterScaledUvs = (geometry: THREE.BufferGeometry) => {
   }
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   return geometry;
+};
+
+/** A plain extrusion in level coordinates, without the geometry engine. */
+export const extrusionGeometry = (
+  profile: Vec3[],
+  holes: Vec3[][],
+  height: number,
+) => {
+  const trace = <Path extends THREE.Path>(path: Path, ring: Vec3[]) => {
+    ring.forEach((point, index) =>
+      index === 0
+        ? path.moveTo(point[0], -point[2])
+        : path.lineTo(point[0], -point[2]),
+    );
+    path.closePath();
+    return path;
+  };
+  const shape = trace(new THREE.Shape(), profile);
+  shape.holes = holes.map((hole) => trace(new THREE.Path(), hole));
+  return new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, height),
+    bevelEnabled: false,
+  })
+    .rotateX(-Math.PI / 2)
+    .translate(0, profile[0]?.[1] ?? 0, 0);
 };
 
 export const geometryFromOcct = (mesh: GeometryMesh) => {

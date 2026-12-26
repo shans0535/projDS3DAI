@@ -43,6 +43,7 @@ import {
   Spline,
   PenLine,
   Pentagon,
+  Move,
   MoveUp,
   SquareDashed,
   Columns2,
@@ -54,6 +55,8 @@ import {
   Redo2,
   Copy,
   RotateCw,
+  Route,
+  Slice,
   Scaling,
   Trash2,
   Home,
@@ -65,6 +68,8 @@ import {
 } from "lucide-react";
 import "./App.css";
 import { useEditorStore } from "./store";
+import type { SolidTool } from "./solid-tools";
+import { isCanvasTool, TOOL_HINTS } from "./tool-hints";
 import { NavigationControls } from "./NavigationControls";
 import { LazyWorkspaceBoundary } from "./LazyWorkspaceBoundary";
 const ComponentAuthoringPanel = lazy(() =>
@@ -75,6 +80,11 @@ const ComponentAuthoringPanel = lazy(() =>
 const ProductionWorkspace = lazy(() =>
   import("./ProductionWorkspace").then((module) => ({
     default: module.ProductionWorkspace,
+  })),
+);
+const ModelLibraryPanel = lazy(() =>
+  import("./ModelLibraryPanel").then(({ ModelLibraryPanel }) => ({
+    default: ModelLibraryPanel,
   })),
 );
 const Viewport = lazy(() =>
@@ -103,7 +113,6 @@ import type {
   VisualizationRenderProfile,
   Wall,
 } from "./model";
-import { createBooleanSolid } from "./model";
 import {
   createProjectFromTemplate,
   PROJECT_TEMPLATES,
@@ -170,7 +179,7 @@ import {
   prepareProjectDocument,
 } from "./project-document";
 import { resolveStartupProjects } from "./project-recovery";
-import { evaluateGeometry, isTauriRuntime } from "./geometry-client";
+import { isTauriRuntime } from "./geometry-client";
 import type { ViewMode } from "./Viewport";
 import { projectWithLiveCamera } from "./live-camera";
 import type { ProductionWorkspaceTab } from "./ProductionWorkspace";
@@ -291,6 +300,7 @@ const tools: {
   key: string;
 }[] = [
   { id: "select", label: "Select", icon: MousePointer2, key: "V" },
+  { id: "move", label: "Move", icon: Move, key: "M" },
   { id: "wall", label: "Wall", icon: BrickWall, key: "W" },
   { id: "slab", label: "Slab", icon: Box, key: "S" },
   { id: "roof", label: "Roof", icon: Warehouse, key: "R" },
@@ -314,11 +324,49 @@ const tools: {
   },
   { id: "pushPull", label: "Push / Pull", icon: MoveUp, key: "P" },
   { id: "profileEdit", label: "Edit profile", icon: SquareDashed, key: "E" },
-  { id: "rotate", label: "Rotate component", icon: RotateCw, key: "O" },
-  { id: "scale", label: "Scale component", icon: Scaling, key: "X" },
-  { id: "dimension", label: "Dimension", icon: UnfoldHorizontal, key: "M" },
+  { id: "followMe", label: "Follow Me", icon: Route, key: "" },
+  { id: "rotate", label: "Rotate", icon: RotateCw, key: "O" },
+  { id: "scale", label: "Scale", icon: Scaling, key: "X" },
+  { id: "dimension", label: "Dimension", icon: UnfoldHorizontal, key: "Y" },
   { id: "text", label: "Text", icon: TextCursorInput, key: "A" },
   { id: "section", label: "Section callout", icon: ScanLine, key: "C" },
+  { id: "sectionPlane", label: "Section plane", icon: Slice, key: "Z" },
+];
+
+const solidTools: {
+  id: SolidTool;
+  label: string;
+  title: string;
+  many?: boolean;
+}[] = [
+  {
+    id: "union",
+    label: "Union",
+    title: "Join the selected solids",
+    many: true,
+  },
+  {
+    id: "shell",
+    label: "Outer shell",
+    title: "Join the selected solids and fill hollows sealed inside",
+    many: true,
+  },
+  {
+    id: "subtract",
+    label: "Subtract",
+    title: "Cut the second solid out of the first and remove it",
+  },
+  {
+    id: "trim",
+    label: "Trim",
+    title: "Cut the second solid out of the first and keep both",
+  },
+  { id: "intersect", label: "Intersect", title: "Keep only the overlap" },
+  {
+    id: "split",
+    label: "Split",
+    title: "Break two overlapping solids into separate pieces",
+  },
 ];
 
 const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -397,7 +445,7 @@ function App() {
     createComponentFromSelection,
     explodeComponentInstance,
     transformComponentInstances,
-    commitBooleanResult,
+    openComponent,
     applyTransaction,
     selectAll,
     undo,
@@ -1488,49 +1536,15 @@ function App() {
       });
     }
   };
-  const runBoolean = async (kind: "union" | "subtract" | "intersect") => {
-    const operands = selectedIds.map((id) =>
-      project.directSolids.find((solid) => solid.id === id),
-    );
-    if (
-      operands.length !== 2 ||
-      !operands[0] ||
-      !operands[1] ||
-      operands[0].levelId !== operands[1].levelId
-    ) {
-      setOperation({
-        tone: "error",
-        message: "Boolean operations require two same-level standalone solids",
-      });
-      return;
-    }
-    const hashes: [string, string] = [
-      operands[0].geometry.recipeHash,
-      operands[1].geometry.recipeHash,
-    ];
-    const result = createBooleanSolid(kind, operands[0], operands[1]);
-    setOperation({ tone: "busy", message: `Evaluating ${kind}…` });
+  const runSolids = async ({ id, label }: (typeof solidTools)[number]) => {
+    setOperation({ tone: "busy", message: `${label}…` });
     try {
-      const mesh = await evaluateGeometry(
-        result.geometry.bodyId,
-        result.geometry.recipeHash,
-        result.geometry.recipe,
-      );
-      if (!commitBooleanResult(hashes, result)) {
-        setOperation({
-          tone: "error",
-          message: `${kind} discarded because its operands changed`,
-        });
-        return;
-      }
-      setOperation({
-        tone: "success",
-        message: `${kind} complete · ${mesh.stats.triangles} triangles`,
-      });
+      const { runSolidTool } = await import("./solid-tools");
+      setOperation({ tone: "success", message: await runSolidTool(id) });
     } catch (error) {
       setOperation({
         tone: "error",
-        message: `${kind} failed · ${String(error)}`,
+        message: `${label} failed · ${error instanceof Error ? error.message : String(error)}`,
       });
     }
   };
@@ -2115,6 +2129,10 @@ function App() {
         selectAll();
       }
       if (event.key === "Escape") {
+        const { activeTool, component, closeComponent, selectedId } =
+          useEditorStore.getState();
+        if (component && activeTool === "select" && !selectedId)
+          closeComponent();
         select(null);
         setTool("select");
       }
@@ -2183,36 +2201,33 @@ function App() {
   );
   const activeWorkspaceCommand = workspaceCommand(activeWorkspace);
 
-  const toolInstruction =
-    activeTool === "door" || activeTool === "window"
+  const toolInstruction = isCanvasTool(activeTool)
+    ? TOOL_HINTS[activeTool]
+    : activeTool === "door" || activeTool === "window"
       ? `Click a wall to host a ${activeTool}`
       : activeTool === "cutOpening"
         ? "Click a standalone solid top face, then draw a rectangular cut-through opening"
         : activeTool === "polygonOpening"
           ? "Click a standalone solid top face, add vertices, and close on the first point"
-          : activeTool === "pushPull"
-            ? "Drag a generic solid face vertically to extrude"
-            : activeTool === "profileEdit"
-              ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
-              : activeTool === "rotate" || activeTool === "scale"
-                ? `Drag a component instance horizontally to ${activeTool}`
-                : activeTool === "line"
-                  ? "Click connected points and close on the first point to create a face"
-                  : activeTool === "wall" ||
-                      activeTool === "slab" ||
-                      activeTool === "roof" ||
-                      activeTool === "stair" ||
-                      activeTool === "grid" ||
-                      activeTool === "beam" ||
-                      activeTool === "rectangle" ||
-                      activeTool === "dimension" ||
-                      activeTool === "section"
-                    ? `Click two points to create a ${activeTool}`
-                    : activeTool === "column"
-                      ? "Click a grid intersection or point to place a column"
-                      : activeTool === "text"
-                        ? "Click in Plan view to place an annotation"
-                        : "Select an element or choose a modeling tool";
+          : activeTool === "profileEdit"
+            ? "Select a solid or component, then drag a vertex or edge · linked instances update together"
+            : activeTool === "line"
+              ? "Click connected points on the ground or a face, and close on the first point"
+              : activeTool === "wall" ||
+                  activeTool === "slab" ||
+                  activeTool === "roof" ||
+                  activeTool === "stair" ||
+                  activeTool === "grid" ||
+                  activeTool === "beam" ||
+                  activeTool === "rectangle" ||
+                  activeTool === "dimension" ||
+                  activeTool === "section"
+                ? `Click two points to create a ${activeTool}`
+                : activeTool === "column"
+                  ? "Click a grid intersection or point to place a column"
+                  : activeTool === "text"
+                    ? "Click in Plan view to place an annotation"
+                    : "Select an element or choose a modeling tool";
 
   return (
     <main className="studio-shell">
@@ -2460,8 +2475,8 @@ function App() {
                       setNavigationMode("orbit");
                     setTool(id);
                   }}
-                  title={`${label} (${key})`}
-                  aria-label={`${label} (${key})`}
+                  title={key ? `${label} (${key})` : label}
+                  aria-label={key ? `${label} (${key})` : label}
                   aria-pressed={activeTool === id}
                   data-tooltip={label}
                 >
@@ -2549,6 +2564,9 @@ function App() {
               </div>
               {projectPanelTab === "assets" ? (
                 <div className="resource-browser">
+                  <Suspense fallback={<p>Loading models…</p>}>
+                    <ModelLibraryPanel />
+                  </Suspense>
                   <span className="resource-summary">
                     {visualAssetStatuses.length} project assets
                   </span>
@@ -3244,7 +3262,11 @@ function App() {
             {!explore && (
               <div className="command-bar">
                 <Command size={15} />
-                <span>{activeTool} tool</span>
+                <span>
+                  {tools.find(({ id }) => id === activeTool)?.label ??
+                    activeTool}{" "}
+                  tool
+                </span>
                 <strong>{toolInstruction}</strong>
                 {selectedIds.length > 0 &&
                   selectedIds.every((id) =>
@@ -3257,24 +3279,33 @@ function App() {
                       <Layers3 size={13} /> Component
                     </button>
                   )}
-                {selectedIds.length === 2 &&
+                {selectedIds.length >= 2 &&
                   selectedIds.every((id) =>
                     project.directSolids.some((item) => item.id === id),
-                  ) && (
-                    <>
-                      <button onClick={() => void runBoolean("union")}>
-                        Union
+                  ) &&
+                  solidTools
+                    .filter(({ many }) => many || selectedIds.length === 2)
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        title={item.title}
+                        onClick={() => void runSolids(item)}
+                      >
+                        {item.label}
                       </button>
-                      <button onClick={() => void runBoolean("subtract")}>
-                        Subtract
-                      </button>
-                      <button onClick={() => void runBoolean("intersect")}>
-                        Intersect
-                      </button>
-                    </>
-                  )}
+                    ))}
                 {selectedId && (
                   <>
+                    {project.componentInstances.some(
+                      (item) => item.id === selectedId,
+                    ) && (
+                      <button
+                        onClick={() => openComponent(selectedId)}
+                        title="Edit inside (double-click)"
+                      >
+                        Edit inside
+                      </button>
+                    )}
                     {project.componentInstances.some(
                       (item) => item.id === selectedId,
                     ) && (

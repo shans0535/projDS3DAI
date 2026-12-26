@@ -1,3 +1,4 @@
+import { MODEL_LIBRARY } from "./model-library";
 import {
   hashGeometryRecipe,
   type AuthoringScene,
@@ -531,26 +532,12 @@ export const LOCAL_CATALOG: ReadonlyArray<{
   name: string;
   category: string;
   definition: ComponentDefinition;
-}> = [
-  {
-    id: "asset-chair",
-    name: "Studio chair",
-    category: "Furniture",
-    definition: { id: "catalog-chair", name: "Studio chair", solids: [] },
-  },
-  {
-    id: "asset-tree",
-    name: "Courtyard tree",
-    category: "Landscape",
-    definition: { id: "catalog-tree", name: "Courtyard tree", solids: [] },
-  },
-  {
-    id: "asset-person",
-    name: "Scale figure",
-    category: "Entourage",
-    definition: { id: "catalog-person", name: "Scale figure", solids: [] },
-  },
-];
+}> = MODEL_LIBRARY.map(({ id, category, definition }) => ({
+  id,
+  name: definition.name,
+  category,
+  definition,
+}));
 export function searchCatalog(
   query: string,
   favorites: Set<string> = new Set(),
