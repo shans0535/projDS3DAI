@@ -58,10 +58,39 @@ Choose **Move** (M), then drag an object, or click it and click again where it s
 | --- | --- |
 | Right / Left / Up arrow | Lock to the red axis, the green axis or vertical. Press again to unlock, or press Down |
 | Ctrl | Switch between moving and copying. Copied walls keep their doors and windows |
-| A distance, then Enter | Place at an exact distance, such as `1.5`, `1500mm` or `4ft` |
+| A distance, then Enter | Place at an exact distance, such as `1.5`, `1500mm` or `4ft`. A minus sign goes the other way |
 | Escape | Cancel |
 
 Solids, components, columns, beams and roofs move in any direction. Walls, slabs, stairs, grids and notes stay on their level. A door or window slides along its wall. Dimension now uses Y as its shortcut.
+
+### Shaping objects in 3D
+
+While a tool is active, coloured points mark what it will snap to: green for an endpoint, cyan for a midpoint and red for an edge. Type a size and press Enter at any time. Escape cancels.
+
+| Tool | How to use it |
+| --- | --- |
+| Line, Rectangle, Circle, Semicircle, Freehand | Start on the ground as before, or on any flat face. On a face, finish the outline, then move away from it to raise the shape or into it to cut. A rectangle pushed into a wall becomes a window, or a door if it reaches the floor |
+| Push / Pull (P) | Point at a flat face, then drag it or click twice. A minus sign pushes in. Pushing a wall's side changes its thickness on both sides, so its corners still meet |
+| Rotate (O) | Click the point to turn around, a direction to turn from, then the new direction. Arrow keys choose the axis and Ctrl copies |
+| Scale (X) | Drag a grip. Corners keep proportions, sides stretch one way and Ctrl scales about the center. Side grips also accept a size such as `1.2m` |
+| Follow Me | Click a flat face as the profile, then another face to go around its boundary. Or click connected edges and press Enter |
+| Section plane (Z) | Click a face to cut parallel to it, then set the depth. Arrow keys cut along an axis. Adjust the angle and position in the **Section cuts** panel. Cuts are saved with the project |
+
+Double-click a component to edit inside it. Every copy changes with it. Click outside, press Escape or choose **Done** to finish.
+
+Select two or more free-form solids for **Union** and **Outer shell**, or exactly two for **Subtract**, **Trim**, **Intersect** and **Split**. Trim keeps the cutting solid. Outer shell also fills sealed hollows.
+
+The **Assets** tab holds ready-made furniture. Choose a model, then click where it should stand; the left and right arrows turn it. Select any component to save it under **My models**, which is shared by all projects on this computer.
+
+Limits:
+
+- Only free-form solids can tilt. Slabs, roofs and columns turn in 90° steps.
+- Roofs and stairs are resized in the inspector or with Scale, not Push / Pull.
+- Solids with rounded or bevelled edges cannot tilt.
+- IFC and drawing exports describe a tilted, cut or joined solid by its overall outline and height.
+- Section planes outline the cut faces but do not fill them.
+
+These shapes need the desktop geometry engine. A plain browser preview draws simple extrusions only.
 
 ### Wall editing
 
