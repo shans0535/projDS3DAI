@@ -11,6 +11,7 @@ import {
   type PbrMaterial,
 } from "./materials";
 import { createArchitecturalAssemblies } from "./architectural-assemblies";
+import { hiddenIds } from "./organise";
 import { createPresentationContext } from "./presentation-context";
 import {
   createEntourageMeshes,
@@ -274,11 +275,21 @@ const evaluatedMesh = (
 };
 
 export async function createRenderScene(
-  project: Project,
+  source: Project,
   quality: RenderQuality = "preview",
   geometry: Pick<EvaluatedGeometryCache, "resolve"> = evaluatedGeometryCache,
-  sessionId = `${project.id}-${project.updatedAt}-${quality}`,
+  sessionId = `${source.id}-${source.updatedAt}-${quality}`,
 ): Promise<RenderScene> {
+  const hidden = hiddenIds(source);
+  const shown = <T extends { id: string }>(items: T[]) =>
+    items.filter((item) => !hidden.has(item.id));
+  const project: Project = {
+    ...source,
+    columns: shown(source.columns),
+    beams: shown(source.beams),
+    directSolids: shown(source.directSolids),
+    componentInstances: shown(source.componentInstances),
+  };
   const presentation = createPresentationContext(project).map((primitive) =>
     box(
       primitive.id,
@@ -311,14 +322,17 @@ export async function createRenderScene(
     box("presentation-ground", [100, 0.12, 100], [0, -0.28, 0], 0, "landscape"),
     ...presentation,
     ...entourage,
-    ...createArchitecturalAssemblies(project, "render").map((part) => {
-      const primitive = { ...part } as RenderPrimitive;
-      return quality === "final" &&
-        primitive.kind === "box" &&
-        shouldTreatEdges(primitive)
-        ? edgeTreatedBoxMesh(primitive)
-        : primitive;
-    }),
+    // A hidden door still leaves its hole, so only its own parts are dropped.
+    ...createArchitecturalAssemblies(project, "render")
+      .filter((part) => !hidden.has(part.ownerId))
+      .map((part) => {
+        const primitive = { ...part } as RenderPrimitive;
+        return quality === "final" &&
+          primitive.kind === "box" &&
+          shouldTreatEdges(primitive)
+          ? edgeTreatedBoxMesh(primitive)
+          : primitive;
+      }),
   ];
   for (const column of project.columns)
     primitives.push(

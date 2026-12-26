@@ -287,6 +287,8 @@ export type Wall = BimAssignment & {
   height: number;
   thickness: number;
   material: Material;
+  /** The side that does not use `material`; plaster unless painted. */
+  interiorMaterial?: Material;
   levelId: string;
 };
 
@@ -297,6 +299,8 @@ export type Slab = BimAssignment & {
   end: Vec3;
   thickness: number;
   material: Material;
+  /** The top surface; follows `material` unless painted. */
+  finishMaterial?: Material;
   levelId: string;
 };
 
@@ -1008,6 +1012,12 @@ export type EmbeddedCatalogAsset = {
   favorite: boolean;
 };
 
+/** Objects that are selected and moved together; groups can hold groups. */
+export type ObjectGroup = { id: string; name: string; memberIds: string[] };
+
+/** A construction line, or a point when it has no direction. World space. */
+export type Guide = { id: string; point: Vec3; direction?: Vec3 };
+
 export type ProjectAuthoring = {
   version: 1;
   tags: AuthoringTag[];
@@ -1016,6 +1026,9 @@ export type ProjectAuthoring = {
   style: Record<string, string | number | boolean>;
   sectionPlanes: AuthoringScene["sectionPlanes"];
   embeddedAssets: EmbeddedCatalogAsset[];
+  groups?: ObjectGroup[];
+  hiddenIds?: string[];
+  guides?: Guide[];
 };
 
 export type Project = {
@@ -1215,6 +1228,12 @@ export type EditorTool =
   | "followMe"
   | "sectionPlane"
   | "place"
+  | "boxSelect"
+  | "eraser"
+  | "tape"
+  | "offset"
+  | "paint"
+  | "polygon"
   | "dimension"
   | "text"
   | "section";
@@ -1468,6 +1487,43 @@ const stableTextId = (value: string) => {
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
+const isPoint = (value: unknown): value is Vec3 =>
+  Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+const isTextList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** Keeps only well-formed groups, hidden marks and guides from a file. */
+const organisation = (
+  source: Partial<ProjectAuthoring> | undefined,
+): Pick<ProjectAuthoring, "groups" | "hiddenIds" | "guides"> => {
+  const groups = Array.isArray(source?.groups)
+    ? source.groups.filter(
+        (group) =>
+          group &&
+          typeof group.id === "string" &&
+          typeof group.name === "string" &&
+          isTextList(group.memberIds),
+      )
+    : [];
+  const guides = Array.isArray(source?.guides)
+    ? source.guides.filter(
+        (guide) =>
+          guide &&
+          typeof guide.id === "string" &&
+          isPoint(guide.point) &&
+          (guide.direction === undefined ||
+            (isPoint(guide.direction) && Math.hypot(...guide.direction) > 0.5)),
+      )
+    : [];
+  return {
+    ...(groups.length ? { groups } : {}),
+    ...(isTextList(source?.hiddenIds) && source.hiddenIds.length
+      ? { hiddenIds: source.hiddenIds }
+      : {}),
+    ...(guides.length ? { guides } : {}),
+  };
+};
+
 export const normalizeProject = (input: Project | LegacyProject): Project => {
   const project = input as LegacyProject;
   const legacyLevel = project.level ?? {
@@ -1574,6 +1630,7 @@ export const normalizeProject = (input: Project | LegacyProject): Project => {
       style: project.authoring?.style ?? {},
       sectionPlanes: project.authoring?.sectionPlanes ?? [],
       embeddedAssets: project.authoring?.embeddedAssets ?? [],
+      ...organisation(project.authoring),
     },
     bimTypes: project.bimTypes ?? [],
     propertySets: project.propertySets ?? [],

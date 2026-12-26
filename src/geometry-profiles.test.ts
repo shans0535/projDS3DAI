@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { circleProfile, normalizeProfile, semicircleProfile } from "./geometry";
+import { circleProfile, normalizeProfile } from "./geometry";
+import { arcPoints } from "./shape-outlines";
 
 describe("curved face profiles", () => {
   it("creates a valid segmented circle at the requested radius", () => {
@@ -11,10 +12,10 @@ describe("curved face profiles", () => {
   });
 
   it("creates a valid semicircular face and rejects negligible spans", () => {
-    const profile = semicircleProfile([0, 0, 0], [4, 0, 0], 24);
+    const profile = arcPoints([0, 0, 0], [4, 0, 0], 2, [0, 1, 0]);
     expect(profile.length).toBeGreaterThanOrEqual(24);
     expect(normalizeProfile(profile)).not.toBeNull();
     expect(circleProfile([0, 0, 0], [0.01, 0, 0])).toEqual([]);
-    expect(semicircleProfile([0, 0, 0], [0.01, 0, 0])).toEqual([]);
+    expect(arcPoints([0, 0, 0], [0.005, 0, 0], 0.01, [0, 1, 0])).toEqual([]);
   });
 });

@@ -11,6 +11,16 @@ export const TOOL_HINTS = {
   followMe: "Follow Me · click the flat face to use as the profile",
   sectionPlane:
     "Section plane · click a face to cut parallel to it · arrow keys cut along an axis",
+  boxSelect:
+    "Box select · drag right for objects fully inside, left for anything it touches · Shift adds",
+  eraser:
+    "Eraser · click or brush over objects · hold Shift to hide them instead",
+  tape: "Tape measure · click a point or an edge to measure from · edges and free points leave a guide",
+  offset: "Offset · click a flat face, then move in or out",
+  paint: "Paint · click objects to apply the material · Alt picks one up",
+  arc: "Arc · click both ends, then pull out the curve · on the ground, Tab draws a curved wall",
+  polygon:
+    "Polygon · click the center, then a corner · up and down arrows change the sides",
   place: "Click where the model should stand · left and right arrows turn it",
 } satisfies Partial<Record<EditorTool, string>>;
 
@@ -25,6 +35,7 @@ export const FACE_SHAPES = [
   "circle",
   "arc",
   "freehand",
+  "polygon",
 ] as const;
 export type FaceShape = (typeof FACE_SHAPES)[number];
 export const isFaceShape = (tool: EditorTool): tool is FaceShape =>

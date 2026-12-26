@@ -12,6 +12,7 @@ import { deleteMyModel, loadMyModels, saveMyModel } from "./my-models";
 import { prepareProjectDocument } from "./project-document";
 import { activeCuts, isCutAway } from "./section-planes";
 import { planeAngles, planeNormal } from "./SectionPlaneTool";
+import { arcPoints } from "./shape-outlines";
 import { shapeOutline } from "./ShapeTool";
 import { planarFace, type TriangleSoup } from "./solid-faces";
 import type { FaceLoop } from "./solid-ops";
@@ -206,7 +207,7 @@ describe("rotate and scale", () => {
 
 describe("shapes, paths and cuts", () => {
   it("draws outlines on an upright plane", () => {
-    const flat = (shape: "rectangle" | "circle" | "arc") =>
+    const flat = (shape: "rectangle" | "circle") =>
       shapeOutline(shape, [0, 1, 5], [2, 2, 5], [1, 0, 0], [0, 1, 0]);
     expect(flat("rectangle")).toEqual([
       [0, 1, 5],
@@ -215,8 +216,11 @@ describe("shapes, paths and cuts", () => {
       [0, 2, 5],
     ]);
     expect(flat("circle")).toHaveLength(32);
-    near(flat("arc")[0], [0, 1, 5]);
-    near(flat("arc")[24], [2, 2, 5]);
+    const arc = arcPoints([0, 1, 5], [2, 2, 5], Math.sqrt(5) / 2, [0, 0, 1]);
+    near(arc[0], [0, 1, 5]);
+    near(arc[arc.length - 1], [2, 2, 5]);
+    for (const [x, y] of arc)
+      expect(Math.hypot(x - 1, y - 1.5)).toBeCloseTo(Math.sqrt(5) / 2);
   });
 
   it("joins clicked edges and starts the path at the profile", () => {
