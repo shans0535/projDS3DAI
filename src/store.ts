@@ -2,12 +2,26 @@ import {
   closeSession,
   hasStandIns,
   insideSession,
+  reachable,
   instanceSolids,
   openSession,
   syncSession,
   withoutStandIns,
   type ComponentSession,
 } from "./component-session";
+import {
+  joinOpenGroup,
+  copyGroups,
+  GROUPABLE,
+  groupIds,
+  hiddenIds,
+  selectedGroups,
+  setHidden,
+  tidyOrganisation,
+  ungroup,
+  unitOf,
+  withUnits,
+} from "./organise";
 import { bake, translation, withRecipe } from "./solid-ops";
 import { edgeIdentity, type EdgePreview } from "./solid-edit";
 import { evaluatedGeometryCache } from "./evaluated-geometry";
@@ -175,6 +189,20 @@ type EditorState = {
   setTool: (tool: EditorTool) => void;
   select: (id: string | null, additive?: boolean) => void;
   selectAll: () => void;
+  selectMany: (ids: string[], additive?: boolean) => void;
+  /** The group opened for editing; clicks inside it pick single objects. */
+  openGroup: string | null;
+  setOpenGroup: (id: string | null) => void;
+  groupSelection: () => void;
+  ungroupSelection: () => void;
+  /** Hides the selection, or shows it again if all of it is hidden. */
+  hideSelection: () => void;
+  /** Hides everything that is not selected. */
+  isolateSelection: () => void;
+  showAll: () => void;
+  /** The material the Paint tool applies. */
+  paint: string;
+  setPaint: (material: string) => void;
   /** Runs one undoable edit; returning null leaves the project alone. */
   applyEdit: (change: (project: Project) => ProjectEdit | null) => boolean;
   /** The component opened for editing, or null. */
@@ -433,7 +461,7 @@ function normalized(
       levelId: room.levelId,
     }) as RoomTag;
   });
-  return {
+  return tidyOrganisation({
     ...project,
     level:
       project.levels.find((item) => item.id === project.activeLevelId) ??
@@ -442,7 +470,7 @@ function normalized(
     rooms,
     roomTags,
     updatedAt: now(),
-  };
+  });
 }
 const applyEditorCommand = (project: Project, command: ModelCommand) =>
   applyModelTransaction(project, {
@@ -458,7 +486,9 @@ const commit = (
   project: finalizeProjectChange(
     state.project,
     normalized(
-      state.component ? syncSession(project, state.component) : project,
+      state.component
+        ? syncSession(project, state.component)
+        : joinOpenGroup(project, state.project, state.openGroup),
       state.project.rooms,
       state.project.walls,
     ),
@@ -509,7 +539,17 @@ function pruneDefinitions(project: Project): Project {
     ),
   };
 }
-function removeIds(project: Project, ids: Set<string>) {
+export const newWall = (project: Project, start: Vec3, end: Vec3): Wall => ({
+  id: crypto.randomUUID(),
+  name: `Wall ${project.walls.length + 1}`,
+  start,
+  end,
+  height: 3,
+  thickness: 0.2,
+  material: "plaster",
+  levelId: project.activeLevelId,
+});
+export function removeIds(project: Project, ids: Set<string>) {
   const removedWalls = new Set(
     project.walls.filter((item) => ids.has(item.id)).map((item) => item.id),
   );
@@ -829,9 +869,38 @@ function duplicateIds(
     }
   const openings = constrainOpenings(walls, openingCandidates);
   const valid = new Set(openings.map((item) => item.id));
+  const collections = {
+    walls,
+    slabs,
+    roofs,
+    stairs,
+    grids,
+    columns,
+    beams,
+    directSolids,
+    componentInstances,
+    dimensions,
+    annotations,
+    sectionCallouts,
+  };
+  // Copies were appended in the order of their originals.
+  const copies = new Map(
+    GROUPABLE.flatMap((key) => {
+      const originals = (project[key] as { id: string }[]).filter((item) =>
+        ids.has(item.id),
+      );
+      const added = (collections[key] as { id: string }[]).slice(
+        project[key].length,
+      );
+      return originals.map((item, at): [string, string] => [
+        item.id,
+        added[at].id,
+      ]);
+    }),
+  );
   return {
     project: {
-      ...project,
+      ...copyGroups(project, copies),
       walls,
       slabs,
       roofs,
@@ -920,6 +989,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   future: [],
   component: null,
   placing: null,
+  openGroup: null,
+  paint: "brick",
+  setPaint: (paint) => set({ paint }),
   setTool: (activeTool) => set({ activeTool }),
   startPlacing: (placing) => set({ placing, activeTool: "place" }),
   openComponent: (instanceId) => {
@@ -934,6 +1006,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       project: opened.project,
       component: opened.session,
+      openGroup: null,
       activeTool: "select",
       selectedId: null,
       selectedIds: [],
@@ -974,20 +1047,111 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => {
       if (!id) return { selectedId: null, selectedIds: [] };
       if (!insideSession(state.component, state.project, id)) return state;
-      if (!additive) return { selectedId: id, selectedIds: [id] };
-      const exists = state.selectedIds.includes(id);
-      const selectedIds = exists
-        ? state.selectedIds.filter((item) => item !== id)
-        : [...state.selectedIds, id];
+      // Choosing something outside an open group closes the group.
+      const openGroup = reachable(state)(id) ? state.openGroup : null;
+      const { ids } = unitOf(state.project, id, openGroup);
+      if (!additive) return { selectedId: id, selectedIds: ids, openGroup };
+      const exists = ids.every((item) => state.selectedIds.includes(item));
+      const others = state.selectedIds.filter((item) => !ids.includes(item));
+      const selectedIds = exists ? others : [...others, ...ids];
       return {
+        openGroup,
         selectedIds,
         selectedId: selectedIds[selectedIds.length - 1] ?? null,
       };
     }),
+  selectMany: (ids, additive = false) =>
+    set((state) => {
+      const openGroup = ids.every(reachable(state)) ? state.openGroup : null;
+      const found = withUnits(state.project, ids, openGroup).filter((id) =>
+        insideSession(state.component, state.project, id),
+      );
+      const selectedIds = [
+        ...new Set(additive ? [...state.selectedIds, ...found] : found),
+      ];
+      return {
+        openGroup,
+        selectedIds,
+        selectedId: selectedIds[selectedIds.length - 1] ?? null,
+      };
+    }),
+  setOpenGroup: (openGroup) =>
+    set({ openGroup, selectedId: null, selectedIds: [] }),
+  groupSelection: () =>
+    set((state) => {
+      if (state.component) return state;
+      const project = groupIds(
+        state.project,
+        state.selectedIds,
+        state.openGroup,
+      );
+      return project ? commit(state, project) : state;
+    }),
+  ungroupSelection: () =>
+    set((state) => {
+      const groups = selectedGroups(
+        state.project,
+        state.selectedIds,
+        state.openGroup,
+      );
+      return groups.length
+        ? commit(
+            state,
+            ungroup(state.project, new Set(groups.map(({ id }) => id))),
+          )
+        : state;
+    }),
+  hideSelection: () =>
+    set((state) => {
+      const { selectedIds } = state;
+      if (!selectedIds.length) return state;
+      const hidden = state.project.authoring.hiddenIds ?? [];
+      if (selectedIds.every((id) => hidden.includes(id)))
+        return commit(
+          state,
+          setHidden(
+            state.project,
+            hidden.filter((id) => !selectedIds.includes(id)),
+          ),
+        );
+      return {
+        ...commit(state, setHidden(state.project, [...hidden, ...selectedIds])),
+        selectedId: null,
+        selectedIds: [],
+      };
+    }),
+  isolateSelection: () =>
+    set((state) => {
+      if (!state.selectedIds.length) return state;
+      const shown = new Set(state.selectedIds);
+      // Doors and windows stay with their wall, and the wall with them.
+      for (const opening of state.project.openings) {
+        if (shown.has(opening.id)) shown.add(opening.hostWallId);
+        else if (state.selectedIds.includes(opening.hostWallId))
+          shown.add(opening.id);
+      }
+      return commit(
+        state,
+        setHidden(
+          state.project,
+          editorEntityRegistry(state.project).ids.filter(
+            (id) => !shown.has(id),
+          ),
+        ),
+      );
+    }),
+  showAll: () =>
+    set((state) =>
+      state.project.authoring.hiddenIds?.length
+        ? commit(state, setHidden(state.project, []))
+        : state,
+    ),
   selectAll: () =>
     set((state) => {
-      const selectedIds = editorEntityRegistry(state.project).ids.filter((id) =>
-        insideSession(state.component, state.project, id),
+      const hidden = hiddenIds(state.project);
+      const reach = reachable(state);
+      const selectedIds = editorEntityRegistry(state.project).ids.filter(
+        (id) => !hidden.has(id) && reach(id),
       );
       return {
         selectedIds,
@@ -998,6 +1162,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const restored = prepareProjectDocument(project);
     set({
       component: null,
+      openGroup: null,
       project: normalized(restored, restored.rooms, restored.walls),
       selectedId: null,
       selectedIds: [],
@@ -1323,16 +1488,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   createWall: (start, end) =>
     set((state) => {
       if (Math.hypot(end[0] - start[0], end[2] - start[2]) < 0.25) return state;
-      const wall: Wall = {
-        id: crypto.randomUUID(),
-        name: `Wall ${state.project.walls.length + 1}`,
-        start,
-        end,
-        height: 3,
-        thickness: 0.2,
-        material: "plaster",
-        levelId: state.project.activeLevelId,
-      };
+      const wall = newWall(state.project, start, end);
       return {
         ...commit(state, {
           ...state.project,

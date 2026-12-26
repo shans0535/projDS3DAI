@@ -1,11 +1,14 @@
 import { useRef } from "react";
 import { runEdit } from "./commit-edit";
-import { extrudeOnFace } from "./face-edits";
+import { depthAt, depthHint, typedDepth } from "./depth-step";
+import { curvedWall, extrudeOnFace } from "./face-edits";
 import type { Vec3 } from "./model";
 import { SNAP_LABELS, type SceneSnap } from "./scene-snap";
+import { arcPoints, polygonPoints } from "./shape-outlines";
 import { parseTypedMeasurement } from "./snapping";
 import {
   add,
+  cross,
   dot,
   length,
   planeAxes,
@@ -41,6 +44,10 @@ type Session = {
   pressed: boolean;
   outline: Vec3[] | null;
   depth: number;
+  /** How far the curve of an arc bulges, once both ends are placed. */
+  bulge: number;
+  /** The ground is not an object, so shapes there become new solids. */
+  ground: boolean;
 };
 
 /** The outline a shape tool makes from two points on a plane. */
@@ -50,6 +57,7 @@ export function shapeOutline(
   end: Vec3,
   u: Vec3,
   v: Vec3,
+  sides = 6,
 ): Vec3[] {
   const offset = sub(end, start);
   const [x, y] = [dot(offset, u), dot(offset, v)];
@@ -60,25 +68,18 @@ export function shapeOutline(
     return Math.abs(x) < 0.005 || Math.abs(y) < 0.005
       ? []
       : [at(0, 0), at(x, 0), at(x, y), at(0, y)];
+  if (shape === "polygon") return polygonPoints(start, end, sides, cross(u, v));
   if (shape === "circle")
     return Array.from({ length: 32 }, (_, index) => {
       const angle = (index * Math.PI) / 16;
       return at(Math.cos(angle) * size, Math.sin(angle) * size);
     });
-  // A semicircle that bulges to the left of the drawn line.
-  const base = Math.atan2(y, x);
-  return Array.from({ length: 25 }, (_, index) => {
-    const angle = base + Math.PI - (index * Math.PI) / 24;
-    return at(
-      x / 2 + (Math.cos(angle) * size) / 2,
-      y / 2 + (Math.sin(angle) * size) / 2,
-    );
-  });
+  return [];
 }
 
 /**
- * Draws on the faces of objects. Presses on the ground fall through to the
- * ground drawing tools, which this leaves unchanged.
+ * Draws on the faces of objects. Arcs and polygons also draw on the ground;
+ * for the other shapes a press there falls through to the ground tools.
  */
 export function ShapeTool({
   context,
@@ -97,7 +98,16 @@ export function ShapeTool({
 
   useTool(context, (scene) => {
     let session: Session | null = null;
+    let sides = 6;
+    let walls = false;
     const many = shape === "line" || shape === "freehand";
+    const onGround = shape === "arc" || shape === "polygon";
+    const outlineOf = ({ picked, points, current, bulge, u, v }: Session) =>
+      shape === "arc"
+        ? points.length > 1
+          ? arcPoints(points[0], points[1], bulge, picked.face.normal)
+          : []
+        : shapeOutline(shape, points[0], current, u, v, sides);
     const end = (hint: string) => {
       scene.clear();
       session = null;
@@ -116,13 +126,32 @@ export function ShapeTool({
         Math.abs(origin[1] - project.level.elevation) < 0.03;
       return floor && !solid ? null : picked;
     };
+    const groundPick = (pointer: Pointer): PickedFace | null => {
+      const { project } = useEditorStore.getState();
+      const origin: Vec3 = [0, project.level.elevation, 0];
+      const point = scene.onPlane(pointer, vector(origin), vector([0, 1, 0]));
+      return (
+        point && {
+          id: "",
+          point,
+          face: { origin, normal: [0, 1, 0], outer: [tuple(point)], holes: [] },
+        }
+      );
+    };
     const locate = (pointer: Pointer) => {
       const { picked, u, v, points } = session!;
       const { normal, outer } = picked.face;
       const plane = vector(normal);
       const origin = vector(picked.face.origin);
       const found = scene.snap(pointer);
-      if (found && found.kind !== "face") {
+      if (
+        found &&
+        found.kind !== "face" &&
+        // A corner high above the ground is not where the shape goes.
+        (!session!.ground ||
+          context.viewMode === "plan" ||
+          Math.abs(found.point.clone().sub(origin).dot(plane)) < 0.03)
+      ) {
         const point = found.point.clone();
         point.addScaledVector(plane, -point.clone().sub(origin).dot(plane));
         return { point: tuple(point), snap: found };
@@ -154,14 +183,30 @@ export function ShapeTool({
         );
         scene.cue(snap);
         api.show(depth.toFixed(3));
+        setHint(depthHint(depth));
+        return;
+      }
+      if (shape === "arc") {
+        const [start, end] = points;
+        const curve = end ? outlineOf(session) : [start, current];
+        if (end && !(walls && session.ground)) scene.fill(curve);
+        scene.line(curve.map(vector), undefined, false);
+        points.forEach((point) => scene.dot(vector(point), undefined, 7));
+        scene.cue(snap);
+        const size = end
+          ? Math.abs(session.bulge)
+          : length(sub(current, start));
+        api.show(size.toFixed(3));
         setHint(
-          `Depth · ${depth.toFixed(2)} m${depth < 0 ? " cut in" : " raised"} · click to finish, or type a depth`,
+          end
+            ? `Curve · ${size.toFixed(2)} m deep${isHalf(session) ? " · Semicircle" : ""} · click to finish, or type a depth or an angle such as 90deg${session.ground ? ` · Tab makes a ${walls ? "flat shape" : "curved wall"}` : ""}`
+            : `Click the other end · ${size.toFixed(2)} m${snap ? ` · ${SNAP_LABELS[snap.kind]}` : ""}`,
         );
         return;
       }
       if (many) scene.line([...points, current].map(vector));
       else {
-        const ring = shapeOutline(shape, points[0], current, u, v);
+        const ring = outlineOf(session);
         scene.fill(ring);
         scene.line(ring.map(vector), undefined, true);
       }
@@ -174,37 +219,65 @@ export function ShapeTool({
           : length(offset).toFixed(3);
       api.show(size);
       setHint(
-        `${many ? "Click points on the face, then the first point or Enter to close" : "Click to finish the outline"} · ${size} m${snap ? ` · ${SNAP_LABELS[snap.kind]}` : ""}`,
+        `${many ? "Click points on the face, then the first point or Enter to close" : shape === "polygon" ? `${sides} sides · type 8s or use the up and down arrows to change` : "Click to finish the outline"} · ${size} m${snap ? ` · ${SNAP_LABELS[snap.kind]}` : ""}`,
+      );
+    };
+    const halfOf = ({ points }: Session) =>
+      length(sub(points[1], points[0])) / 2;
+    const isHalf = (open: Session) =>
+      Math.abs(Math.abs(open.bulge) - halfOf(open)) < 1e-6;
+    /** Reads the bulge of the arc from where the pointer is. */
+    const bend = () => {
+      if (!session) return;
+      const { points, current, picked } = session;
+      const [start, end] = points;
+      const side = cross(picked.face.normal, unit(sub(end, start)));
+      const middle = times(add(start, end), 0.5);
+      const bulge = dot(sub(current, middle), side);
+      const half = halfOf(session);
+      session.bulge =
+        Math.abs(Math.abs(bulge) - half) < half * 0.06
+          ? Math.sign(bulge) * half
+          : bulge;
+    };
+    const finishArc = () => {
+      if (!session) return;
+      if (Math.abs(session.bulge) < 0.005) {
+        setHint("Move away from the line to bend the arc");
+        return;
+      }
+      if (!session.ground || !walls) {
+        close(outlineOf(session));
+        return;
+      }
+      const { points, bulge } = session;
+      end("Working…");
+      void runEdit(
+        (project) => curvedWall(project, points[0], points[1], bulge),
+        setHint,
+        "Curved wall placed · double-click it to change one piece",
       );
     };
     const track = (pointer: Pointer) => {
       if (!session) return;
       if (session.outline) {
-        const { normal } = session.picked.face;
-        const middle = times(
-          session.outline.reduce((sum, point) => add(sum, point), [
-            0, 0, 0,
-          ] as Vec3),
-          1 / session.outline.length,
+        const found = depthAt(
+          scene,
+          pointer,
+          session.outline,
+          session.picked.face.normal,
+          step,
         );
-        const found = scene.snap(pointer);
-        const level =
-          found && (found.kind === "endpoint" || found.kind === "midpoint")
-            ? dot(sub(tuple(found.point), middle), normal)
-            : 0;
-        const along = scene.along(pointer, vector(middle), vector(normal));
-        if (Math.abs(level) > 0.005) {
-          session.snap = found;
-          session.depth = level;
-        } else if (along !== null) {
-          session.snap = null;
-          session.depth = roundTo(along, Math.min(step, 0.05));
+        if (found) {
+          session.depth = found.depth;
+          session.snap = found.snap;
         }
       } else {
         const next = locate(pointer);
         if (!next) return;
         session.current = next.point;
         session.snap = next.snap;
+        if (shape === "arc" && session.points.length > 1) bend();
         const last = session.points[session.points.length - 1];
         if (
           shape === "freehand" &&
@@ -220,6 +293,16 @@ export function ShapeTool({
       const outline = simplifyRing(ring);
       if (outline.length < 3) {
         setHint("The outline needs some area");
+        return;
+      }
+      if (session.ground) {
+        const known = useEditorStore.getState().project;
+        end("Shape placed · use Push / Pull to raise it");
+        useEditorStore
+          .getState()
+          .createProfile(outline.map(([x, , z]) => [x, 0, z]));
+        if (useEditorStore.getState().project === known)
+          setHint("That shape is too small or crosses itself");
         return;
       }
       session.outline = outline;
@@ -245,9 +328,19 @@ export function ShapeTool({
     };
     const place = () => {
       if (!session) return;
-      const { points, current, u, v } = session;
+      const { points, current } = session;
+      if (shape === "arc") {
+        if (points.length > 1) finishArc();
+        else if (length(sub(current, points[0])) > 0.02) {
+          points.push(current);
+          session.snap = null;
+          api.hide();
+          draw();
+        }
+        return;
+      }
       if (!many) {
-        const ring = shapeOutline(shape, points[0], current, u, v);
+        const ring = outlineOf(session);
         if (ring.length) close(ring);
         return;
       }
@@ -262,18 +355,38 @@ export function ShapeTool({
         draw();
       }
     };
+    const setSides = (count: number) => {
+      sides = Math.max(3, Math.min(48, count));
+      api.hide();
+      draw();
+    };
     finish.current = (text) => {
       if (!session) return;
       const { points, current, u, v, outline, depth } = session;
       if (outline) {
-        const typed = text === null ? depth : signedLength(text);
+        const typed = typedDepth(text, depth);
         if (typed === null) setHint("Enter a depth such as 0.2 or -50mm");
-        else
-          commit(
-            text !== null && !text.trim().startsWith("-") && depth < 0
-              ? -typed
-              : typed,
-          );
+        else commit(typed);
+        return;
+      }
+      if (text !== null && shape === "polygon") {
+        const count = /^\s*(\d{1,2})\s*s(ides)?\s*$/i.exec(text);
+        if (count) {
+          setSides(Number(count[1]));
+          return;
+        }
+      }
+      if (text !== null && shape === "arc" && points.length > 1) {
+        const angle = /^\s*(\d+(?:\.\d+)?)\s*(?:°|deg)\s*$/i.exec(text);
+        const size = angle
+          ? halfOf(session) * Math.tan((Number(angle[1]) * Math.PI) / 720)
+          : signedLength(text);
+        if (!size || (angle && Number(angle[1]) > 350)) {
+          setHint("Enter a depth such as 0.5, or an angle such as 90deg");
+          return;
+        }
+        session.bulge = Math.abs(size) * (session.bulge < 0 ? -1 : 1);
+        finishArc();
         return;
       }
       if (text === null) {
@@ -323,7 +436,8 @@ export function ShapeTool({
           else place();
           return true;
         }
-        const picked = facePick(pointer);
+        const onFace = facePick(pointer);
+        const picked = onFace ?? (onGround ? groundPick(pointer) : null);
         if (!picked) return false;
         const axes = planeAxes(picked.face.normal);
         session = {
@@ -336,6 +450,8 @@ export function ShapeTool({
           pressed: true,
           outline: null,
           depth: 0,
+          bulge: 0,
+          ground: !onFace,
         };
         const first = locate(pointer);
         if (first) session.current = first.point;
@@ -367,9 +483,22 @@ export function ShapeTool({
           close(session.points);
         else if (session.points.length === 1) place();
       },
+      active: () => session !== null,
       key: (event) => {
-        if (!session || event.key !== "Escape") return false;
-        end("Click a face or the ground to draw");
+        if (!session) return false;
+        if (event.key === "Escape") {
+          end("Click a face or the ground to draw");
+          return true;
+        }
+        if (session.outline) return false;
+        if (event.key === "Tab" && shape === "arc" && session.ground) {
+          walls = !walls;
+          draw();
+          return true;
+        }
+        const turn = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+        if (!turn || shape !== "polygon") return false;
+        setSides(sides + turn);
         return true;
       },
       stop: () => api.hide(),

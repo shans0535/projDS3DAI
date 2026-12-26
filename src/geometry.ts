@@ -222,31 +222,6 @@ export function circleProfile(center: Vec3, edge: Vec3, segments = 32): Vec3[] {
   });
 }
 
-export function semicircleProfile(
-  start: Vec3,
-  end: Vec3,
-  segments = 24,
-): Vec3[] {
-  const dx = end[0] - start[0];
-  const dz = end[2] - start[2];
-  const length = Math.hypot(dx, dz);
-  if (!Number.isFinite(length) || length < 0.1) return [];
-  const count = Math.max(8, Math.min(64, Math.round(segments)));
-  const centerX = (start[0] + end[0]) / 2;
-  const centerZ = (start[2] + end[2]) / 2;
-  const radius = length / 2;
-  const base = Math.atan2(dz, dx);
-  const arc = Array.from({ length: count + 1 }, (_, index): Vec3 => {
-    const angle = base + Math.PI - (index / count) * Math.PI;
-    return [
-      centerX + Math.cos(angle) * radius,
-      0,
-      centerZ + Math.sin(angle) * radius,
-    ];
-  });
-  return [...arc, end];
-}
-
 const loopsIntersect = (first: Vec3[], second: Vec3[]) =>
   first.some((point, index) => {
     const next = first[(index + 1) % first.length];

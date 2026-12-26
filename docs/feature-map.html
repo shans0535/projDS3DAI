@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>SketchUp feature map</title>
-<meta name="claude:search" content="The working plan for the FORM AI Studio app: ten shared features to catch up on, then nine to build. A feature comparison between the FORM AI Studio app and SketchUp. It lists what each one has, what they share, what only the app has, and the SketchUp basics the app still has to build, in build order. Bold blue, yellow and red layout. Also a gap analysis or feature parity map.">
+<meta name="claude:search" content="The working plan for the FORM AI Studio app: ten shared features caught up on and nine basics added. A feature comparison between the FORM AI Studio app and SketchUp. It lists what each one has, what they share, what only the app has, and the SketchUp basics the app still has to build, in build order. Bold blue, yellow and red layout. Also a gap analysis or feature parity map.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap">
 <style>
@@ -50,13 +50,13 @@ footer{font-size:15px;color:var(--dim)}footer p{max-width:80ch;margin-top:8px}
 @media(max-width:820px){.tiers{grid-template-columns:minmax(0,1fr)}.must li{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:640px){.map{grid-template-columns:minmax(0,1fr)}.stack{font-size:16px}.stack thead{display:none}.stack tr{display:block;padding:12px 0;border-bottom:1px solid var(--hair)}.stack td,.stack td:first-child,.stack td:last-child{display:block;width:auto;border:0;padding:2px 0}.stack td:first-child{font-size:18px}.stack td:nth-child(2)::before{content:"SketchUp: ";font-weight:600}.stack td:nth-child(3)::before{content:"Ours: ";font-weight:600}}
 </style></head><body>
-<header class="band top"><div class="in"><h1>Ten features caught up, nine left to build</h1>
-<p class="lead">The plan for the current app, with the C++ rebuild on hold. Round one, the features we share with SketchUp where ours was weaker, is built and waiting for a trial in the Windows app. Round two adds the basics we don’t have at all.</p></div></header>
+<header class="band top"><div class="in"><h1>Both rounds built, ready for a trial in Windows</h1>
+<p class="lead">The plan for the current app, with the C++ rebuild on hold. Round one caught up on the features we share with SketchUp. Round two added nine basics we didn’t have at all. Both still need a trial in the Windows app.</p></div></header>
 <div class="map">
 <section class="y" id="catch-up"><h2>Round one: catch up</h2><ol id="r1"></ol></section>
 <section class="r" id="build"><h2>Round two: build</h2><ol id="r2"></ol></section>
 </div>
-<nav aria-label="Sections"><div><a href="#catch-up">Catch up</a><a href="#build">Build</a><a href="#ours">Our features</a><a href="#sketchup">SketchUp’s features</a><a href="#shared">In common</a><a href="#unique">Only ours</a><a href="#must">Why these nine</a></div></nav>
+<nav aria-label="Sections"><div><a href="#catch-up">Catch up</a><a href="#build">Build</a><a href="#ours">Our features</a><a href="#sketchup">SketchUp’s features</a><a href="#shared">In common</a><a href="#unique">Only ours</a><a href="#must">Round two</a></div></nav>
 
 <section class="band" id="ours"><div class="in"><h2>What our app has today</h2>
 <p class="lead">This comes from the current code, not the README.</p>
@@ -75,20 +75,20 @@ footer{font-size:15px;color:var(--dim)}footer p{max-width:80ch;margin-top:8px}
 <p class="lead">Compared with SketchUp as it comes. Paid or free extensions can add some of these to SketchUp, but none is part of how it thinks.</p>
 <ul class="uniq" id="u"></ul></div></div></section>
 
-<section class="r"><div class="band" id="must"><div class="in"><h2>Why the nine in round two</h2>
-<p class="lead">SketchUp basics we don’t have at all. Seven others from the first version of this list, such as drawing on any face, were covered by round one.</p>
+<section class="r"><div class="band" id="must"><div class="in"><h2>What round two added, and why</h2>
+<p class="lead">SketchUp basics we didn’t have at all. Seven others from the first version of this list, such as drawing on any face, were covered by round one.</p>
 <div class="found"><h3>What changed underneath in round one</h3><p>Free-form shapes used to be flat outlines stretched straight up, drawn on a level’s floor. They can now sit on any plane, and each flat face can be picked, drawn on, pushed or used as a path.</p><p>Walls, slabs, stairs and rooms stay tied to their level on purpose. That link is what makes plans, room areas and schedules work.</p></div>
 <ul class="must" id="m"></ul></div></div></section>
 
-<footer class="band"><div class="in"><p><b>How this was checked.</b> Our list was read from the source code on 26 December 2026. I ran the app’s tests, and tried each round one tool in the browser view with the real geometry engine built for Linux. I haven’t run the Windows app or its rendering engine.</p><p>SketchUp’s editing, construction, solid and terrain tools come from its <a href="https://help.sketchup.com/en/sketchup/toolbars">toolbar guide</a>, plan differences from its <a href="https://sketchup.trimble.com/plans-and-pricing">pricing page</a>, and AI tools from the <a href="https://help.sketchup.com/en/sketchup-desktop-20261">2026.1 release notes</a> and <a href="https://www.engineering.com/now-sketchup-has-an-mcp-server-for-claude-based-3d-modeling/">Engineering.com</a>. I read these through search results, and the remaining SketchUp entries are from general knowledge.</p></div></footer>
+<footer class="band"><div class="in"><p><b>How this was checked.</b> Our list was read from the source code on 26 December 2026. I ran the app’s tests, and tried each tool from both rounds in the browser view with the real geometry engine built for Linux. I haven’t run the Windows app or its rendering engine.</p><p>SketchUp’s editing, construction, solid and terrain tools come from its <a href="https://help.sketchup.com/en/sketchup/toolbars">toolbar guide</a>, plan differences from its <a href="https://sketchup.trimble.com/plans-and-pricing">pricing page</a>, and AI tools from the <a href="https://help.sketchup.com/en/sketchup-desktop-20261">2026.1 release notes</a> and <a href="https://www.engineering.com/now-sketchup-has-an-mcp-server-for-claude-based-3d-modeling/">Engineering.com</a>. I read these through search results, and the remaining SketchUp entries are from general knowledge.</p></div></footer>
 <script>{
 const $=i=>document.getElementById(i),B='Built',L='Limited',G='Groundwork';
 const ours={
 'Building parts':[['Walls',B,'Drawn with snapping, axis lock and typed lengths'],['Wall editing',B,'Split, stretch, trim, extend, join, offset, mirror, chamfer, arrays'],['Doors and windows',B,'Sit inside a wall and move with it'],['Slabs, columns, beams, grid lines',B],['Roofs',L,'Simple gables only'],['Stairs',L,'One straight run between two levels'],['Levels',B,'Add, duplicate, delete, set height'],['Rooms',B,'Found automatically from walls, with areas']],
-'Free-form shapes':[['Line, rectangle, circle, freehand',B,'On the ground or any flat face'],['Arc',L,'Half circles only'],['Push/pull',B,'Any flat face, in or out; roofs and stairs use the inspector'],['Cut openings',L,'Rectangle or polygon, through a top face'],['Solid tools',B,'Union, outer shell, subtract, trim, intersect, split'],['Follow Me',B,'Click a face, then a path of edges or another face'],['Sweep and loft',L,'Coordinates typed into a form'],['Rounded and bevelled edges',L,'Vertical edges of simple solids'],['Components',B,'Linked copies, edited in place, sizes driven by formulas'],['Section planes',B,'In 3D, at any angle; cut faces are outlined, not filled'],['Ready-made models',B,'26 built in, plus your own on this computer'],['Move',B,'Any direction; walls, slabs and stairs stay on their level'],['Rotate and scale',B,'Any object; only free-form solids tilt, and slabs, roofs and columns turn in 90° steps'],['Copies in a line or circle',B,'From a form']],
-'Organising':[['Model tree',B],['Tags',B,'Show, hide, isolate, select'],['Saved scenes',B,'Camera, section, tags'],['Undo and redo',B],['Autosave and recovery',B],['Starter templates',B,'11, from blank to hospital']],
+'Free-form shapes':[['Line, rectangle, circle, freehand',B,'On the ground or any flat face'],['Arcs and polygons',B,'Any curve; curved walls are short straight pieces'],['Offset a face',B,'In or out, then raise or cut'],['Push/pull',B,'Any flat face, in or out; roofs and stairs use the inspector'],['Cut openings',L,'Rectangle or polygon, through a top face'],['Solid tools',B,'Union, outer shell, subtract, trim, intersect, split'],['Follow Me',B,'Click a face, then a path of edges or another face'],['Sweep and loft',L,'Coordinates typed into a form'],['Rounded and bevelled edges',L,'Vertical edges of simple solids'],['Components',B,'Linked copies, edited in place, sizes driven by formulas'],['Section planes',B,'In 3D, at any angle; cut faces are outlined, not filled'],['Ready-made models',B,'26 built in, plus your own on this computer'],['Move',B,'Any direction; walls, slabs and stairs stay on their level'],['Rotate and scale',B,'Any object; only free-form solids tilt, and slabs, roofs and columns turn in 90° steps'],['Copies in a line or circle',B,'Type x5 or /5 after a copy']],
+'Organising':[['Model tree',B],['Groups',B,'Can hold other groups'],['Hide and isolate',B,'Hidden objects still show in sheets and exports'],['Box select and eraser',B],['Tape measure and guides',B],['Tags',B,'Show, hide, isolate, select'],['Saved scenes',B,'Camera, section, tags'],['Undo and redo',B],['Autosave and recovery',B],['Starter templates',B,'11, from blank to hospital']],
 'Drawings':[['Plan and section views',B],['Dimensions, text, section marks',B],['A3 sheets with title blocks',B,'Scales 1:50, 1:100, 1:200'],['Room schedules',B],['Revisions and drawing issues',B],['PDF export',B]],
-'Look and presentation':[['Materials',B,'25 built in'],['Sky lighting and shadows',B],['Sun study',B,'By place, date and time'],['Walk and fly',B],['Camera animation',B,'Video where supported'],['Photoreal rendering',B,'Uses LuxCore'],['Furniture and people library',L,'Three placeholder entries'],['AR and VR',G]],
+'Look and presentation':[['Materials',B,'25 built in, applied by clicking'],['Sky lighting and shadows',B],['Sun study',B,'By place, date and time'],['Walk and fly',B],['Camera animation',B,'Video where supported'],['Photoreal rendering',B,'Uses LuxCore'],['Furniture and people library',L,'Three placeholder entries'],['AR and VR',G]],
 'Exchange and checking':[['IFC import, export, link',B],['DXF import and export',B,'Exports walls and grid lines'],['DWG and SKP',G,'Need licensed converters'],['Clash detection',B],['Issue tracking and BCF',B],['IDS requirement checks',B],['Properties and classification',B],['Quantities',B]],
 'Site and analysis':[['Terrain import and sculpting',B],['Roads',B],['Point clouds',L,'XYZ, CSV and PLY files'],['Daylight and early energy',L,'Estimates, not certified results'],['Rule screening',L,'Sample rules only']],
 'AI':[['Ask for a change in words',B,'Walls, openings, slabs, roofs and more'],['Review, apply, undo',B],['Local or cloud model',B],['Automatic design review',B]],
@@ -114,7 +114,7 @@ const both=[
 ['Tags, tree, scenes','Yes','Yes',S],
 ['Section cuts','Any direction, with filled cut faces','Any direction; cut faces are outlined, not filled',S],
 ['Dimensions and text','In 3D','In plan and 3D, tied to the level',S],
-['Materials','Click to paint','Picked from a panel; more realistic',S],
+['Materials','Click to paint any face','Click to paint objects, with separate wall sides and floor tops',S],
 ['Shadows','By time and place','By time and place, plus daylight figures',A],
 ['Drawing sheets','LayOut, a separate program','In the same app',A],
 ['IFC','Pro and Studio plans','Import, export and link',A],
@@ -139,16 +139,16 @@ const un=[
 $('u').innerHTML=un.map(([a,b])=>`<li><h3>${a}</h3><p>${b}</p></li>`).join('');
 const must=[
 ['Work at speed',[
-['Copies by typing','Copy once, type x5, get a row of columns or windows.','Copies in a row come from a form.'],
-['Drag a box to select','Essential once a model has more than a few parts.','Only click, add to selection and select all.'],
-['Eraser','Clean up by brushing over things.','Delete key only.'],
-['Tape measure and guides','Set out positions before drawing.','No measuring tool or guides.'],
-['Offset a face','Makes frames, borders and wall thickness from an outline.','Works on walls, not shapes.'],
-['Groups','Keeps shapes together without making a reusable component.','No groups.']]],
+['Copies by typing','Copy once, type x5, get a row of columns or windows.','Done. Works for moved and turned copies.'],
+['Drag a box to select','Essential once a model has more than a few parts.','Done. Drag right for fully inside, left for anything touched.'],
+['Eraser','Clean up by brushing over things.','Done. Hold Shift to hide instead.'],
+['Tape measure and guides','Set out positions before drawing.','Done. Drawing tools snap to the guides.'],
+['Offset a face','Makes frames, borders and wall thickness from an outline.','Done. Raise or cut the middle or the border.'],
+['Groups','Keeps shapes together without making a reusable component.','Done. Double-click to work inside.']]],
 ['Finish a model',[
-['Hide and isolate objects','See inside without deleting.','By tag or level only.'],
-['Paint by clicking','Faster than a panel for each object.','Panel only.'],
-['Full arcs and polygons','Curved walls, bay windows and arches.','Half circles only.']]]];
+['Hide and isolate objects','See inside without deleting.','Done. Renders leave hidden objects out; sheets and exports don’t.'],
+['Paint by clicking','Faster than a panel for each object.','Done, for whole objects, wall sides and floor tops. Not for each face of a free-form solid.'],
+['Full arcs and polygons','Curved walls, bay windows and arches.','Done. Curved walls are grouped straight pieces, not true curves.']]]];
 $('m').innerHTML=must.map(([h,a])=>`<li class="stage">${h}</li>`+a.map(([n,w,t])=>`<li><h3>${n}</h3><p><b>Why it matters</b>${w}</p><p><b>In our app today</b>${t}</p></li>`).join('')).join('');
 const r1=[
 ['Move','Done','Any direction in 3D, axis lock, typed distance, Ctrl to copy'],
@@ -161,7 +161,16 @@ const r1=[
 ['Solid tools','Done','Add trim, split and outer shell'],
 ['Section cuts','Done','At any angle, not one vertical slider'],
 ['Ready-made models','Done','Real furniture, plus saving your own across projects']],
-r2=[['Copies by typing'],['Box select'],['Eraser'],['Tape measure and guides'],['Offset a face'],['Groups'],['Hide and isolate'],['Paint by clicking'],['Full arcs and polygons']];
+r2=[
+['Copies by typing','Done','x5 for a row, /5 to fill a gap'],
+['Box select','Done','Fully inside, or anything it touches'],
+['Eraser','Done','Brush over objects; Shift hides them'],
+['Tape measure and guides','Done','Guide lines and points to snap to'],
+['Offset a face','Done','Then raise it or cut it in'],
+['Groups','Done','Double-click to work inside'],
+['Hide and isolate','Done','For any object, not only tags'],
+['Paint by clicking','Done','Each side of a wall separately'],
+['Full arcs and polygons','Done','Curved walls too']];
 const row=([n,t,d])=>`<li${t?` class="${t}"`:''}><span>${n}</span>${t?`<span class="st">${t}</span>`:''}${d?`<small>${d}</small>`:''}</li>`;
 $('r1').innerHTML=r1.map(row).join('');$('r2').innerHTML=r2.map(row).join('');
 }</script></body></html>

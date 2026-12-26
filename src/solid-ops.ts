@@ -204,9 +204,13 @@ export function prismRecipe({ profile, holes, vector }: Prism): GeometryRecipe {
         const [x, , z] = tidy(point);
         return [x, base, z];
       });
+    const normal = ringNormal(tidied);
     return extrusionRecipe(
       level(tidied),
-      holes.map(level),
+      // The engine only accepts holes that run the same way as the outline.
+      holes.map((hole) =>
+        level(dot(ringNormal(hole), normal) < 0 ? [...hole].reverse() : hole),
+      ),
       Math.round(Math.abs(vector[1]) * 1e9) / 1e9,
     );
   }
@@ -559,11 +563,24 @@ export function shapeOnFaceRecipe(
   outline: Vec3[],
   normal: Vec3,
   depthAlong: number,
+  outlineHoles: Vec3[][] = [],
 ): GeometryRecipe {
   if (Math.abs(depthAlong) < 0.0005) throw new Error("Give the shape a depth");
+  // Corners read from a displayed face are slightly off, and the engine fails
+  // when a cut nearly touches a side instead of lying on it.
+  if (normal.some((value) => Math.abs(value) > 1 - 1e-6)) {
+    const settle = (ring: Vec3[]) =>
+      ring.map(
+        (point) =>
+          point.map((value) => Math.round(value * 1e6) / 1e6 + 0) as Vec3,
+      );
+    outline = settle(outline);
+    outlineHoles = outlineHoles.map(settle);
+  }
   const prism = asPrism(recipe);
   if (
     prism &&
+    !outlineHoles.length &&
     depthAlong < 0 &&
     Math.abs(dot(unit(prism.vector), normal)) > 1 - 1e-6 &&
     -depthAlong >= length(prism.vector) - 1e-4
@@ -582,7 +599,7 @@ export function shapeOnFaceRecipe(
     recipe,
     prismRecipe({
       profile: outline,
-      holes: [],
+      holes: outlineHoles,
       vector: times(normal, depthAlong),
     }),
   );

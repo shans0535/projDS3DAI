@@ -5,6 +5,7 @@ import type {
   DirectSolid,
   Project,
 } from "./model";
+import { groupMembers } from "./organise";
 import {
   bake,
   instanceMatrix,
@@ -50,6 +51,25 @@ export const insideSession = (
   !session ||
   (!session.outside.has(id) &&
     project.directSolids.some((item) => item.id === id));
+
+/** Which objects can be edited while a component or a group is open. */
+export function reachable({
+  component,
+  openGroup,
+  project,
+}: {
+  component: ComponentSession | null;
+  openGroup: string | null;
+  project: Project;
+}): (id: string) => boolean {
+  if (!project.authoring.groups?.some((group) => group.id === openGroup))
+    return (id) => insideSession(component, project, id);
+  const inside = new Set(groupMembers(project, openGroup!));
+  // Doors and windows belong to their wall.
+  for (const opening of project.openings)
+    if (inside.has(opening.hostWallId)) inside.add(opening.id);
+  return (id) => inside.has(id) && insideSession(component, project, id);
+}
 
 export function instanceSolids(
   project: Project,

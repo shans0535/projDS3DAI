@@ -15,15 +15,20 @@ import { useEditorStore } from "./store";
 import {
   circleProfile,
   normalizeCompoundProfile,
-  semicircleProfile,
   snapPoint,
   solidProfileSnapPoints,
   type SnapMode,
   type DraftAxis,
 } from "./geometry";
 import { CanvasTools } from "./CanvasTools";
-import { insideSession } from "./component-session";
-import { elementIdOf, snapToScene } from "./scene-snap";
+import { insideSession, reachable } from "./component-session";
+import { groupChain, hiddenIds, renameGroup, unitOf } from "./organise";
+import {
+  elementIdOf,
+  guidePoints,
+  snapToGuides,
+  snapToScene,
+} from "./scene-snap";
 import { activeCuts, isCutAway, type SectionPlane } from "./section-planes";
 import { SectionCutsPanel } from "./SectionPlaneTool";
 import { cutSegments } from "./solid-faces";
@@ -221,6 +226,7 @@ function ViewportView({
   const presentationGroupRef = useRef(new THREE.Group());
   const entourageGroupRef = useRef(new THREE.Group());
   const wallOverlay = useRef(new THREE.Group());
+  const guideGroup = useRef(new THREE.Group());
   const cutLinesRef = useRef(new THREE.Group());
   const occlusionRef = useRef<GTAOPass | null>(null);
   const previewGroupRef = useRef(new THREE.Group());
@@ -378,7 +384,16 @@ function ViewportView({
   const select = useEditorStore((state) => state.select);
   const moveSelection = useEditorStore((state) => state.moveSelection);
   const component = useEditorStore((state) => state.component);
+  const setOpenGroup = useEditorStore((state) => state.setOpenGroup);
+  const openGroup = useEditorStore((state) =>
+    state.project.authoring.groups?.find(({ id }) => id === state.openGroup),
+  );
   const closeComponent = useEditorStore((state) => state.closeComponent);
+  const openGroupId = openGroup?.id ?? null;
+  const reach = useMemo(
+    () => reachable({ component, openGroup: openGroupId, project }),
+    [component, openGroupId, project],
+  );
   const updateDirectSolidProfile = useEditorStore(
     (state) => state.updateDirectSolidProfile,
   );
@@ -398,6 +413,7 @@ function ViewportView({
       unsubscribe();
       clearAndDispose(modelGroupRef.current);
       clearAndDispose(wallOverlay.current);
+      clearAndDispose(guideGroup.current);
       clearAndDispose(cutLinesRef.current);
       // The other workspaces show the finished model.
       useEditorStore.getState().closeComponent();
@@ -533,6 +549,7 @@ function ViewportView({
       entourageGroupRef.current,
       modelGroupRef.current,
       wallOverlay.current,
+      guideGroup.current,
       cutLinesRef.current,
       previewGroupRef.current,
       lightGroupRef.current,
@@ -1424,8 +1441,7 @@ function ViewportView({
     );
     modelMaterialsRef.current = modelMaterial;
     const fadedFor = (id: string, levelId: string) =>
-      (viewMode === "plan" && levelId !== project.activeLevelId) ||
-      !insideSession(component, project, id);
+      (viewMode === "plan" && levelId !== project.activeLevelId) || !reach(id);
     const materialForLevel = (kind: string, id: string, levelId: string) =>
       modelMaterial(kind, false, fadedFor(id, levelId));
     const addBox = (
@@ -1796,6 +1812,7 @@ function ViewportView({
         mesh.receiveShadow = true;
         mesh.userData.elementId = instance.id;
         mesh.userData.componentInstanceId = instance.id;
+        mesh.userData.componentSolidId = solid.id;
         instanceGroup.add(mesh);
       }
       group.add(instanceGroup);
@@ -1929,6 +1946,16 @@ function ViewportView({
         );
       }
     }
+    const hidden = hiddenIds(project);
+    if (hidden.size)
+      for (const child of [...group.children])
+        if (hidden.has(child.userData.elementId as string)) {
+          group.remove(child);
+          child.traverse((object) => {
+            if (object instanceof THREE.Mesh || object instanceof THREE.Line)
+              object.geometry.dispose();
+          });
+        }
   }, [
     architecturalAssemblies,
     assetRetryToken,
@@ -1937,6 +1964,7 @@ function ViewportView({
     profilePreview,
     project,
     component,
+    reach,
     viewMode,
     explore,
     isolateActiveLevel,
@@ -2348,28 +2376,32 @@ function ViewportView({
       if (flat.mode !== "grid" || target || viewMode === "section") return flat;
       // Slabs, columns, beams and components offer their corners as well.
       const screen = point.clone().project(camera);
-      const corner = snapToScene(
-        {
-          camera,
-          width: canvas.clientWidth,
-          height: canvas.clientHeight,
-          pointer: [
-            ((screen.x + 1) / 2) * canvas.clientWidth,
-            ((1 - screen.y) / 2) * canvas.clientHeight,
-          ],
-          ray: raycaster.ray.clone(),
-        },
-        modelMeshes(),
-        null,
-        (at) =>
-          viewMode === "plan" ||
-          Math.abs(at.y - project.level.elevation) < 0.03,
+      const view = {
+        camera,
+        width: canvas.clientWidth,
+        height: canvas.clientHeight,
+        pointer: [
+          ((screen.x + 1) / 2) * canvas.clientWidth,
+          ((1 - screen.y) / 2) * canvas.clientHeight,
+        ] as [number, number],
+        ray: raycaster.ray.clone(),
+      };
+      const onLevel = (at: THREE.Vector3) =>
+        viewMode === "plan" || Math.abs(at.y - project.level.elevation) < 0.03;
+      const found = snapToGuides(
+        view,
+        project.authoring.guides ?? [],
+        snapToScene(view, modelMeshes(), null, onLevel),
+        onLevel,
       );
-      return corner?.kind === "endpoint" || corner?.kind === "midpoint"
-        ? {
-            point: [corner.point.x, 0, corner.point.z] as Vec3,
-            mode: corner.kind,
-          }
+      const mode: SnapMode | null | undefined =
+        found?.kind === "guide"
+          ? "edge"
+          : found?.kind === "edge" || found?.kind === "face"
+            ? null
+            : found?.kind;
+      return found && mode
+        ? { point: [found.point.x, 0, found.point.z] as Vec3, mode }
         : flat;
     };
     const renderPreview = (start: Vec3, end: Vec3, mode: SnapMode) => {
@@ -2420,11 +2452,8 @@ function ViewportView({
         );
         (marker.material as THREE.MeshBasicMaterial).color.set(color);
         preview.add(polygon, marker);
-      } else if (activeTool === "circle" || activeTool === "arc") {
-        const profile =
-          activeTool === "circle"
-            ? circleProfile(start, end)
-            : semicircleProfile(start, end);
+      } else if (activeTool === "circle") {
+        const profile = circleProfile(start, end);
         const outline = new THREE.LineLoop(
           new THREE.BufferGeometry().setFromPoints(
             profile.map((point) => new THREE.Vector3(point[0], y, point[2])),
@@ -2568,7 +2597,6 @@ function ViewportView({
           activeTool !== "beam" &&
           activeTool !== "line" &&
           activeTool !== "circle" &&
-          activeTool !== "arc" &&
           activeTool !== "freehand" &&
           activeTool !== "rectangle" &&
           activeTool !== "cutOpening" &&
@@ -2615,8 +2643,7 @@ function ViewportView({
           .find((hit) => {
             const id = elementIdOf(hit.object);
             return (
-              (!id || insideSession(component, project, id)) &&
-              !isCutAway(planes, hit.point.toArray())
+              (!id || reach(id)) && !isCutAway(planes, hit.point.toArray())
             );
           });
       };
@@ -2969,7 +2996,6 @@ function ViewportView({
         activeTool === "beam" ||
         activeTool === "rectangle" ||
         activeTool === "circle" ||
-        activeTool === "arc" ||
         activeTool === "dimension" ||
         activeTool === "section"
       ) {
@@ -3003,22 +3029,15 @@ function ViewportView({
                           ? createProfile(
                               circleProfile(drawStartRef.current, result.point),
                             )
-                          : activeTool === "arc"
-                            ? createProfile(
-                                semicircleProfile(
-                                  drawStartRef.current,
-                                  result.point,
-                                ),
+                          : activeTool === "dimension"
+                            ? createDimension(
+                                drawStartRef.current,
+                                result.point,
                               )
-                            : activeTool === "dimension"
-                              ? createDimension(
-                                  drawStartRef.current,
-                                  result.point,
-                                )
-                              : createSectionCallout(
-                                  drawStartRef.current,
-                                  result.point,
-                                );
+                            : createSectionCallout(
+                                drawStartRef.current,
+                                result.point,
+                              );
           drawStartRef.current = null;
           drawEndRef.current = null;
           clearAndDispose(previewGroupRef.current);
@@ -3052,11 +3071,9 @@ function ViewportView({
         if (movable && point) {
           dragStartRef.current = [point.x, 0, point.z];
           dragDeltaRef.current = [0, 0, 0];
+          const moving = useEditorStore.getState().selectedIds;
           for (const child of modelGroupRef.current.children) {
-            if (
-              selectedIds.includes(child.userData.elementId as string) ||
-              child.userData.elementId === hitId
-            )
+            if (moving.includes(child.userData.elementId as string))
               child.userData.dragBase = child.position.clone();
           }
           controlsRef.current!.enabled = false;
@@ -3141,19 +3158,34 @@ function ViewportView({
       });
     };
     // Double-click opens a component; clicking away from it closes it.
+    /** What is under the pointer; inside an open group, its objects first. */
     const pickAny = (event: MouseEvent) => {
       cast(event);
-      return raycaster
+      const ids = raycaster
         .intersectObjects(modelMeshes(), false)
-        .map((hit) => elementIdOf(hit.object))[0];
+        .map((hit) => elementIdOf(hit.object)!);
+      return ids.find(reach) ?? ids[0];
     };
     const onDoubleClick = (event: MouseEvent) => {
       if (activeTool !== "select" || explore) return;
       cast(event);
       const planes = hidingCuts();
-      const hit = raycaster
+      const hits = raycaster
         .intersectObjects(modelMeshes(), false)
-        .find((item) => !isCutAway(planes, item.point.toArray()));
+        .filter((item) => !isCutAway(planes, item.point.toArray()));
+      const hit =
+        hits.find((item) => reach(elementIdOf(item.object)!)) ?? hits[0];
+      const id = hit && elementIdOf(hit.object);
+      if (id && !component) {
+        const { openGroup, setOpenGroup, select } = useEditorStore.getState();
+        const { groupId } = unitOf(project, id, openGroup);
+        if (groupId) {
+          setOpenGroup(groupId);
+          select(id);
+          setHint("Inside the group · click objects one by one");
+          return;
+        }
+      }
       const instanceId = hit?.object.userData.componentInstanceId as
         string | undefined;
       if (!instanceId) return;
@@ -3167,16 +3199,26 @@ function ViewportView({
     const onClick = (event: MouseEvent) => {
       const start = pressedAt.current;
       pressedAt.current = null;
+      const { openGroup, setOpenGroup, select } = useEditorStore.getState();
       if (
-        !component ||
+        (!component && !openGroup) ||
         activeTool !== "select" ||
         !start ||
         event.detail > 1 ||
-        Math.hypot(event.clientX - start[0], event.clientY - start[1]) > 5 ||
-        pickAny(event)
+        event.shiftKey ||
+        Math.hypot(event.clientX - start[0], event.clientY - start[1]) > 5
       )
         return;
-      closeComponent();
+      const id = pickAny(event);
+      if (component) {
+        if (!id) closeComponent();
+      } else if (
+        !id ||
+        !groupChain(project, id).some((group) => group.id === openGroup)
+      ) {
+        setOpenGroup(null);
+        if (id) select(id);
+      }
     };
     canvas.addEventListener("dblclick", onDoubleClick);
     canvas.addEventListener("pointerdown", onPress);
@@ -3237,6 +3279,7 @@ function ViewportView({
     explore,
     navigationMode,
     component,
+    reach,
     select,
     updateComponentSolidHole,
     updateComponentSolidProfile,
@@ -3407,6 +3450,43 @@ function ViewportView({
     controls.update();
     needsFrame.current = true;
   }, []);
+  const guides = project.authoring.guides;
+  useEffect(() => {
+    const group = guideGroup.current;
+    clearAndDispose(group);
+    needsFrame.current = true;
+    if (explore) return;
+    for (const { point, direction } of guides ?? []) {
+      const at = new THREE.Vector3(...point);
+      const options = {
+        color: 0xb07cd8,
+        // Seen from above, floors and roofs would hide every guide.
+        depthTest: viewMode === "perspective",
+      };
+      const object = direction
+        ? new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(
+              guidePoints(at, new THREE.Vector3(...direction)),
+            ),
+            new THREE.LineDashedMaterial({
+              ...options,
+              dashSize: 0.18,
+              gapSize: 0.12,
+            }),
+          )
+        : new THREE.Points(
+            new THREE.BufferGeometry().setFromPoints([at]),
+            new THREE.PointsMaterial({
+              ...options,
+              size: 8,
+              sizeAttenuation: false,
+            }),
+          );
+      if (object instanceof THREE.Line) object.computeLineDistances();
+      object.renderOrder = 18;
+      group.add(object);
+    }
+  }, [assetRetryToken, explore, guides, viewMode]);
   const toolContext = useMemo<ToolContext>(
     () => ({
       host: hostRef,
@@ -3471,7 +3551,6 @@ function ViewportView({
                             activeTool === "beam" ||
                             activeTool === "rectangle" ||
                             activeTool === "circle" ||
-                            activeTool === "arc" ||
                             activeTool === "dimension" ||
                             activeTool === "section"
                           ? `Click ${isFaceShape(activeTool) ? "the ground or a face" : "on the grid"} to begin a ${activeTool}`
@@ -3664,11 +3743,9 @@ function ViewportView({
                     ? createRectangle(start, end)
                     : activeTool === "circle"
                       ? createProfile(circleProfile(start, end))
-                      : activeTool === "arc"
-                        ? createProfile(semicircleProfile(start, end))
-                        : activeTool === "dimension"
-                          ? createDimension(start, end)
-                          : createSectionCallout(start, end);
+                      : activeTool === "dimension"
+                        ? createDimension(start, end)
+                        : createSectionCallout(start, end);
     editingLength.current = false;
     wallPointer.current = null;
     drawStartRef.current = null;
@@ -3730,6 +3807,32 @@ function ViewportView({
             Editing <strong>{component.name}</strong> · every copy changes
           </span>
           <button type="button" onClick={closeComponent}>
+            Done
+          </button>
+        </div>
+      )}
+      {openGroup && !component && !explore && (
+        <div className="component-banner" role="status">
+          <label>
+            Inside{" "}
+            <input
+              key={openGroup.id}
+              aria-label="Group name"
+              defaultValue={openGroup.name}
+              maxLength={80}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const name = event.target.value.trim();
+                if (name && name !== openGroup.name)
+                  useEditorStore.getState().applyEdit((current) => ({
+                    project: renameGroup(current, openGroup.id, name),
+                  }));
+              }}
+            />
+          </label>
+          <button type="button" onClick={() => setOpenGroup(null)}>
             Done
           </button>
         </div>

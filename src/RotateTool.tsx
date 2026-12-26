@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import * as THREE from "three";
 import { runEdit } from "./commit-edit";
+import { copyRepeater } from "./copy-repeat";
 import { isMovable, MOVE_AXES, movingIds, type MoveAxis } from "./move-tool";
 import { parseTypedMeasurement } from "./snapping";
 import { copyIds, useEditorStore } from "./store";
@@ -30,10 +31,12 @@ const DEGREE = Math.PI / 180;
 export function RotateTool({ context }: { context: ToolContext }) {
   const { setHint, viewMode } = context;
   const finish = useRef<(angle?: number) => void>(() => undefined);
+  const repeat = useRef<ReturnType<typeof copyRepeater> | null>(null);
   const { node, api } = useEntry({
     label: "Rotation angle in degrees",
     units: "degrees",
     submit: (text) => {
+      if (repeat.current?.open()) return repeat.current.submit(text);
       if (text === null) return finish.current();
       const angle = parseTypedMeasurement(text, "angle");
       if (angle && "radians" in angle) finish.current(angle.radians);
@@ -43,6 +46,7 @@ export function RotateTool({ context }: { context: ToolContext }) {
 
   useTool(context, (scene) => {
     let session: Session | null = null;
+    const repeater = (repeat.current = copyRepeater(api, setHint));
     let axis: MoveAxis = viewMode === "section" ? "x" : "y";
     let last: Pointer | null = null;
     const normal = () => new THREE.Vector3(...MOVE_AXES[axis].direction);
@@ -181,7 +185,22 @@ export function RotateTool({ context }: { context: ToolContext }) {
         },
         setHint,
         copy ? "Turned copy placed" : "Rotated",
-      );
+      ).then((applied) => {
+        if (applied && copy)
+          repeater.remember((project, share) => {
+            const placed = copyIds(project, new Set(ids), [0, 0, 0]);
+            return {
+              created: placed.created,
+              project: rotateIds(
+                placed.project,
+                new Set(placed.created),
+                tuple(center),
+                about,
+                angle * share,
+              ),
+            };
+          }, ids.length);
+      });
     };
     finish.current = commit;
 
@@ -199,8 +218,10 @@ export function RotateTool({ context }: { context: ToolContext }) {
           }
           return true;
         }
+        repeater.forget();
         const { project, selectedIds, select } = useEditorStore.getState();
-        const accept = (id: string) => isMovable(project, id);
+        const reach = scene.reach();
+        const accept = (id: string) => isMovable(project, id) && reach(id);
         // Something already selected can turn around any point.
         const hit =
           scene.hits(pointer, accept)[0] ?? scene.snap(pointer, { accept });
@@ -257,7 +278,9 @@ export function RotateTool({ context }: { context: ToolContext }) {
           draw();
         } else commit();
       },
+      active: () => session !== null,
       key: (event) => {
+        if (!session && repeater.key(event)) return true;
         const chosen = ARROW_AXES[event.key];
         if (chosen || event.key === "ArrowDown") {
           const { project, selectedIds } = useEditorStore.getState();
@@ -291,7 +314,7 @@ export function RotateTool({ context }: { context: ToolContext }) {
           session.copy = !session.copy;
           if (last) track(last);
         }
-        return event.key === "Delete";
+        return false;
       },
       stop: () => api.hide(),
     };

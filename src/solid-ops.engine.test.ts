@@ -4,6 +4,8 @@ import process from "node:process";
 import { describe, expect, it } from "vitest";
 import type { GeometryMesh } from "./geometry-client";
 import { extrusionRecipe, type GeometryRecipe, type Vec3 } from "./model";
+import { offsetRegions } from "./OffsetTool";
+import { arcPoints, offsetRing, polygonPoints } from "./shape-outlines";
 import { meshShells, planarFace, triangle, triangleCount } from "./solid-faces";
 import {
   add,
@@ -224,5 +226,44 @@ describe.skipIf(!worker)("solid operations in the geometry engine", () => {
       -1, 27,
     ]);
     expect(add([0, 0, 0], [1, 1, 1])).toEqual([1, 1, 1]);
+  });
+
+  it("raises and cuts the border and the middle of an offset face", () => {
+    const base = extrusionRecipe(rect(3, 2), [], 1);
+    const up: Vec3 = [0, 1, 0];
+    const ringAt = (recipe: GeometryRecipe, distance: number) => {
+      const face = faceToward(recipe, up);
+      return { face, ring: offsetRing(face.outer, up, distance)! };
+    };
+    const first = ringAt(base, -0.2);
+    const [middle, border] = offsetRegions(first.face, first.ring, true);
+    const cut = shapeOnFaceRecipe(base, middle.outer, up, -0.4);
+    expect(volume(cut)).toBeCloseTo(6 - 2.6 * 1.6 * 0.4, 3);
+    const rimmed = shapeOnFaceRecipe(base, border.outer, up, 0.5, border.holes);
+    expect(volume(rimmed)).toBeCloseTo(6 + (6 - 2.6 * 1.6) * 0.5, 3);
+    // Shaving the rim lines up with its inner side, which used to fail.
+    const outside = ringAt(rimmed, 0.1);
+    const [grown] = offsetRegions(outside.face, outside.ring, false);
+    const shaved = shapeOnFaceRecipe(
+      rimmed,
+      grown.outer,
+      up,
+      -0.4,
+      grown.holes,
+    );
+    expect(volume(shaved)).toBeCloseTo(6 + (6 - 2.6 * 1.6) * 0.1, 3);
+  });
+
+  it("raises arcs and polygons drawn on any side", () => {
+    const base = extrusionRecipe(rect(3, 2), [], 1);
+    const side: Vec3 = [0, 0, 1];
+    const arc = arcPoints([1, 0.3, 2], [2, 0.3, 2], 0.5, side);
+    const hexagon = polygonPoints([1.5, 0.5, 2], [1.8, 0.5, 2], 6, side);
+    const extra = (outline: Vec3[]) =>
+      volume(shapeOnFaceRecipe(base, outline, side, 0.5)) - 6;
+    expect(Math.abs(extra(arc) - (Math.PI * 0.25 * 0.5) / 2)).toBeLessThan(
+      0.002,
+    );
+    expect(extra(hexagon)).toBeCloseTo(((3 * Math.sqrt(3)) / 2) * 0.09 * 0.5);
   });
 });

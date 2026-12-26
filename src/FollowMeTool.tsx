@@ -214,6 +214,7 @@ export function FollowMeTool({ context }: { context: ToolContext }) {
         else if (found?.ring && !path.length)
           scene.line(found.ring.map(vector), 0xffffff);
       },
+      active: () => profile !== null && !busy,
       key: (event) => {
         if (!profile || busy) return false;
         if (event.key === "Enter") {

@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import type { Guide } from "./model";
 import type { MoveAxis } from "./move-tool";
 import { MOVE_AXES } from "./move-tool";
 
-export type SnapKind = "endpoint" | "midpoint" | "edge" | "face";
+export type SnapKind =
+  "endpoint" | "midpoint" | "intersection" | "guide" | "edge" | "face";
 export type SceneSnap = {
   kind: SnapKind;
   point: THREE.Vector3;
@@ -13,12 +15,16 @@ export type SceneSnap = {
 export const SNAP_LABELS: Record<SnapKind, string> = {
   endpoint: "Endpoint",
   midpoint: "Midpoint",
+  intersection: "Intersection",
+  guide: "On guide",
   edge: "On edge",
   face: "On face",
 };
 export const SNAP_COLORS: Record<SnapKind, number> = {
   endpoint: 0x58b368,
   midpoint: 0x35b6c9,
+  intersection: 0xf0a24b,
+  guide: 0xb07cd8,
   edge: 0xe0564b,
   face: 0x4f8fe6,
 };
@@ -173,6 +179,99 @@ export function snapToScene(
     return snap;
   }
   return front ? { kind: "face", point: front.point, id: front.id } : null;
+}
+
+/** Where two lines come closest, as a distance along the first. */
+function crossing(
+  origin: THREE.Vector3,
+  direction: THREE.Vector3,
+  other: THREE.Vector3,
+  along: THREE.Vector3,
+) {
+  const at = closestOnLine(new THREE.Ray(other, along), origin, direction);
+  if (at === null) return null;
+  const point = origin.clone().addScaledVector(direction, at);
+  const offset = point.clone().sub(other);
+  offset.addScaledVector(along, -offset.dot(along));
+  return offset.length() < 0.002 ? point : null;
+}
+
+/** Prefers a guide, or where it crosses something, over a looser snap. */
+/** Points along a guide line. One very long piece is not drawn everywhere. */
+export const guidePoints = (
+  point: THREE.Vector3,
+  direction: THREE.Vector3,
+): THREE.Vector3[] =>
+  Array.from({ length: 101 }, (_, index) =>
+    point.clone().addScaledVector(direction, (index - 50) * 2),
+  );
+
+export function snapToGuides(
+  view: SnapView,
+  guides: readonly Guide[],
+  found: SceneSnap | null,
+  visible: (point: THREE.Vector3) => boolean = () => true,
+): SceneSnap | null {
+  if (
+    !guides.length ||
+    found?.kind === "endpoint" ||
+    found?.kind === "midpoint"
+  )
+    return found;
+  const pointer = new THREE.Vector2(...view.pointer);
+  const pixels = (point: THREE.Vector3) => {
+    const at = toScreen(view, point);
+    return at && visible(point) ? at.distanceTo(pointer) : Infinity;
+  };
+  const near: { origin: THREE.Vector3; direction: THREE.Vector3 }[] = [];
+  let best: { snap: SceneSnap; pixels: number } | null = null;
+  const offer = (kind: SnapKind, point: THREE.Vector3, reach: number) => {
+    const away = pixels(point);
+    if (away < reach && (!best || away < best.pixels))
+      best = { snap: { kind, point }, pixels: away };
+  };
+  for (const guide of guides) {
+    const origin = new THREE.Vector3(...guide.point);
+    if (!guide.direction) {
+      offer("endpoint", origin, POINT_PIXELS);
+      continue;
+    }
+    const direction = new THREE.Vector3(...guide.direction);
+    const along = closestOnLine(view.ray, origin, direction);
+    if (along === null) continue;
+    const point = origin.clone().addScaledVector(direction, along);
+    if (pixels(point) < POINT_PIXELS) near.push({ origin, direction });
+  }
+  near.forEach((line, index) => {
+    for (const other of near.slice(index + 1)) {
+      const point = crossing(
+        line.origin,
+        line.direction,
+        other.origin,
+        other.direction,
+      );
+      if (point) offer("intersection", point, POINT_PIXELS);
+    }
+    if (found?.edge) {
+      const [a, b] = found.edge;
+      const span = b.clone().sub(a);
+      const size = span.length();
+      const point = crossing(line.origin, line.direction, a, span.normalize());
+      const at = point?.clone().sub(a).dot(span);
+      if (point && at! > -0.001 && at! < size + 0.001)
+        offer("intersection", point, POINT_PIXELS);
+    }
+  });
+  if (!best)
+    for (const { origin, direction } of near) {
+      const along = closestOnLine(view.ray, origin, direction)!;
+      offer(
+        "guide",
+        origin.clone().addScaledVector(direction, along),
+        EDGE_PIXELS,
+      );
+    }
+  return (best as { snap: SceneSnap } | null)?.snap ?? found;
 }
 
 /** The axis line through a point that the pointer is lined up with. */
