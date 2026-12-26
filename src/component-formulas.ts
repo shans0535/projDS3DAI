@@ -320,6 +320,9 @@ export const resolveComponentInstance = (
   if (scale.some((value) => value <= 0))
     throw new ComponentFormulaError("Resolved scale must be positive");
   const solids = definition.solids.map((solid) => {
+    // Only plain extrusions have a height that a formula can drive.
+    if (solid.geometry?.recipe && solid.geometry.recipe.kind !== "extrusion")
+      return structuredClone(solid);
     const height = formula(solid.heightFormula, solid.height);
     if (height <= 0)
       throw new ComponentFormulaError(

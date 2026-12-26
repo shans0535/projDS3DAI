@@ -410,6 +410,19 @@ const moveEntity = (project: Project, id: string, delta: Vec3): Project => {
   };
 };
 
+/** Edits are drawn flat; keeps a lifted solid at the height it was moved to. */
+const atBaseOf = (
+  source: Vec3[],
+  compound: { profile: Vec3[]; holes: Vec3[][] },
+) => {
+  const base = source[0]?.[1] ?? 0;
+  const lift = (point: Vec3): Vec3 => [point[0], base, point[2]];
+  return {
+    profile: compound.profile.map(lift),
+    holes: compound.holes.map((hole) => hole.map(lift)),
+  };
+};
+
 function applyCommand(
   project: Project,
   command: ModelCommand,
@@ -576,7 +589,7 @@ function applyCommand(
       return { ok: false, error: "Direct-solid profile or holes are invalid" };
     const updated = synchronizeExtrusionGeometry({
       ...source,
-      ...compound,
+      ...atBaseOf(source.profile, compound),
       height: command.height ?? source.height,
     });
     return {
@@ -623,7 +636,7 @@ function applyCommand(
       };
     const updated = synchronizeExtrusionGeometry({
       ...source,
-      ...compound,
+      ...atBaseOf(source.profile, compound),
       height: command.height ?? source.height,
     });
     const affectedIds = project.componentInstances

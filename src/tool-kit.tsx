@@ -1,0 +1,504 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import * as THREE from "three";
+import { insideSession } from "./component-session";
+import { evaluatedGeometryCache } from "./evaluated-geometry";
+import type { Vec3 } from "./model";
+import { MOVE_AXES, type MoveAxis } from "./move-tool";
+import {
+  closestOnLine,
+  elementIdOf,
+  SNAP_COLORS,
+  snapToAxis,
+  snapToScene,
+  type SceneSnap,
+  type SnapView,
+} from "./scene-snap";
+import { isCutAway, type SectionPlane } from "./section-planes";
+import { planarFace, triangle } from "./solid-faces";
+import {
+  cross,
+  dot,
+  planeAxes,
+  ringNormal,
+  sub,
+  unit,
+  type FaceLoop,
+} from "./solid-ops";
+import { parseTypedMeasurement } from "./snapping";
+import { useEditorStore } from "./store";
+import { clearAndDispose } from "./viewport-helpers";
+
+export type ToolContext = {
+  host: RefObject<HTMLElement | null>;
+  camera: RefObject<THREE.Camera | null>;
+  model: RefObject<THREE.Group>;
+  overlay: RefObject<THREE.Group>;
+  needsFrame: RefObject<boolean>;
+  viewMode: "plan" | "perspective" | "section";
+  step: number;
+  setHint: (hint: string) => void;
+  /** True while a shape is being drawn on the ground. */
+  busy: () => boolean;
+  /** The cuts that hide part of the model in this view. */
+  cuts: () => SectionPlane[];
+  /** Shows a cut that is not saved yet; null goes back to the saved ones. */
+  previewCuts: (planes: SectionPlane[] | null) => void;
+};
+export type Pointer = [number, number];
+export type PickedFace = {
+  id: string;
+  face: FaceLoop;
+  point: THREE.Vector3;
+};
+
+export const DRAG_PIXELS = 5;
+export const ARROW_AXES: Record<string, MoveAxis> = {
+  ArrowUp: "y",
+  ArrowRight: "x",
+  ArrowLeft: "z",
+};
+export const ACCENT = 0xf0a24b;
+export const vector = (point: Vec3) => new THREE.Vector3(...point);
+export const tuple = (point: THREE.Vector3) => point.toArray() as Vec3;
+export const roundTo = (value: number, step: number) =>
+  step > 0 ? Number((Math.round(value / step) * step).toFixed(6)) : value;
+export const travelled = (a: Pointer, b: Pointer) =>
+  Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Reads "0.3", "-20cm" or "4in"; the sign means out or in. */
+export const signedLength = (text: string) => {
+  const size = parseTypedMeasurement(text.replace(/^\s*[-+]/, ""), "length");
+  return size && "meters" in size
+    ? size.meters * (text.trim().startsWith("-") ? -1 : 1)
+    : null;
+};
+
+/** What a canvas tool needs to look at the model and draw over it. */
+export class ToolScene {
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly shifted = new Map<THREE.Object3D, THREE.Matrix4>();
+  private readonly ghosts = new THREE.Group();
+  constructor(readonly context: ToolContext) {}
+
+  private rect() {
+    return this.context.host.current!.getBoundingClientRect();
+  }
+  private view(pointer: Pointer): SnapView {
+    const rect = this.rect();
+    return {
+      camera: this.context.camera.current!,
+      width: rect.width,
+      height: rect.height,
+      pointer: [pointer[0] - rect.left, pointer[1] - rect.top],
+      ray: this.ray(pointer),
+    };
+  }
+  ray(pointer: Pointer) {
+    const rect = this.rect();
+    this.raycaster.setFromCamera(
+      new THREE.Vector2(
+        ((pointer[0] - rect.left) / rect.width) * 2 - 1,
+        1 - ((pointer[1] - rect.top) / rect.height) * 2,
+      ),
+      this.context.camera.current!,
+    );
+    return this.raycaster.ray.clone();
+  }
+  meshes(accept: (id: string) => boolean = () => true) {
+    const found: THREE.Mesh[] = [];
+    const { component, project } = useEditorStore.getState();
+    for (const child of this.context.model.current.children)
+      child.traverse((object) => {
+        if (
+          !(object instanceof THREE.Mesh) ||
+          object.userData.selectionOverlay ||
+          object.userData.geometryStatus ||
+          object.userData.profileHandle
+        )
+          return;
+        const id = elementIdOf(object);
+        if (id && insideSession(component, project, id) && accept(id))
+          found.push(object);
+      });
+    return found;
+  }
+  hits(pointer: Pointer, accept?: (id: string) => boolean) {
+    this.ray(pointer);
+    const planes = this.context.cuts();
+    return this.raycaster
+      .intersectObjects(this.meshes(accept), false)
+      .filter((hit) => !isCutAway(planes, tuple(hit.point)))
+      .map((hit) => ({ ...hit, id: elementIdOf(hit.object)! }));
+  }
+  face(pointer: Pointer, accept?: (id: string) => boolean): PickedFace | null {
+    const hit = this.hits(pointer, accept)[0];
+    if (!hit || hit.faceIndex == null) return null;
+    const mesh = hit.object as THREE.Mesh;
+    if (this.curved(hit.id, hit.faceIndex)) return null;
+    const position = mesh.geometry.getAttribute("position");
+    const positions = new Float32Array(position.count * 3);
+    const corner = new THREE.Vector3();
+    for (let at = 0; at < position.count; at += 1)
+      corner
+        .fromBufferAttribute(position, at)
+        .applyMatrix4(mesh.matrixWorld)
+        .toArray(positions, at * 3);
+    const face = planarFace(
+      { positions, index: mesh.geometry.index?.array },
+      hit.faceIndex,
+      tuple(hit.point),
+    );
+    return face && { id: hit.id, face, point: hit.point };
+  }
+  /** Fillets and turned shapes are many small facets, not flat faces. */
+  private curved(id: string, faceIndex: number) {
+    const solid = useEditorStore
+      .getState()
+      .project.directSolids.find((item) => item.id === id);
+    const state = solid && evaluatedGeometryCache.get(solid.geometry);
+    if (state?.status !== "ready") return false;
+    const { mesh } = state;
+    const range = mesh.faceRanges.find(
+      ({ indexStart, indexCount }) =>
+        faceIndex * 3 >= indexStart && faceIndex * 3 < indexStart + indexCount,
+    );
+    if (!range) return false;
+    const soup = { positions: mesh.positions, index: mesh.indices };
+    const normalAt = (at: number) => {
+      const [a, b, c] = triangle(soup, at);
+      return unit(cross(sub(b, a), sub(c, a)));
+    };
+    const first = normalAt(range.indexStart / 3);
+    for (let at = 1; at < range.indexCount / 3; at += 1)
+      if (dot(first, normalAt(range.indexStart / 3 + at)) < 0.9999) return true;
+    return false;
+  }
+  snap(
+    pointer: Pointer,
+    options: { accept?: (id: string) => boolean } = {},
+  ): SceneSnap | null {
+    const front = this.hits(pointer, options.accept)[0];
+    const planes = this.context.cuts();
+    return snapToScene(
+      this.view(pointer),
+      this.meshes(options.accept),
+      front ?? null,
+      (point) => !isCutAway(planes, tuple(point)),
+    );
+  }
+  axis(pointer: Pointer, anchor: THREE.Vector3, axes: MoveAxis[]) {
+    return snapToAxis(this.view(pointer), anchor, axes);
+  }
+  along(pointer: Pointer, origin: THREE.Vector3, direction: THREE.Vector3) {
+    return closestOnLine(this.ray(pointer), origin, direction);
+  }
+  onPlane(pointer: Pointer, origin: THREE.Vector3, normal: THREE.Vector3) {
+    return this.ray(pointer).intersectPlane(
+      new THREE.Plane().setFromNormalAndCoplanarPoint(normal, origin),
+      new THREE.Vector3(),
+    );
+  }
+  bounds(ids: ReadonlySet<string>, yaw = 0) {
+    const bounds = new THREE.Box3();
+    const turn = new THREE.Matrix4().makeRotationY(-yaw);
+    const corner = new THREE.Vector3();
+    for (const mesh of this.meshes((id) => ids.has(id))) {
+      const position = mesh.geometry.getAttribute("position");
+      const matrix = turn.clone().multiply(mesh.matrixWorld);
+      for (let at = 0; at < position.count; at += 1)
+        bounds.expandByPoint(
+          corner.fromBufferAttribute(position, at).applyMatrix4(matrix),
+        );
+    }
+    return bounds;
+  }
+
+  redraw() {
+    this.context.needsFrame.current = true;
+  }
+  clear() {
+    clearAndDispose(this.context.overlay.current);
+    this.redraw();
+  }
+  private put(object: THREE.Object3D, order: number) {
+    object.renderOrder = order;
+    this.context.overlay.current.add(object);
+    this.redraw();
+    return object;
+  }
+  line(points: THREE.Vector3[], color = ACCENT, closed = false) {
+    this.put(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(
+          closed && points.length ? [...points, points[0]] : points,
+        ),
+        new THREE.LineBasicMaterial({ color, depthTest: false }),
+      ),
+      21,
+    );
+  }
+  axisLine(point: THREE.Vector3, axis: MoveAxis) {
+    const reach = new THREE.Vector3(
+      ...MOVE_AXES[axis].direction,
+    ).multiplyScalar(40);
+    this.line(
+      [point.clone().sub(reach), point.clone().add(reach)],
+      MOVE_AXES[axis].color,
+    );
+  }
+  dot(point: THREE.Vector3, color = ACCENT, size = 11) {
+    this.put(
+      new THREE.Points(
+        new THREE.BufferGeometry().setFromPoints([point]),
+        new THREE.PointsMaterial({
+          color,
+          size,
+          sizeAttenuation: false,
+          depthTest: false,
+        }),
+      ),
+      22,
+    );
+  }
+  cue(snap: SceneSnap | null) {
+    if (snap && snap.kind !== "face")
+      this.dot(snap.point, SNAP_COLORS[snap.kind]);
+  }
+  fill(outer: Vec3[], holes: Vec3[][] = [], color = ACCENT, opacity = 0.35) {
+    if (outer.length < 3) return;
+    const normal = ringNormal(outer);
+    if (Math.hypot(...normal) < 0.5) return;
+    const { u, v } = planeAxes(normal);
+    const flat = (ring: Vec3[]) =>
+      ring.map((point) => new THREE.Vector2(dot(point, u), dot(point, v)));
+    const triangles = THREE.ShapeUtils.triangulateShape(
+      flat(outer),
+      holes.map(flat),
+    );
+    const geometry = new THREE.BufferGeometry().setFromPoints(
+      [outer, ...holes].flat().map(vector),
+    );
+    geometry.setIndex(triangles.flat());
+    this.put(
+      new THREE.Mesh(
+        geometry,
+        new THREE.MeshBasicMaterial({
+          color,
+          opacity,
+          transparent: true,
+          side: THREE.DoubleSide,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      ),
+      19,
+    );
+  }
+  prism(outer: Vec3[], holes: Vec3[][], push: Vec3, color = ACCENT) {
+    const shift = (ring: Vec3[]) =>
+      ring.map((point) => point.map((value, at) => value + push[at]) as Vec3);
+    this.fill(shift(outer), holes.map(shift), color);
+    for (const ring of [outer, ...holes]) {
+      const moved = shift(ring).map(vector);
+      this.line(ring.map(vector), color, true);
+      this.line(moved, color, true);
+      const corners = ring.length > 16 ? [] : ring;
+      corners.forEach((point, at) =>
+        this.line([vector(point), moved[at]], color),
+      );
+    }
+  }
+  /** Shows objects moved by a matrix without touching the project. */
+  preview(ids: ReadonlySet<string>, matrix: THREE.Matrix4) {
+    for (const child of this.context.model.current.children) {
+      if (!ids.has(child.userData.elementId as string)) continue;
+      if (!this.shifted.has(child)) {
+        child.updateMatrix();
+        this.shifted.set(child, child.matrix.clone());
+        child.matrixAutoUpdate = false;
+      }
+      child.matrix.multiplyMatrices(matrix, this.shifted.get(child)!);
+      child.matrixWorldNeedsUpdate = true;
+    }
+    this.redraw();
+  }
+  /** Leaves see-through stand-ins behind while the originals stay put. */
+  ghost(ids: ReadonlySet<string>, matrix: THREE.Matrix4) {
+    this.ghosts.clear();
+    const { model } = this.context;
+    if (this.ghosts.parent !== model.current.parent)
+      model.current.parent?.add(this.ghosts);
+    for (const child of model.current.children)
+      if (ids.has(child.userData.elementId as string)) {
+        child.updateMatrix();
+        const copy = child.clone();
+        copy.matrixAutoUpdate = false;
+        copy.matrix.multiplyMatrices(matrix, child.matrix);
+        this.ghosts.add(copy);
+      }
+    this.redraw();
+  }
+  restore() {
+    // Ghosts share geometry and materials with the model, so only detach.
+    this.ghosts.clear();
+    this.ghosts.removeFromParent();
+    for (const [child, base] of this.shifted) {
+      child.matrix.copy(base);
+      child.matrixAutoUpdate = true;
+      child.matrixWorldNeedsUpdate = true;
+    }
+    this.shifted.clear();
+    this.redraw();
+  }
+}
+
+export type ToolHandlers = {
+  /** Return true to keep the press away from the camera and other tools. */
+  down?: (pointer: Pointer, event: PointerEvent) => boolean | void;
+  move?: (pointer: Pointer, event: PointerEvent) => void;
+  up?: (pointer: Pointer, event: PointerEvent) => void;
+  /** Return true when the key was used. */
+  key?: (event: KeyboardEvent) => boolean | void;
+  stop?: () => void;
+};
+
+/** Connects a tool to the canvas for as long as it is mounted. */
+export function useTool(
+  context: ToolContext,
+  setup: (scene: ToolScene) => ToolHandlers,
+) {
+  const { host, viewMode, step } = context;
+  useEffect(() => {
+    // The canvas is replaced when the view changes; its host is not.
+    const element = host.current;
+    if (!element) return;
+    const scene = new ToolScene(context);
+    const handlers = setup(scene);
+    let frame = 0;
+    let latest: PointerEvent | null = null;
+    let orbiting = false;
+    const at = (event: PointerEvent): Pointer => [event.clientX, event.clientY];
+    const flush = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const event = latest;
+      latest = null;
+      if (event && context.camera.current) handlers.move?.(at(event), event);
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0 || !(event.target instanceof HTMLCanvasElement)) {
+        orbiting = event.target instanceof HTMLCanvasElement;
+        return;
+      }
+      flush();
+      orbiting = !handlers.down?.(at(event), event);
+      if (!orbiting) event.stopPropagation();
+    };
+    // The browser would otherwise take focus from the size box on a press.
+    const onMouseDown = (event: MouseEvent) => {
+      if (!orbiting && event.target instanceof HTMLCanvasElement)
+        event.preventDefault();
+    };
+    const onMove = (event: PointerEvent) => {
+      if (orbiting && event.buttons) return;
+      latest = event;
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    const onUp = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      flush();
+      orbiting = false;
+      handlers.up?.(at(event), event);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      // Keys typed into a panel or dialog belong to it, not to the tool.
+      const field = (event.target as HTMLElement | null)?.closest?.(
+        "input, select, textarea, [contenteditable], [role=dialog]",
+      );
+      if (field && !field.closest(".measurement-entry")) return;
+      if (!handlers.key?.(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    // Capture runs before OrbitControls sees the same press.
+    element.addEventListener("pointerdown", onDown, true);
+    element.addEventListener("mousedown", onMouseDown, true);
+    element.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      element.removeEventListener("pointerdown", onDown, true);
+      element.removeEventListener("mousedown", onMouseDown, true);
+      element.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("keydown", onKey, true);
+      handlers.stop?.();
+      scene.restore();
+      scene.clear();
+    };
+    // Setup reads live state from the store, so it runs once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [host, viewMode, step]);
+}
+
+export type EntryApi = {
+  show: (value: string) => void;
+  hide: () => void;
+  focus: () => void;
+  typed: () => boolean;
+};
+
+/** The box that shows a live size and takes an exact one. */
+export function useEntry(options: {
+  label: string;
+  units: string;
+  /** Receives null when Enter is pressed without typing. */
+  submit: (text: string | null) => void;
+}) {
+  const [value, setValue] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const submit = useRef(options.submit);
+  submit.current = options.submit;
+  const api = useRef<EntryApi>({
+    show: setValue,
+    hide: () => {
+      setValue(null);
+      setTyped(null);
+    },
+    focus: () => {
+      if (document.activeElement !== input.current) input.current?.focus();
+    },
+    typed: () => input.current?.dataset.typed === "true",
+  });
+  const node =
+    value === null ? null : (
+      <form
+        className="measurement-entry"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit.current(typed);
+        }}
+      >
+        <input
+          ref={input}
+          autoFocus
+          data-typed={typed !== null}
+          value={typed ?? value}
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            // The first key replaces the live value instead of adding to it.
+            if (typed !== null || event.ctrlKey || event.metaKey) return;
+            if (!/^[\d.-]$/.test(event.key)) return;
+            event.preventDefault();
+            setTyped(event.key);
+          }}
+          aria-label={options.label}
+        />
+        <span>{options.units}</span>
+      </form>
+    );
+  return { node, api: api.current };
+}

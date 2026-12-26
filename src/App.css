@@ -1528,6 +1528,126 @@ select:focus-visible {
   color: #a1acb9;
   font: 500 11px var(--mono);
 }
+.component-banner {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: 62px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  padding: 6px 6px 6px 12px;
+  background: var(--panel);
+  border: 1px solid #3d5c70;
+  border-radius: 4px;
+  color: var(--paper);
+  font-size: 12px;
+}
+.component-banner button,
+.section-cut-actions button,
+.model-library form button {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--paper);
+  padding: 4px 9px;
+  font-size: 11px;
+}
+.section-cuts {
+  position: absolute;
+  z-index: 5;
+  right: 16px;
+  top: 104px;
+  width: 232px;
+  max-height: calc(100% - 200px);
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--paper);
+  font-size: 11px;
+}
+.section-cut {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.section-cut > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.section-cut-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.section-cut-fields input,
+.model-library input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--paper);
+  padding: 4px 5px;
+  font-size: 11px;
+}
+.section-cut-actions {
+  display: flex;
+  gap: 5px;
+}
+.model-library {
+  display: grid;
+  gap: 8px;
+  font-size: 11px;
+}
+.model-library section {
+  display: grid;
+  gap: 4px;
+}
+.model-library h4 {
+  margin: 6px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+.model-library p {
+  margin: 0;
+}
+.model-library form,
+.my-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+}
+.model-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--paper);
+  text-align: left;
+  font-size: 11px;
+}
+.model-card[aria-pressed="true"] {
+  border-color: #f0a24b;
+}
+.my-model > button:last-child {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--paper);
+}
 .xr-panel {
   position: absolute;
   z-index: 5;
@@ -2024,16 +2144,25 @@ select:focus-visible {
   font-weight: 500;
   color: #9aa6b2;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .command-bar button {
-  width: 25px;
+  min-width: 25px;
   height: 25px;
+  padding: 0 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
   border: 0;
   border-radius: 3px;
   background: transparent;
   color: var(--muted);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   cursor: pointer;
 }
 .command-bar button:hover {

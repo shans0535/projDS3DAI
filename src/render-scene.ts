@@ -327,7 +327,9 @@ export async function createRenderScene(
         [column.width, column.height, column.depth],
         [
           column.position[0],
-          elevationFor(project, column.levelId) + column.height / 2,
+          elevationFor(project, column.levelId) +
+            column.position[1] +
+            column.height / 2,
           column.position[2],
         ],
         0,
